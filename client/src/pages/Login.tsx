@@ -1,0 +1,133 @@
+/** A1 Login — split layout: left Primary Dark panel with seal + 4 skill icons;
+ * right form with yellow accent line. Role select simulates auto-detection. */
+import { SMCC_LOGO } from "@/lib/mockData";
+import { FileText, Table2, Code2, Database } from "lucide-react";
+import { useState } from "react";
+import { useLocation } from "wouter";
+
+const roles = [
+  { key: "student", label: "Student", email: "fferrer@smccnasipit.edu.ph", to: "/student" },
+  { key: "faculty", label: "Faculty", email: "rdelacruz@smccnasipit.edu.ph", to: "/faculty" },
+  { key: "admin", label: "Admin", email: "ecabahug@smccnasipit.edu.ph", to: "/admin" },
+];
+
+export default function Login() {
+  const [, navigate] = useLocation();
+  const [role, setRole] = useState(roles[0]);
+
+  const skillAreas = [
+    { icon: FileText, label: "Word Processing" },
+    { icon: Table2, label: "Spreadsheets" },
+    { icon: Code2, label: "Programming" },
+    { icon: Database, label: "Databases" },
+  ];
+
+  return (
+    <div className="flex min-h-screen">
+      {/* Left brand panel */}
+      <div className="relative hidden flex-1 flex-col justify-between overflow-hidden bg-[#1E3576] p-12 text-white lg:flex">
+        <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full bg-[#2A4AA8]/40" />
+        <div className="absolute -bottom-32 -left-16 h-80 w-80 rounded-full bg-[#F5D000]/10" />
+        <div className="relative flex items-center gap-4">
+          <img src={SMCC_LOGO} alt="SMCC Seal" className="h-16 w-16 rounded-full bg-white object-contain p-1" />
+          <div>
+            <div className="text-sm font-medium text-white/70">Saint Michael College of Caraga · CCIS</div>
+            <div className="text-xs text-white/50">Nasipit, Agusan del Norte</div>
+          </div>
+        </div>
+        <div className="relative">
+          <h1 className="text-5xl font-extrabold tracking-tight">
+            SARAS<span className="text-[#F5D000]">.</span>
+          </h1>
+          <p className="mt-3 max-w-md text-lg font-medium text-white/85">
+            Skill-Based Automated Revalida Assessment System
+          </p>
+          <p className="mt-2 max-w-md text-sm leading-relaxed text-white/60">
+            Unified, transparent, and AI-assisted evaluation of practical IT competencies — with every final score
+            confirmed by faculty.
+          </p>
+          <div className="mt-8 grid max-w-md grid-cols-2 gap-3">
+            {skillAreas.map(s => (
+              <div key={s.label} className="flex items-center gap-3 rounded-lg bg-white/5 px-4 py-3 backdrop-blur">
+                <s.icon className="h-5 w-5 text-[#F5D000]" />
+                <span className="text-sm font-medium text-white/85">{s.label}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="relative text-xs text-white/40">
+          Lux Mundi · Sal Terrae — For GOD, For MAN &amp; COUNTRY · Est. 1948
+        </div>
+      </div>
+
+      {/* Right form panel */}
+      <div className="flex flex-1 items-center justify-center bg-white px-6">
+        <div className="w-full max-w-md">
+          <div className="mb-8 lg:hidden">
+            <img src={SMCC_LOGO} alt="SMCC Seal" className="mx-auto h-16 w-16 rounded-full" />
+          </div>
+          <div className="mb-1 h-1 w-12 rounded-full bg-[#F5D000]" />
+          <h2 className="text-3xl font-semibold text-[#1D2433]">Sign in to SARAS</h2>
+          <p className="mt-1 text-sm text-[#667085]">
+            Use your institutional account. Your role is detected automatically.
+          </p>
+
+          {/* Role simulator */}
+          <div className="mt-6 grid grid-cols-3 gap-2 rounded-lg bg-[#F6F7FB] p-1">
+            {roles.map(r => (
+              <button
+                key={r.key}
+                onClick={() => setRole(r)}
+                className={
+                  "rounded-md px-3 py-2 text-sm font-medium transition-colors " +
+                  (role.key === r.key ? "bg-[#2A4AA8] text-white shadow-sm" : "text-[#667085] hover:text-[#1D2433]")
+                }>
+                {r.label}
+              </button>
+            ))}
+          </div>
+
+          <form
+            className="mt-6 space-y-4"
+            onSubmit={e => {
+              e.preventDefault();
+              navigate(role.to);
+            }}>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-[#1D2433]">Institutional Email</label>
+              <input
+                key={role.key}
+                defaultValue={role.email}
+                className="h-11 w-full rounded-lg border border-[#E4E7EE] px-3 text-sm outline-none focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium text-[#1D2433]">Password</label>
+              <input
+                type="password"
+                defaultValue="password123"
+                className="h-11 w-full rounded-lg border border-[#E4E7EE] px-3 text-sm outline-none focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20"
+              />
+            </div>
+            <div className="flex items-center justify-between text-sm">
+              <label className="flex items-center gap-2 text-[#667085]">
+                <input type="checkbox" className="h-4 w-4 rounded border-[#E4E7EE] accent-[#2A4AA8]" /> Remember me
+              </label>
+              <a className="font-medium text-[#2A4AA8] hover:underline" href="#" onClick={e => e.preventDefault()}>
+                Forgot password?
+              </a>
+            </div>
+            <button
+              type="submit"
+              className="h-11 w-full rounded-lg bg-[#2A4AA8] text-sm font-semibold text-white transition-colors hover:bg-[#1E3576]">
+              Sign in
+            </button>
+          </form>
+          <p className="mt-6 text-center text-xs text-[#667085]">
+            Interactive prototype — click a role then Sign in to explore that portal.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+}

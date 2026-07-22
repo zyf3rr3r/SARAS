@@ -4,13 +4,33 @@ import NotFound from "@/pages/NotFound";
 import { Route, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
-import Home from "./pages/Home";
+import Login from "./pages/Login";
+import StudentDashboard from "./pages/student/Dashboard";
+import SubmissionPortal from "./pages/student/Submit";
+import SubmissionTracking from "./pages/student/Tracking";
+import Results from "./pages/student/Results";
+import FacultyOverview from "./pages/faculty/Overview";
+import ReviewScreen from "./pages/faculty/Review";
+import RubricConfig from "./pages/faculty/Rubrics";
+import Analytics from "./pages/faculty/Analytics";
+import ExamManagement from "./pages/admin/Exams";
+import AuditLog from "./pages/admin/Audit";
 
 
 function Router() {
   return (
     <Switch>
-      <Route path={"/"} component={Home} />
+      <Route path={"/"} component={Login} />
+      <Route path={"/student"} component={StudentDashboard} />
+      <Route path={"/student/submit"} component={SubmissionPortal} />
+      <Route path={"/student/tracking"} component={SubmissionTracking} />
+      <Route path={"/student/results"} component={Results} />
+      <Route path={"/faculty"} component={FacultyOverview} />
+      <Route path={"/faculty/review"} component={ReviewScreen} />
+      <Route path={"/faculty/rubrics"} component={RubricConfig} />
+      <Route path={"/faculty/analytics"} component={Analytics} />
+      <Route path={"/admin"} component={ExamManagement} />
+      <Route path={"/admin/audit"} component={AuditLog} />
       <Route path={"/404"} component={NotFound} />
       {/* Final fallback route */}
       <Route component={NotFound} />
