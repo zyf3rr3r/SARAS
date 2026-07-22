@@ -463,3 +463,218 @@ export const pipelineSteps = [
   { key: "review", label: "Faculty Review", desc: "Assigned to Prof. R. Dela Cruz", time: undefined },
   { key: "final", label: "Final Score & Feedback", desc: "Released after faculty confirmation", time: undefined },
 ];
+
+// ── Enhancement 2: Database (SQL/DB) results variant ─────────────────────────
+
+/** Database submission for the Results — Database page */
+export const databaseSubmission: Submission = {
+  id: "SUB-2026-0442",
+  student: "Frenzel RG T. Ferrer",
+  studentId: "2022-01438",
+  section: "BSIT 4-A",
+  skillArea: "Database",
+  fileName: "FERRER_Revalida_EnrollmentSchema.sql",
+  fileType: "SQL/DB",
+  submittedAt: "Jul 23, 2026 · 09:02 AM",
+  status: "Graded",
+  provisionalScore: 80,
+  finalScore: 82,
+  aiConfidence: 90,
+  model: "Qwen2.5-Coder",
+};
+
+/** Results screen data (Database submission, graded) */
+export const databaseResult = {
+  submission: databaseSubmission,
+  finalScore: 82,
+  verdict: "PASSED",
+  confirmedBy: "Prof. R. Dela Cruz",
+  gradedAt: "Jul 23, 2026 · 11:45 AM",
+  rows: [
+    { criterion: "Schema Design", weight: 30, auto: 25, ai: "Normalized to 3NF; foreign keys properly defined.", adjustment: 0, final: 25 },
+    { criterion: "Query Optimization", weight: 25, auto: 20, ai: "Indexes on primary queries; execution plan reviewed.", adjustment: 0, final: 20 },
+    { criterion: "Data Integrity", weight: 25, auto: 21, ai: "Constraints enforced; referential integrity intact.", adjustment: 2, final: 23 },
+    { criterion: "Documentation", weight: 20, auto: 14, ai: "Schema comments present; missing procedure docs.", adjustment: 0, final: 14 },
+  ],
+  totals: { auto: 80, adjustment: 2, final: 82 },
+  evidenceEngine: "Isolated DB Environment (MySQL 8.0)",
+  evidence: [
+    { label: "Schema parses without syntax errors", pass: true },
+    { label: "All tables created successfully (5 tables)", pass: true },
+    { label: "Foreign key constraints validated", pass: true },
+    { label: "Primary keys defined on all tables", pass: true },
+    { label: "Missing index on enrollment.student_id (performance warning)", pass: false, warning: true },
+    { label: "Sample data insertion test passed (1000 rows)", pass: true },
+  ] as { label: string; pass: boolean; warning?: boolean }[],
+  aiModel: "Qwen2.5-Coder via Ollama",
+  aiFeedback:
+    "The enrollment schema demonstrates solid database design principles. The use of surrogate keys and proper normalization shows competency. The foreign key relationships are well-structured. One area for improvement: consider adding indexes on frequently queried columns (student_id, course_id) to optimize query performance. Overall, this reflects intermediate-to-advanced database competency.",
+  facultyNote:
+    "Referential integrity was verified against edge-case deletions — constraints held correctly. Adjusted +2 on Data Integrity.",
+  competencies: [
+    { area: "Word Processing", score: 87 },
+    { area: "Spreadsheet", score: 91 },
+    { area: "Programming", score: 78 },
+    { area: "Database", score: 82 },
+  ],
+};
+
+// ── Enhancement 3: Notification system ───────────────────────────────────────
+
+export interface Notification {
+  id: string;
+  type: "submitted" | "processing" | "ai_assessment" | "faculty_review" | "final_score" | "flagged";
+  title: string;
+  message: string;
+  timestamp: string;
+  read: boolean;
+  skillArea?: string;
+  score?: number;
+  actionUrl?: string;
+}
+
+export const studentNotifications: Notification[] = [
+  {
+    id: "notif-001",
+    type: "final_score",
+    title: "Final Score Released",
+    message: "82/100 PASSED — Prof. R. Dela Cruz confirmed your Database score.",
+    timestamp: "Jul 23, 2026 · 11:45 AM",
+    read: false,
+    skillArea: "Database",
+    score: 82,
+    actionUrl: "/student/results-database",
+  },
+  {
+    id: "notif-002",
+    type: "faculty_review",
+    title: "Faculty Review In Progress",
+    message: "Prof. R. Dela Cruz is reviewing your Database submission. Status: In Progress.",
+    timestamp: "Jul 23, 2026 · 10:15 AM",
+    read: false,
+    skillArea: "Database",
+    actionUrl: "/student/tracking",
+  },
+  {
+    id: "notif-003",
+    type: "ai_assessment",
+    title: "AI Assessment Complete",
+    message: "Qwen2.5-Coder qualitative assessment complete. Score: 80/100 (provisional).",
+    timestamp: "Jul 23, 2026 · 10:09 AM",
+    read: false,
+    skillArea: "Database",
+    score: 80,
+    actionUrl: "/student/tracking",
+  },
+  {
+    id: "notif-004",
+    type: "processing",
+    title: "Deterministic Checks Running",
+    message: "Isolated DB Environment (MySQL 8.0) is validating your schema and queries.",
+    timestamp: "Jul 23, 2026 · 09:04 AM",
+    read: true,
+    skillArea: "Database",
+    actionUrl: "/student/tracking",
+  },
+  {
+    id: "notif-005",
+    type: "submitted",
+    title: "Submission Received",
+    message: "FERRER_Revalida_EnrollmentSchema.sql was received by SARAS.",
+    timestamp: "Jul 23, 2026 · 09:02 AM",
+    read: true,
+    skillArea: "Database",
+    actionUrl: "/student/tracking",
+  },
+  {
+    id: "notif-006",
+    type: "final_score",
+    title: "Final Score Released",
+    message: "87/100 PASSED — Prof. R. Dela Cruz confirmed your Word Processing score.",
+    timestamp: "Jul 21, 2026 · 04:32 PM",
+    read: true,
+    skillArea: "Word Processing",
+    score: 87,
+    actionUrl: "/student/results",
+  },
+];
+
+export const facultyNotifications: Notification[] = [
+  {
+    id: "fnotif-001",
+    type: "faculty_review",
+    title: "Review Queue Update",
+    message: "11 submissions awaiting your review — avg. AI confidence 88%.",
+    timestamp: "Jul 23, 2026 · 11:30 AM",
+    read: false,
+    actionUrl: "/faculty/review",
+  },
+  {
+    id: "fnotif-002",
+    type: "flagged",
+    title: "Submission Flagged",
+    message: "SUB-2026-0435 (K. Amora, Spreadsheet) flagged for second review — AI confidence 63%.",
+    timestamp: "Jul 23, 2026 · 10:47 AM",
+    read: false,
+    skillArea: "Spreadsheet",
+    actionUrl: "/faculty/review",
+  },
+  {
+    id: "fnotif-003",
+    type: "ai_assessment",
+    title: "AI Assessments Ready",
+    message: "4 new provisional scores generated by Qwen2.5-Coder are ready for confirmation.",
+    timestamp: "Jul 23, 2026 · 10:12 AM",
+    read: false,
+    actionUrl: "/faculty/review",
+  },
+  {
+    id: "fnotif-004",
+    type: "submitted",
+    title: "New Submission",
+    message: "F. Ferrer submitted FERRER_Revalida_EnrollmentSchema.sql (Database).",
+    timestamp: "Jul 23, 2026 · 09:02 AM",
+    read: true,
+    skillArea: "Database",
+    actionUrl: "/faculty/review",
+  },
+  {
+    id: "fnotif-005",
+    type: "final_score",
+    title: "Score Confirmation Logged",
+    message: "Your confirmation of SUB-2026-0430 (88 → 90) was recorded in the audit log.",
+    timestamp: "Jul 22, 2026 · 10:41 AM",
+    read: true,
+    actionUrl: "/faculty",
+  },
+];
+
+export const adminNotifications: Notification[] = [
+  {
+    id: "anotif-001",
+    type: "processing",
+    title: "Pipeline Health",
+    message: "42 submissions processed today — AI pipeline nominal, avg. grading time 4.2 min.",
+    timestamp: "Jul 23, 2026 · 11:00 AM",
+    read: false,
+    actionUrl: "/admin",
+  },
+  {
+    id: "anotif-002",
+    type: "flagged",
+    title: "Second-Review Escalation",
+    message: "1 submission held for second review in REV-2026-MY. Evaluator response pending.",
+    timestamp: "Jul 23, 2026 · 09:47 AM",
+    read: false,
+    actionUrl: "/admin/audit",
+  },
+  {
+    id: "anotif-003",
+    type: "submitted",
+    title: "Exam Window Update",
+    message: "REV-2026-MY submission window closes in 2 days (Jul 25, 5:00 PM).",
+    timestamp: "Jul 22, 2026 · 05:00 PM",
+    read: true,
+    actionUrl: "/admin",
+  },
+];

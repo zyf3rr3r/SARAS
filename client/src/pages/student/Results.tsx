@@ -5,6 +5,7 @@ import ScoreRing from "@/components/saras/ScoreRing";
 import { wordResult } from "@/lib/mockData";
 import { Check, ChevronDown, Download, Sparkles, X } from "lucide-react";
 import { useState } from "react";
+import { Link } from "wouter";
 
 export default function Results() {
   const [open, setOpen] = useState(true);
@@ -13,6 +14,25 @@ export default function Results() {
   return (
     <AppShell role="student" title="Results & Feedback">
       <div className="mx-auto max-w-4xl space-y-6">
+        {/* Skill-area selector */}
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wide text-[#667085]">Skill Area:</span>
+          <span className="rounded-full border border-[#2A4AA8] bg-[#2A4AA8] px-3 py-1.5 text-xs font-semibold text-white">
+            Word Processing
+          </span>
+          <Link
+            href="/student/results-database"
+            className="rounded-full border border-[#E4E7EE] bg-white px-3 py-1.5 text-xs font-semibold text-[#667085] transition-colors hover:border-[#2A4AA8] hover:text-[#2A4AA8]">
+            Database
+          </Link>
+          <span className="cursor-not-allowed rounded-full border border-[#E4E7EE] bg-[#F6F7FB] px-3 py-1.5 text-xs font-semibold text-[#98A2B3]">
+            Spreadsheet
+          </span>
+          <span className="cursor-not-allowed rounded-full border border-[#E4E7EE] bg-[#F6F7FB] px-3 py-1.5 text-xs font-semibold text-[#98A2B3]">
+            Programming
+          </span>
+        </div>
+
         {/* Hero */}
         <div className="flex flex-wrap items-center gap-8 rounded-lg border border-[#0A6B0A]/20 bg-[#BFF5D9]/40 p-8 shadow-sm">
           <ScoreRing score={r.finalScore} />

@@ -9,6 +9,7 @@ import StudentDashboard from "./pages/student/Dashboard";
 import SubmissionPortal from "./pages/student/Submit";
 import SubmissionTracking from "./pages/student/Tracking";
 import Results from "./pages/student/Results";
+import ResultsDatabase from "./pages/student/ResultsDatabase";
 import FacultyOverview from "./pages/faculty/Overview";
 import ReviewScreen from "./pages/faculty/Review";
 import RubricConfig from "./pages/faculty/Rubrics";
@@ -25,6 +26,7 @@ function Router() {
       <Route path={"/student/submit"} component={SubmissionPortal} />
       <Route path={"/student/tracking"} component={SubmissionTracking} />
       <Route path={"/student/results"} component={Results} />
+      <Route path={"/student/results-database"} component={ResultsDatabase} />
       <Route path={"/faculty"} component={FacultyOverview} />
       <Route path={"/faculty/review"} component={ReviewScreen} />
       <Route path={"/faculty/rubrics"} component={RubricConfig} />
