@@ -10,7 +10,9 @@
 
 import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
+// Use relative /api in development so Vite proxy forwards to Laravel (avoids CORS).
+// In production, VITE_API_URL should be set to the full backend URL.
+const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 const TOKEN_KEY = 'saras_token';
 const REFRESH_TOKEN_KEY = 'saras_refresh_token';
 
