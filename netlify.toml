@@ -1,0 +1,9 @@
+[build]
+  base = ""
+  publish = "dist/public"
+  command = "npx vite build --config vite.config.ts"
+
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
