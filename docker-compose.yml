@@ -1,0 +1,163 @@
+version: '3.8'
+
+# ─── SARAS Docker Compose ──────────────────────────────────────────────────
+# Skill-Based Automated Revalida Assessment System
+# Services: Frontend (React), Backend (Laravel), MySQL, Redis, Ollama, Judge0
+
+services:
+
+  # ── Frontend ────────────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: saras-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - VITE_API_URL=http://localhost:8000/api
+    depends_on:
+      - backend
+    networks:
+      - saras-network
+
+  # ── Backend (Laravel 11) ─────────────────────────────────────────────────
+  backend:
+    build:
+      context: ./server-backend
+      dockerfile: Dockerfile
+    container_name: saras-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - APP_ENV=production
+      - APP_KEY=${APP_KEY}
+      - DB_CONNECTION=mysql
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_DATABASE=saras
+      - DB_USERNAME=saras_user
+      - DB_PASSWORD=${DB_PASSWORD:-saras_secret}
+      - JWT_SECRET=${JWT_SECRET}
+      - OLLAMA_URL=http://ollama:11434
+      - JUDGE0_URL=http://judge0:2358
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      - ./server-backend/storage:/var/www/html/storage
+    networks:
+      - saras-network
+
+  # ── MySQL Database ───────────────────────────────────────────────────────
+  mysql:
+    image: mysql:8.0
+    container_name: saras-mysql
+    environment:
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root_secret}
+      MYSQL_DATABASE: saras
+      MYSQL_USER: saras_user
+      MYSQL_PASSWORD: ${DB_PASSWORD:-saras_secret}
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      timeout: 20s
+      retries: 10
+    networks:
+      - saras-network
+
+  # ── Redis (Cache & Queue) ────────────────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: saras-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - saras-network
+
+  # ── Ollama (Local LLM Server) ────────────────────────────────────────────
+  # Requires GPU for best performance; runs on CPU otherwise
+  ollama:
+    image: ollama/ollama:latest
+    container_name: saras-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    # Uncomment for GPU support:
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+    networks:
+      - saras-network
+
+  # ── Judge0 (Code Execution Sandbox) ─────────────────────────────────────
+  judge0:
+    image: judge0/judge0:latest
+    container_name: saras-judge0
+    ports:
+      - "2358:2358"
+    environment:
+      REDIS_URL: redis://redis:6379
+      POSTGRES_HOST: judge0-postgres
+      POSTGRES_USER: judge0
+      POSTGRES_PASSWORD: ${JUDGE0_DB_PASSWORD:-judge0_secret}
+      POSTGRES_DB: judge0
+    depends_on:
+      - redis
+      - judge0-postgres
+    networks:
+      - saras-network
+
+  judge0-postgres:
+    image: postgres:14
+    container_name: saras-judge0-postgres
+    environment:
+      POSTGRES_USER: judge0
+      POSTGRES_PASSWORD: ${JUDGE0_DB_PASSWORD:-judge0_secret}
+      POSTGRES_DB: judge0
+    volumes:
+      - judge0_postgres_data:/var/lib/postgresql/data
+    networks:
+      - saras-network
+
+  # ── Nginx Reverse Proxy ──────────────────────────────────────────────────
+  nginx:
+    image: nginx:alpine
+    container_name: saras-nginx
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - frontend
+      - backend
+    networks:
+      - saras-network
+
+# ─── Volumes ────────────────────────────────────────────────────────────────
+volumes:
+  mysql_data:
+  redis_data:
+  ollama_data:
+  judge0_postgres_data:
+
+# ─── Networks ───────────────────────────────────────────────────────────────
+networks:
+  saras-network:
+    driver: bridge

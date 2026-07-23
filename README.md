@@ -1,64 +1,113 @@
-# SARAS Prototype
+# SARAS (Skill-Based Automated Revalida Assessment System)
 
-**SARAS — Skill-Based Automated Revalida Assessment System for Practical IT Competency Evaluation**
+SARAS is a comprehensive platform designed for Saint Michael College of Caraga (SMCC) to automate, standardize, and evaluate practical IT competencies for graduating students during their Revalida examination.
 
-An interactive, high-fidelity UI/UX prototype for Saint Michael College of Caraga (SMCC), College of Computing and Information Sciences (CCIS). SARAS automatically evaluates BSIT students' practical revalida examination outputs — Word documents (DOCX), spreadsheets (XLSX), programming code (Code/ZIP), and database files (SQL/DB) — using deterministic checks plus AI-assisted rubric grading, with faculty reviewing and confirming final scores.
+> **Note**: This repository contains the complete system implementation, upgrading the original React prototype to a full-stack application with a Laravel 11 backend, Docker configuration, and AI/Code execution integrations.
 
-> This repository contains the **clickable frontend prototype** (React + TypeScript + Tailwind CSS) with realistic mock data. The production system is planned on Laravel 11 (backend), Judge0 (code sandbox), and locally hosted Ollama models (Llama 3.1 / Qwen3 / Qwen2.5-Coder).
+## 🏗️ Architecture
+
+SARAS is built using a modern, scalable stack:
+
+- **Frontend**: React 18 + Vite + TypeScript + Tailwind CSS + shadcn/ui
+- **Backend**: Laravel 11 (PHP 8.3) + MySQL + Redis
+- **Authentication**: JWT (JSON Web Tokens) via Laravel Sanctum / jwt-auth
+- **AI Engine**: Ollama (Local LLM - Llama 3.1 / Qwen 2.5 Coder)
+- **Code Execution**: Judge0 Sandbox
+- **File Parsers**: Python (python-docx, openpyxl)
+
+## 🚀 Features
+
+- **Role-Based Access Control**: Separate portals for Students, Faculty, and Administrators.
+- **Skill Assessment Areas**: Word Processing, Spreadsheets, Programming, and Databases.
+- **Deterministic Checks**: Automated parsing of DOCX, XLSX, and SQL files to verify structure, formulas, and queries.
+- **AI-Assisted Evaluation**: Local LLM integration provides initial scoring, feedback, and rubric breakdown.
+- **Faculty Override**: All automated scores are provisional until reviewed and confirmed by faculty.
+- **Real-Time Tracking**: Students can track the progress of their submissions through the grading pipeline.
+- **Comprehensive Analytics**: Dashboard for faculty to monitor exam progress and identify skill gaps.
+
+## 🛠️ Setup Instructions (Docker)
+
+The easiest way to run the full SARAS stack is using Docker Compose.
+
+1. Clone the repository:
+   ```bash
+   git clone https://github.com/frenzelferrer/SARAS.git
+   cd SARAS
+   ```
+
+2. Configure environment variables:
+   ```bash
+   cp server-backend/.env.example server-backend/.env
+   # Generate APP_KEY and JWT_SECRET inside the container later
+   ```
+
+3. Start the services:
+   ```bash
+   docker-compose up -d
+   ```
+
+4. Initialize the application (run inside the backend container):
+   ```bash
+   docker-compose exec backend php artisan key:generate
+   docker-compose exec backend php artisan jwt:secret
+   docker-compose exec backend php artisan migrate:fresh --seed
+   ```
+
+5. Access the application:
+   - Frontend: `http://localhost` (or port 3000 directly)
+   - API: `http://localhost/api`
+
+### Default Credentials (from Seeder)
+- **Admin**: `admin@smccnasipit.edu.ph` / `admin123`
+- **Faculty**: `rdelacruz@smccnasipit.edu.ph` / `faculty123`
+- **Student**: `fferrer@smccnasipit.edu.ph` / `student123`
+
+---
+
+## ✅ Implementation Checklist
+
+### Phase 1: Planning & Setup
+- [x] Analyze system requirements and prototype codebase
+- [x] Initialize Laravel 11 backend project
+- [x] Configure SQLite (development) / MySQL (production)
+- [x] Set up JWT authentication package
+
+### Phase 2: Database & Models
+- [x] Create migrations for all entities (Users, Exams, Submissions, Rubrics, etc.)
+- [x] Create Eloquent models with proper relationships
+- [x] Create seeders for initial testing data (Admin, Faculty, Student, Sample Exam)
+
+### Phase 3: API & Controllers
+- [x] Implement AuthController (Login, Logout, Refresh, Me)
+- [x] Implement ExamController (CRUD operations)
+- [x] Implement SubmissionController (File uploads, status tracking)
+- [x] Implement GradingController (Deterministic checks, AI assessment)
+- [x] Implement RubricController
+- [x] Implement FacultyController (Review queue, dashboard)
+- [x] Implement AnalyticsController
+- [x] Implement AdminController (Users, Rooms, Room Assignments)
+- [x] Configure API routing and Role-based Middleware
+
+### Phase 4: Core Engines & Integrations
+- [x] Implement `OllamaService` for local LLM integration
+- [x] Implement `Judge0Service` for secure code execution
+- [x] Implement `FileParserService` with Python scripts for DOCX/XLSX/SQL
+- [x] Create Python parser scripts (`parse_docx.py`, `parse_xlsx.py`)
+
+### Phase 5: Frontend Integration
+- [x] Create robust Axios API client with automatic token refresh
+- [x] Create typed service wrappers for all API endpoints
+- [x] Implement `AuthContext` for global authentication state
+- [x] Update routing to use Protected Routes based on roles
+- [x] Update Login page to use real JWT authentication
+- [x] Configure Vite proxy / environment variables
+
+### Phase 6: Deployment & Documentation
+- [x] Create Dockerfiles for Frontend and Backend
+- [x] Create comprehensive `docker-compose.yml` for the full stack
+- [x] Configure Nginx reverse proxy
+- [x] Write setup instructions and documentation
+- [x] Push completed system to GitHub repository
 
 ## Researchers (Group 8, BSIT)
-
 Frenzel RG T. Ferrer · Thomas Robert Torrejos · Bhryll Kent R. Brodith · Alken Jones Bacsarpa · Cherry Mae G. Tindugan
-
-## Screens Implemented
-
-| Module | Screen | Route |
-|---|---|---|
-| Auth | Login (role simulator: Student / Faculty / Admin) | `/` |
-| Student | Dashboard — active exam, countdown, 4-segment tracker, competency radar | `/student` |
-| Student | Submission Portal — DOCX / XLSX / Code/ZIP / SQL/DB tabs, dropzone, rubric brief, integrity modal | `/student/submit` |
-| Student | Submission Tracking — 7-step grading pipeline stepper | `/student/tracking` |
-| Student | Results & Feedback — score ring, rubric breakdown, evidence, AI feedback | `/student/results` |
-| Faculty | Overview — KPIs, live review queue, Judge0/Ollama pipeline health | `/faculty` |
-| Faculty | Review & Confirmation — blind preview, evidence, AI overrides, confirm/flag | `/faculty/review` |
-| Faculty | Rubric Configuration — builder, weight validation, model assignment | `/faculty/rubrics` |
-| Faculty | Analytics — histograms, AI-vs-faculty agreement, grading time, heatmap, pass-rate trend | `/faculty/analytics` |
-| Admin | Exam Management — exam cards, create wizard | `/admin` |
-| Admin | Audit Log — searchable event trail with filter chips | `/admin/audit` |
-
-## Design System
-
-The palette is derived from the SMCC school logo:
-
-| Token | Hex | Usage |
-|---|---|---|
-| Primary (Royal Blue) | `#2A4AA8` | Buttons, links, active nav, charts |
-| Primary Dark | `#1E3576` | Sidebar, hover states |
-| Secondary (SMCC Yellow) | `#F5D000` | Highlights, CTA accents, Revalida badges |
-| Mint Green | `#BFF5D9` | Success surfaces, Passed/Graded chips |
-| Forest Green | `#0A6B0A` | Passing scores, success text |
-| Flame Red | `#D92D20` | Errors, failed checks |
-| Warning Amber | `#B45309` | Provisional / pending review |
-
-Typography: **Inter** for UI text, **JetBrains Mono** for code, IDs, and SQL. See `ideas.md` for the complete design contract.
-
-## Getting Started
-
-```bash
-pnpm install
-pnpm run dev      # start dev server on :3000
-pnpm run check    # typecheck
-pnpm run build    # production build
-```
-
-Key paths: pages live in `client/src/pages/`, shared SARAS components in `client/src/components/saras/`, and all mock data in `client/src/lib/mockData.ts`.
-
-## Prototype Flow
-
-Sign in as **Student** → Dashboard → Continue Examination → upload (simulated) → Confirm → Tracking pipeline → Results. Sign in as **Faculty** → Overview → Review a queue row → adjust AI criterion scores → Confirm Final Score. Sign in as **Admin** → Exam cards / Create wizard → Audit Log.
-
-## Notes
-
-- All data is mock/demo data for design-validation purposes; no real student records are used.
-- AI feedback shown in the prototype is illustrative of the planned Ollama-generated rubric feedback and is always labeled as AI-assisted, subject to faculty confirmation.
-

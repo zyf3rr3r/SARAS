@@ -1,19 +1,24 @@
-/** A1 Login — split layout: left Primary Dark panel with seal + 4 skill icons;
- * right form with yellow accent line. Role select simulates auto-detection. */
+/** A1 Login — split layout with real JWT authentication */
 import { SMCC_LOGO } from "@/lib/mockData";
 import { FileText, Table2, Code2, Database } from "lucide-react";
 import { useState } from "react";
 import { useLocation } from "wouter";
+import { toast } from "sonner";
+import { useAuth } from "@/contexts/AuthContext";
 
 const roles = [
   { key: "student", label: "Student", email: "fferrer@smccnasipit.edu.ph", to: "/student" },
   { key: "faculty", label: "Faculty", email: "rdelacruz@smccnasipit.edu.ph", to: "/faculty" },
-  { key: "admin", label: "Admin", email: "ecabahug@smccnasipit.edu.ph", to: "/admin" },
+  { key: "admin", label: "Admin", email: "admin@smccnasipit.edu.ph", to: "/admin" },
 ];
 
 export default function Login() {
   const [, navigate] = useLocation();
+  const { login } = useAuth();
   const [role, setRole] = useState(roles[0]);
+  const [email, setEmail] = useState(roles[0].email);
+  const [password, setPassword] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const skillAreas = [
     { icon: FileText, label: "Word Processing" },
@@ -72,12 +77,13 @@ export default function Login() {
             Use your institutional account. Your role is detected automatically.
           </p>
 
-          {/* Role simulator */}
+          {/* Role quick-fill */}
           <div className="mt-6 grid grid-cols-3 gap-2 rounded-lg bg-[#F6F7FB] p-1">
             {roles.map(r => (
               <button
                 key={r.key}
-                onClick={() => setRole(r)}
+                type="button"
+                onClick={() => { setRole(r); setEmail(r.email); }}
                 className={
                   "rounded-md px-3 py-2 text-sm font-medium transition-colors " +
                   (role.key === r.key ? "bg-[#2A4AA8] text-white shadow-sm" : "text-[#667085] hover:text-[#1D2433]")
@@ -89,15 +95,26 @@ export default function Login() {
 
           <form
             className="mt-6 space-y-4"
-            onSubmit={e => {
+            onSubmit={async e => {
               e.preventDefault();
-              navigate(role.to);
+              setIsSubmitting(true);
+              try {
+                await login(email, password);
+                navigate(role.to);
+              } catch (err: unknown) {
+                const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Invalid credentials. Please try again.";
+                toast.error(msg);
+              } finally {
+                setIsSubmitting(false);
+              }
             }}>
             <div>
               <label className="mb-1.5 block text-sm font-medium text-[#1D2433]">Institutional Email</label>
               <input
-                key={role.key}
-                defaultValue={role.email}
+                type="email"
+                value={email}
+                onChange={e => setEmail(e.target.value)}
+                required
                 className="h-11 w-full rounded-lg border border-[#E4E7EE] px-3 text-sm outline-none focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20"
               />
             </div>
@@ -105,7 +122,10 @@ export default function Login() {
               <label className="mb-1.5 block text-sm font-medium text-[#1D2433]">Password</label>
               <input
                 type="password"
-                defaultValue="password123"
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                placeholder="Enter your password"
+                required
                 className="h-11 w-full rounded-lg border border-[#E4E7EE] px-3 text-sm outline-none focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20"
               />
             </div>
@@ -119,8 +139,9 @@ export default function Login() {
             </div>
             <button
               type="submit"
-              className="h-11 w-full rounded-lg bg-[#2A4AA8] text-sm font-semibold text-white transition-colors hover:bg-[#1E3576]">
-              Sign in
+              disabled={isSubmitting}
+              className="h-11 w-full rounded-lg bg-[#2A4AA8] text-sm font-semibold text-white transition-colors hover:bg-[#1E3576] disabled:opacity-60">
+              {isSubmitting ? "Signing in..." : "Sign in"}
             </button>
           </form>
           <p className="mt-5 text-center text-sm text-[#667085]">
@@ -136,7 +157,7 @@ export default function Login() {
             </a>
           </p>
           <p className="mt-4 text-center text-xs text-[#667085]">
-            Interactive prototype — click a role then Sign in to explore that portal.
+            Demo: student123 / faculty123 / admin123
           </p>
         </div>
       </div>

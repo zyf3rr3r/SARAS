@@ -1,9 +1,10 @@
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
-import { Route, Switch } from "wouter";
+import { Route, Switch, Redirect } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
+import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
 import StudentDashboard from "./pages/student/Dashboard";
@@ -19,24 +20,46 @@ import ExamManagement from "./pages/admin/Exams";
 import AuditLog from "./pages/admin/Audit";
 import RoomAssignments from "./pages/admin/RoomAssignments";
 
+/**
+ * ProtectedRoute — redirects to login if user is not authenticated.
+ */
+const ProtectedRoute: React.FC<{
+  component: React.ComponentType;
+  roles?: string[];
+}> = ({ component: Component, roles }) => {
+  const { isAuthenticated, isLoading, hasRole } = useAuth();
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4" />
+          <p className="text-gray-600">Loading SARAS...</p>
+        </div>
+      </div>
+    );
+  }
+  if (!isAuthenticated) return <Redirect to="/" />;
+  if (roles && !hasRole(roles)) return <Redirect to="/" />;
+  return <Component />;
+};
 
 function Router() {
   return (
     <Switch>
       <Route path={"/"} component={Login} />
       <Route path={"/register"} component={Register} />
-      <Route path={"/student"} component={StudentDashboard} />
-      <Route path={"/student/submit"} component={SubmissionPortal} />
-      <Route path={"/student/tracking"} component={SubmissionTracking} />
-      <Route path={"/student/results"} component={Results} />
-      <Route path={"/student/results-database"} component={ResultsDatabase} />
-      <Route path={"/faculty"} component={FacultyOverview} />
-      <Route path={"/faculty/review"} component={ReviewScreen} />
-      <Route path={"/faculty/rubrics"} component={RubricConfig} />
-      <Route path={"/faculty/analytics"} component={Analytics} />
-      <Route path={"/admin"} component={ExamManagement} />
-      <Route path={"/admin/audit"} component={AuditLog} />
-      <Route path={"/admin/room-assignments"} component={RoomAssignments} />
+      <Route path={"/student"}><ProtectedRoute component={StudentDashboard} roles={["student"]} /></Route>
+      <Route path={"/student/submit"}><ProtectedRoute component={SubmissionPortal} roles={["student"]} /></Route>
+      <Route path={"/student/tracking"}><ProtectedRoute component={SubmissionTracking} roles={["student"]} /></Route>
+      <Route path={"/student/results"}><ProtectedRoute component={Results} roles={["student"]} /></Route>
+      <Route path={"/student/results-database"}><ProtectedRoute component={ResultsDatabase} roles={["student"]} /></Route>
+      <Route path={"/faculty"}><ProtectedRoute component={FacultyOverview} roles={["faculty","admin"]} /></Route>
+      <Route path={"/faculty/review"}><ProtectedRoute component={ReviewScreen} roles={["faculty","admin"]} /></Route>
+      <Route path={"/faculty/rubrics"}><ProtectedRoute component={RubricConfig} roles={["faculty","admin"]} /></Route>
+      <Route path={"/faculty/analytics"}><ProtectedRoute component={Analytics} roles={["faculty","admin"]} /></Route>
+      <Route path={"/admin"}><ProtectedRoute component={ExamManagement} roles={["admin"]} /></Route>
+      <Route path={"/admin/audit"}><ProtectedRoute component={AuditLog} roles={["admin"]} /></Route>
+      <Route path={"/admin/room-assignments"}><ProtectedRoute component={RoomAssignments} roles={["admin","faculty"]} /></Route>
       <Route path={"/404"} component={NotFound} />
       {/* Final fallback route */}
       <Route component={NotFound} />
@@ -52,14 +75,13 @@ function Router() {
 function App() {
   return (
     <ErrorBoundary>
-      <ThemeProvider
-        defaultTheme="light"
-        // switchable
-      >
-        <TooltipProvider>
-          <Toaster />
-          <Router />
-        </TooltipProvider>
+      <ThemeProvider defaultTheme="light">
+        <AuthProvider>
+          <TooltipProvider>
+            <Toaster />
+            <Router />
+          </TooltipProvider>
+        </AuthProvider>
       </ThemeProvider>
     </ErrorBoundary>
   );
