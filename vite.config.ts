@@ -233,6 +233,14 @@ export default defineConfig({
       "localhost",
       "127.0.0.1",
     ],
+    // Proxy /api requests to the Laravel backend (avoids CORS in dev)
+    proxy: {
+      "/api": {
+        target: process.env.VITE_API_URL?.replace("/api", "") || "http://localhost:8000",
+        changeOrigin: true,
+        secure: false,
+      },
+    },
     fs: {
       strict: true,
       deny: ["**/.*"],
