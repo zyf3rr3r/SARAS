@@ -123,7 +123,19 @@ export default function Login() {
               Sign in
             </button>
           </form>
-          <p className="mt-6 text-center text-xs text-[#667085]">
+          <p className="mt-5 text-center text-sm text-[#667085]">
+            Don't have an account?{" "}
+            <a
+              href="/register"
+              onClick={e => {
+                e.preventDefault();
+                navigate("/register");
+              }}
+              className="font-medium text-[#2A4AA8] hover:underline">
+              Register here
+            </a>
+          </p>
+          <p className="mt-4 text-center text-xs text-[#667085]">
             Interactive prototype — click a role then Sign in to explore that portal.
           </p>
         </div>

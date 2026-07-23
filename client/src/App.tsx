@@ -5,6 +5,7 @@ import { Route, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Login from "./pages/Login";
+import Register from "./pages/Register";
 import StudentDashboard from "./pages/student/Dashboard";
 import SubmissionPortal from "./pages/student/Submit";
 import SubmissionTracking from "./pages/student/Tracking";
@@ -16,12 +17,14 @@ import RubricConfig from "./pages/faculty/Rubrics";
 import Analytics from "./pages/faculty/Analytics";
 import ExamManagement from "./pages/admin/Exams";
 import AuditLog from "./pages/admin/Audit";
+import RoomAssignments from "./pages/admin/RoomAssignments";
 
 
 function Router() {
   return (
     <Switch>
       <Route path={"/"} component={Login} />
+      <Route path={"/register"} component={Register} />
       <Route path={"/student"} component={StudentDashboard} />
       <Route path={"/student/submit"} component={SubmissionPortal} />
       <Route path={"/student/tracking"} component={SubmissionTracking} />
@@ -33,6 +36,7 @@ function Router() {
       <Route path={"/faculty/analytics"} component={Analytics} />
       <Route path={"/admin"} component={ExamManagement} />
       <Route path={"/admin/audit"} component={AuditLog} />
+      <Route path={"/admin/room-assignments"} component={RoomAssignments} />
       <Route path={"/404"} component={NotFound} />
       {/* Final fallback route */}
       <Route component={NotFound} />

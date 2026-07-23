@@ -12,6 +12,7 @@ import {
   ClipboardCheck,
   SlidersHorizontal,
   BarChart3,
+  DoorOpen,
   FolderCog,
   ScrollText,
   Search,
@@ -40,6 +41,7 @@ const nav: Record<Role, { label: string; path: string; icon: any }[]> = {
   ],
   admin: [
     { label: "Exam Management", path: "/admin", icon: FolderCog },
+    { label: "Room Assignments", path: "/admin/room-assignments", icon: DoorOpen },
     { label: "Audit Log", path: "/admin/audit", icon: ScrollText },
   ],
 };

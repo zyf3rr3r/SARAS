@@ -678,3 +678,175 @@ export const adminNotifications: Notification[] = [
     actionUrl: "/admin",
   },
 ];
+
+// ── Registration: SMCC Room Assignment Model ─────────────────────────────────
+
+/** Pre-made exam room assignment created by Admin/Faculty (SMCC model).
+ * Students register by looking up their Student ID against this list. */
+export interface RoomAssignment {
+  studentId: string;
+  studentName?: string; // Optional, for reference
+  program: string;
+  yearLevel: number;
+  room: string;
+  timeSlot: string;
+  instructorName: string;
+  date: string;
+}
+
+export const roomAssignments: RoomAssignment[] = [
+  {
+    studentId: "2023501438",
+    studentName: "Student A",
+    program: "BSIT",
+    yearLevel: 3,
+    room: "COMLAB 1",
+    timeSlot: "1-3 PM",
+    instructorName: "Prof. X",
+    date: "February 12, 2026",
+  },
+  {
+    studentId: "2023501439",
+    studentName: "Student B",
+    program: "BSIT",
+    yearLevel: 3,
+    room: "COMLAB 1",
+    timeSlot: "1-3 PM",
+    instructorName: "Prof. X",
+    date: "February 12, 2026",
+  },
+  {
+    studentId: "2023501440",
+    studentName: "Student C",
+    program: "BSCS",
+    yearLevel: 3,
+    room: "COMLAB 1",
+    timeSlot: "1-3 PM",
+    instructorName: "Prof. X",
+    date: "February 12, 2026",
+  },
+  {
+    studentId: "2023501441",
+    studentName: "Student D",
+    program: "BSIT",
+    yearLevel: 3,
+    room: "COMLAB 2",
+    timeSlot: "1-3 PM",
+    instructorName: "Prof. Y",
+    date: "February 12, 2026",
+  },
+  {
+    studentId: "2023501442",
+    studentName: "Student E",
+    program: "BSIT",
+    yearLevel: 3,
+    room: "COMLAB 2",
+    timeSlot: "1-3 PM",
+    instructorName: "Prof. Y",
+    date: "February 12, 2026",
+  },
+  {
+    studentId: "2024501001",
+    studentName: "Student F",
+    program: "BLIS",
+    yearLevel: 2,
+    room: "LIBRARY",
+    timeSlot: "10-12 PM",
+    instructorName: "Prof. Z",
+    date: "February 12, 2026",
+  },
+  {
+    studentId: "2024501002",
+    studentName: "Student G",
+    program: "BLIS",
+    yearLevel: 2,
+    room: "LIBRARY",
+    timeSlot: "10-12 PM",
+    instructorName: "Prof. Z",
+    date: "February 12, 2026",
+  },
+  {
+    studentId: "2023501443",
+    studentName: "Student H",
+    program: "BSCS",
+    yearLevel: 3,
+    room: "COMLAB 5",
+    timeSlot: "3-5 PM",
+    instructorName: "Prof. W",
+    date: "February 12, 2026",
+  },
+  {
+    studentId: "2023501444",
+    studentName: "Student I",
+    program: "BSIT",
+    yearLevel: 4,
+    room: "COMLAB 5",
+    timeSlot: "3-5 PM",
+    instructorName: "Prof. W",
+    date: "February 12, 2026",
+  },
+];
+
+/** Look up a student's exam room assignment by Student ID (dashes/spaces ignored). */
+export function getRoomAssignmentByStudentId(id: string): RoomAssignment | undefined {
+  const normalized = id.replace(/[-\s]/g, "");
+  return roomAssignments.find(a => a.studentId.replace(/[-\s]/g, "") === normalized);
+}
+
+// Rooms & Instructors (Reference Data)
+
+export interface Room {
+  id: string;
+  name: string;
+  capacity: number;
+  timeSlot: string;
+  instructorId: string;
+  instructorName: string;
+}
+
+export const rooms: Room[] = [
+  {
+    id: "room-001",
+    name: "COMLAB 1",
+    capacity: 30,
+    timeSlot: "1-3 PM",
+    instructorId: "fac-001",
+    instructorName: "Prof. X",
+  },
+  {
+    id: "room-002",
+    name: "COMLAB 2",
+    capacity: 30,
+    timeSlot: "1-3 PM",
+    instructorId: "fac-002",
+    instructorName: "Prof. Y",
+  },
+  {
+    id: "room-003",
+    name: "LIBRARY",
+    capacity: 25,
+    timeSlot: "10-12 PM",
+    instructorId: "fac-003",
+    instructorName: "Prof. Z",
+  },
+  {
+    id: "room-004",
+    name: "COMLAB 5",
+    capacity: 30,
+    timeSlot: "3-5 PM",
+    instructorId: "fac-004",
+    instructorName: "Prof. W",
+  },
+];
+
+export interface TimeSlot {
+  id: string;
+  label: string;
+  date: string;
+}
+
+export const timeSlots: TimeSlot[] = [
+  { id: "slot-001", label: "10-12 PM", date: "February 12, 2026" },
+  { id: "slot-002", label: "1-3 PM", date: "February 12, 2026" },
+  { id: "slot-003", label: "3-5 PM", date: "February 12, 2026" },
+];
