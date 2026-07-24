@@ -43,6 +43,33 @@
 }
 
 :root {
+  --saras-primary: #2448a8;
+  --saras-primary-bright: #234fd5;
+  --saras-navy: #081a46;
+  --saras-dark-blue: #102b68;
+  --saras-yellow: #f4d000;
+  --saras-text: #101c3d;
+  --saras-muted: #667085;
+  --saras-input-border: #dce3f0;
+  --saras-button-gradient: linear-gradient(
+    135deg,
+    #234fd5 0%,
+    #3158c8 60%,
+    #2448a8 100%
+  );
+  --saras-page-gradient: linear-gradient(
+    135deg,
+    #07183f 0%,
+    #102d70 55%,
+    #2448a8 100%
+  );
+  --saras-photo-overlay: linear-gradient(
+    90deg,
+    rgba(5, 22, 60, 0.82) 0%,
+    rgba(14, 45, 108, 0.56) 60%,
+    rgba(14, 45, 108, 0.2) 100%
+  );
+
   /* SARAS design tokens — SMCC palette (see ideas.md)
      primary #2A4AA8 royal blue | primary-dark #1E3576 | secondary #F5D000 yellow
      mint #BFF5D9 | forest #0A6B0A | red #D92D20 | amber #B45309 */
@@ -97,7 +124,7 @@
   --muted: oklch(0.274 0.006 286.033);
   --muted-foreground: oklch(0.705 0.015 286.067);
   --accent: oklch(0.274 0.006 286.033);
-  --accent-foreground:  oklch(0.92 0.005 65);
+  --accent-foreground: oklch(0.92 0.005 65);
   --destructive: oklch(0.704 0.191 22.216);
   --destructive-foreground: oklch(0.985 0 0);
   --border: oklch(1 0 0 / 10%);
@@ -111,7 +138,7 @@
   --sidebar: oklch(0.21 0.006 285.885);
   --sidebar-foreground: oklch(0.85 0.005 65);
   --sidebar-accent: oklch(0.274 0.006 286.033);
-  --sidebar-accent-foreground:  oklch(0.985 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.488 0.243 264.376);
 }
@@ -124,7 +151,9 @@
     @apply bg-background text-foreground;
     font-family: "Inter", "Public Sans", system-ui, sans-serif;
   }
-  code, pre, .font-mono {
+  code,
+  pre,
+  .font-mono {
     font-family: "JetBrains Mono", ui-monospace, monospace;
   }
   button:not(:disabled),
@@ -180,5 +209,77 @@
       padding-right: 2rem;
       max-width: 1280px; /* Standard content width */
     }
+  }
+}
+.saras-primary-gradient {
+  background-image: var(--saras-button-gradient);
+}
+
+@media (min-width: 769px) {
+  .saras-auth-page {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .saras-auth-shell {
+    height: calc(100vh - 2px);
+    height: calc(100dvh - 2px);
+    min-height: 0;
+  }
+}
+
+@media (min-width: 769px) and (max-height: 900px) {
+  .saras-auth-form-panel {
+    padding-top: clamp(0.5rem, 1.4vh, 1rem);
+    padding-bottom: clamp(0.5rem, 1.4vh, 1rem);
+  }
+
+  .saras-auth-card {
+    padding: clamp(1.25rem, 2.7vh, 2rem);
+  }
+
+  .saras-auth-photo-content {
+    padding: clamp(1.5rem, 4vh, 3rem);
+  }
+
+  .saras-auth-photo-content h1 {
+    font-size: clamp(2.75rem, 7vh, 4.5rem);
+  }
+
+  .saras-auth-photo-content > div:nth-child(2) {
+    padding-bottom: clamp(0.25rem, 1vh, 0.75rem);
+  }
+
+  .saras-signin-header h2 {
+    margin-top: clamp(0.25rem, 0.8vh, 0.5rem);
+    font-size: clamp(1.75rem, 4vh, 2.25rem);
+  }
+
+  .saras-signin-header > p:last-child {
+    margin-top: 0.25rem;
+  }
+
+  .saras-signin-role {
+    margin-top: clamp(0.75rem, 2vh, 1.25rem);
+  }
+
+  .saras-signin-form {
+    margin-top: clamp(0.75rem, 2vh, 1.25rem);
+    gap: clamp(0.6rem, 1.45vh, 0.875rem);
+  }
+
+  .saras-signin-form > div > label {
+    margin-bottom: 0.35rem;
+  }
+
+  .saras-auth-input {
+    height: clamp(44px, 6vh, 50px);
+  }
+
+  .saras-signin-footer {
+    margin-top: clamp(0.75rem, 2vh, 1.25rem);
+    padding-top: clamp(0.75rem, 2vh, 1.25rem);
   }
 }

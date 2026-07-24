@@ -65,7 +65,7 @@ export default function Register() {
   return (
     <div className="flex min-h-screen bg-[#F6F7FB]">
       {/* Left panel */}
-      <div className="hidden lg:flex lg:w-1/2 flex-col justify-between bg-[#1D2433] p-12 text-white">
+      <div className="hidden lg:flex lg:w-1/2 flex-col justify-between bg-[#1E3576] p-12 text-white">
         <div className="flex items-center gap-3">
           <img src={SMCC_LOGO} alt="SMCC" className="h-12 w-12 rounded-full" />
           <div>

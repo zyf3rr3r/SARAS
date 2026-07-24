@@ -47,7 +47,7 @@ function SidebarContent({
     <div className="flex h-full flex-col">
       {/* Brand */}
       <div className="flex items-center gap-3 border-b border-white/10 px-5 py-5">
-        <img src={SMCC_LOGO} alt="SMCC Seal" className="h-11 w-11 rounded-full bg-white object-contain p-0.5" />
+        <img src={SMCC_LOGO} alt="SMCC Seal" className="h-11 w-11 object-contain" />
         <div>
           <div className="text-lg font-extrabold tracking-wide">
             SARAS<span className="text-[#F5D000]">.</span>

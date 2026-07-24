@@ -42,7 +42,7 @@ export default function ResetPassword() {
         <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full bg-[#2A4AA8]/40" />
         <div className="absolute -bottom-32 -left-16 h-80 w-80 rounded-full bg-[#F5D000]/10" />
         <div className="relative flex items-center gap-4">
-          <img src={SMCC_LOGO} alt="SMCC Seal" className="h-16 w-16 rounded-full bg-white object-contain p-1" />
+          <img src={SMCC_LOGO} alt="SMCC Seal" className="h-16 w-16 object-contain" />
           <div>
             <div className="text-sm font-medium text-white/70">Saint Michael College of Caraga · CCIS</div>
             <div className="text-xs text-white/50">Nasipit, Agusan del Norte</div>

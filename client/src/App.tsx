@@ -6,8 +6,8 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
-import Login from "./pages/Login";
-import Register from "./pages/Register";
+import Login from "./pages/LoginRedesign";
+import Register from "./pages/RegisterRedesign";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import AdminUsers from "./pages/admin/Users";
@@ -50,8 +50,11 @@ const ProtectedRoute: React.FC<{
 function Router() {
   const [location] = useLocation();
   const reduceMotion = useReducedMotion();
-  const isAnimatedAuthRoute = location === "/" || location === "/register";
-  const direction = location === "/register" ? 1 : -1;
+  const isAnimatedAuthRoute =
+    location === "/" ||
+    location === "/register" ||
+    location === "/forgot-password";
+  const direction = location === "/" ? -1 : 1;
 
   const routes = (frozenLocation?: string) => (
     <Switch location={frozenLocation}>
@@ -59,19 +62,51 @@ function Router() {
       <Route path={"/register"} component={Register} />
       <Route path={"/forgot-password"} component={ForgotPassword} />
       <Route path={"/reset-password"} component={ResetPassword} />
-      <Route path={"/student"}><ProtectedRoute component={StudentDashboard} roles={["student"]} /></Route>
-      <Route path={"/student/submit"}><ProtectedRoute component={SubmissionPortal} roles={["student"]} /></Route>
-      <Route path={"/student/tracking"}><ProtectedRoute component={SubmissionTracking} roles={["student"]} /></Route>
-      <Route path={"/student/results"}><ProtectedRoute component={Results} roles={["student"]} /></Route>
-      <Route path={"/student/results-database"}><ProtectedRoute component={ResultsDatabase} roles={["student"]} /></Route>
-      <Route path={"/faculty"}><ProtectedRoute component={FacultyOverview} roles={["faculty","admin"]} /></Route>
-      <Route path={"/faculty/review"}><ProtectedRoute component={ReviewScreen} roles={["faculty","admin"]} /></Route>
-      <Route path={"/faculty/rubrics"}><ProtectedRoute component={RubricConfig} roles={["faculty","admin"]} /></Route>
-      <Route path={"/faculty/analytics"}><ProtectedRoute component={Analytics} roles={["faculty","admin"]} /></Route>
-      <Route path={"/admin"}><ProtectedRoute component={ExamManagement} roles={["admin"]} /></Route>
-      <Route path={"/admin/audit"}><ProtectedRoute component={AuditLog} roles={["admin"]} /></Route>
-      <Route path={"/admin/users"}><ProtectedRoute component={AdminUsers} roles={["admin"]} /></Route>
-      <Route path={"/admin/room-assignments"}><ProtectedRoute component={RoomAssignments} roles={["admin","faculty"]} /></Route>
+      <Route path={"/student"}>
+        <ProtectedRoute component={StudentDashboard} roles={["student"]} />
+      </Route>
+      <Route path={"/student/submit"}>
+        <ProtectedRoute component={SubmissionPortal} roles={["student"]} />
+      </Route>
+      <Route path={"/student/tracking"}>
+        <ProtectedRoute component={SubmissionTracking} roles={["student"]} />
+      </Route>
+      <Route path={"/student/results"}>
+        <ProtectedRoute component={Results} roles={["student"]} />
+      </Route>
+      <Route path={"/student/results-database"}>
+        <ProtectedRoute component={ResultsDatabase} roles={["student"]} />
+      </Route>
+      <Route path={"/faculty"}>
+        <ProtectedRoute
+          component={FacultyOverview}
+          roles={["faculty", "admin"]}
+        />
+      </Route>
+      <Route path={"/faculty/review"}>
+        <ProtectedRoute component={ReviewScreen} roles={["faculty", "admin"]} />
+      </Route>
+      <Route path={"/faculty/rubrics"}>
+        <ProtectedRoute component={RubricConfig} roles={["faculty", "admin"]} />
+      </Route>
+      <Route path={"/faculty/analytics"}>
+        <ProtectedRoute component={Analytics} roles={["faculty", "admin"]} />
+      </Route>
+      <Route path={"/admin"}>
+        <ProtectedRoute component={ExamManagement} roles={["admin"]} />
+      </Route>
+      <Route path={"/admin/audit"}>
+        <ProtectedRoute component={AuditLog} roles={["admin"]} />
+      </Route>
+      <Route path={"/admin/users"}>
+        <ProtectedRoute component={AdminUsers} roles={["admin"]} />
+      </Route>
+      <Route path={"/admin/room-assignments"}>
+        <ProtectedRoute
+          component={RoomAssignments}
+          roles={["admin", "faculty"]}
+        />
+      </Route>
       <Route path={"/404"} component={NotFound} />
       {/* Final fallback route */}
       <Route component={NotFound} />

@@ -3,7 +3,7 @@
  * Typed wrappers around all backend API endpoints.
  */
 
-import api from './client';
+import api from "./client";
 
 // ─── Types ────────────────────────────────────────────────────────────────
 
@@ -11,7 +11,7 @@ export interface User {
   id: number;
   name: string;
   email: string;
-  role: 'student' | 'faculty' | 'admin';
+  role: "student" | "faculty" | "admin";
 }
 
 export interface AuthResponse {
@@ -28,14 +28,14 @@ export interface Exam {
   year_level: string | null;
   date: string | null;
   deadline: string | null;
-  status: 'draft' | 'active' | 'closed' | 'archived';
+  status: "draft" | "active" | "closed" | "archived";
   skills: ExamSkill[];
 }
 
 export interface ExamSkill {
   id: number;
   exam_id: number;
-  skill_type: 'word' | 'spreadsheet' | 'programming' | 'database';
+  skill_type: "word" | "spreadsheet" | "programming" | "database";
   task_description: string | null;
   enabled: boolean;
 }
@@ -44,7 +44,7 @@ export interface Submission {
   id: number;
   student_id: number;
   exam_id: number;
-  skill_area: 'word' | 'spreadsheet' | 'programming' | 'database';
+  skill_area: "word" | "spreadsheet" | "programming" | "database";
   status: string;
   submitted_at: string | null;
   student?: User;
@@ -67,7 +67,7 @@ export interface DeterministicCheck {
   id: number;
   submission_id: number;
   check_type: string;
-  status: 'passed' | 'failed' | 'warning' | 'skipped';
+  status: "passed" | "failed" | "warning" | "skipped";
   score: number | null;
   details: Record<string, unknown> | null;
 }
@@ -91,7 +91,7 @@ export interface FinalScore {
   faculty_score: number | null;
   final_score: number | null;
   faculty_feedback: string | null;
-  status: 'provisional' | 'confirmed' | 'overridden';
+  status: "provisional" | "confirmed" | "overridden";
   confirmed_at: string | null;
 }
 
@@ -127,30 +127,46 @@ export interface RubricCriterion {
 // ─── Auth ─────────────────────────────────────────────────────────────────
 
 export const authApi = {
-  lookupStudent: (studentId: string) => api.post('/auth/register/lookup', { student_id: studentId }),
-  forgotPassword: (email: string) => api.post('/auth/forgot-password', { email }),
-  resetPassword: (token: string, password: string, password_confirmation: string) =>
-    api.post('/auth/reset-password', { token, password, password_confirmation }),
+  lookupStudent: (studentId: string) =>
+    api.post("/auth/register/lookup", { student_id: studentId }),
+  forgotPassword: (email: string) =>
+    api.post("/auth/forgot-password", { email }),
+  resetPassword: (
+    token: string,
+    password: string,
+    password_confirmation: string
+  ) =>
+    api.post("/auth/reset-password", {
+      token,
+      password,
+      password_confirmation,
+    }),
   login: (email: string, password: string) =>
-    api.post<AuthResponse>('/auth/login', { email, password }),
+    api.post<AuthResponse>("/auth/login", { email, password }),
 
-  register: (data: { name: string; email: string; password: string; role: string }) =>
-    api.post<AuthResponse>('/auth/register', data),
+  register: (data: {
+    name: string;
+    email: string;
+    password: string;
+    password_confirmation: string;
+    role: string;
+  }) => api.post<AuthResponse>("/auth/register", data),
 
-  logout: () => api.post('/auth/logout'),
+  logout: () => api.post("/auth/logout"),
 
-  me: () => api.get<User>('/auth/me'),
+  me: () => api.get<User>("/auth/me"),
 
-  refresh: () => api.post<AuthResponse>('/auth/refresh'),
+  refresh: () => api.post<AuthResponse>("/auth/refresh"),
 };
 
 // ─── Exams ────────────────────────────────────────────────────────────────
 
 export const examsApi = {
-  list: () => api.get<Exam[]>('/exams'),
+  list: () => api.get<Exam[]>("/exams"),
   get: (id: number) => api.get<Exam>(`/exams/${id}`),
-  create: (data: Partial<Exam>) => api.post<Exam>('/exams', data),
-  update: (id: number, data: Partial<Exam>) => api.put<Exam>(`/exams/${id}`, data),
+  create: (data: Partial<Exam>) => api.post<Exam>("/exams", data),
+  update: (id: number, data: Partial<Exam>) =>
+    api.put<Exam>(`/exams/${id}`, data),
   delete: (id: number) => api.delete(`/exams/${id}`),
   activate: (id: number) => api.post(`/exams/${id}/activate`),
   close: (id: number) => api.post(`/exams/${id}/close`),
@@ -160,59 +176,77 @@ export const examsApi = {
 // ─── Submissions ──────────────────────────────────────────────────────────
 
 export const submissionsApi = {
-  list: () => api.get<Submission[]>('/submissions'),
+  list: () => api.get<Submission[]>("/submissions"),
   get: (id: number) => api.get<Submission>(`/submissions/${id}`),
   create: (formData: FormData) =>
-    api.post<Submission>('/submissions', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
+    api.post<Submission>("/submissions", formData, {
+      headers: { "Content-Type": "multipart/form-data" },
     }),
-  update: (id: number, data: Partial<Submission>) => api.put<Submission>(`/submissions/${id}`, data),
+  update: (id: number, data: Partial<Submission>) =>
+    api.put<Submission>(`/submissions/${id}`, data),
   delete: (id: number) => api.delete(`/submissions/${id}`),
   files: (id: number) => api.get<SubmissionFile[]>(`/submissions/${id}/files`),
   downloadFile: (id: number, fileId: number) =>
-    api.get(`/submissions/${id}/files/${fileId}`, { responseType: 'blob' }),
+    api.get(`/submissions/${id}/files/${fileId}`, { responseType: "blob" }),
 };
 
 // ─── Grading ──────────────────────────────────────────────────────────────
 
 export const gradingApi = {
   runChecks: (id: number) => api.post(`/submissions/${id}/run-checks`),
-  getChecks: (id: number) => api.get<DeterministicCheck[]>(`/submissions/${id}/checks`),
-  runAiAssessment: (id: number) => api.post<AiAssessment>(`/submissions/${id}/run-ai-assessment`),
-  getAiAssessment: (id: number) => api.get<AiAssessment>(`/submissions/${id}/ai-assessment`),
+  getChecks: (id: number) =>
+    api.get<DeterministicCheck[]>(`/submissions/${id}/checks`),
+  runAiAssessment: (id: number) =>
+    api.post<AiAssessment>(`/submissions/${id}/run-ai-assessment`),
+  getAiAssessment: (id: number) =>
+    api.get<AiAssessment>(`/submissions/${id}/ai-assessment`),
   startGrading: (id: number) => api.post(`/submissions/${id}/grade`),
   gradingStatus: (id: number) => api.get(`/submissions/${id}/grading-status`),
-  confirmScore: (id: number, data: { faculty_score?: number; feedback?: string }) => api.post(`/faculty/submissions/${id}/review`, data), // correct endpoint
-  _confirmScoreOld: (id: number, data: { faculty_score?: number; feedback?: string }) =>
-    api.post(`/submissions/${id}/confirm-score`, data),
+  confirmScore: (
+    id: number,
+    data: { faculty_score?: number; feedback?: string }
+  ) => api.post(`/faculty/submissions/${id}/review`, data), // correct endpoint
+  _confirmScoreOld: (
+    id: number,
+    data: { faculty_score?: number; feedback?: string }
+  ) => api.post(`/submissions/${id}/confirm-score`, data),
   getStatus: (id: number) => api.get(`/submissions/${id}/grading-status`),
 };
 
 // ─── Faculty ──────────────────────────────────────────────────────────────
 
 export const facultyApi = {
-  reviewQueue: () => api.get<Submission[]>('/faculty/review-queue'),
-  dashboard: () => api.get('/faculty/dashboard'),
-  getReview: (id: number) => api.get<Submission>(`/faculty/submissions/${id}/review`),
-  submitReview: (id: number, data: { faculty_score: number; feedback: string }) =>
-    api.post(`/faculty/submissions/${id}/review`, data),
-  updateReview: (id: number, data: { faculty_score?: number; faculty_feedback?: string }) =>
-    api.put(`/faculty/submissions/${id}/review`, data),
-  getReviewQueue: () => api.get('/faculty/review-queue'),
+  reviewQueue: () => api.get<Submission[]>("/faculty/review-queue"),
+  dashboard: () => api.get("/faculty/dashboard"),
+  getReview: (id: number) =>
+    api.get<Submission>(`/faculty/submissions/${id}/review`),
+  submitReview: (
+    id: number,
+    data: { faculty_score: number; feedback: string }
+  ) => api.post(`/faculty/submissions/${id}/review`, data),
+  updateReview: (
+    id: number,
+    data: { faculty_score?: number; faculty_feedback?: string }
+  ) => api.put(`/faculty/submissions/${id}/review`, data),
+  getReviewQueue: () => api.get("/faculty/review-queue"),
   getSubmission: (id: number) => api.get(`/faculty/submissions/${id}/review`),
 };
 
 // ─── Rubrics ──────────────────────────────────────────────────────────────
 
 export const rubricsApi = {
-  list: () => api.get<Rubric[]>('/rubrics'),
+  list: () => api.get<Rubric[]>("/rubrics"),
   get: (id: number) => api.get<Rubric>(`/rubrics/${id}`),
-  create: (data: Partial<Rubric>) => api.post<Rubric>('/rubrics', data),
-  update: (id: number, data: Partial<Rubric>) => api.put<Rubric>(`/rubrics/${id}`, data),
+  create: (data: Partial<Rubric>) => api.post<Rubric>("/rubrics", data),
+  update: (id: number, data: Partial<Rubric>) =>
+    api.put<Rubric>(`/rubrics/${id}`, data),
   delete: (id: number) => api.delete(`/rubrics/${id}`),
-  templates: () => api.get('/rubrics/templates'),
+  templates: () => api.get("/rubrics/templates"),
   fromTemplate: (templateId: string, examId: number) =>
-    api.post<Rubric>('/rubrics/from-template', { template_id: templateId, exam_id: examId }),
+    api.post<Rubric>("/rubrics/from-template", {
+      template_id: templateId,
+      exam_id: examId,
+    }),
 };
 
 // ─── Analytics ────────────────────────────────────────────────────────────
@@ -222,51 +256,56 @@ export const analyticsApi = {
   bySkill: (id: number) => api.get(`/analytics/exam/${id}/by-skill`),
   bySection: (id: number) => api.get(`/analytics/exam/${id}/by-section`),
   studentHistory: (id: number) => api.get(`/analytics/student/${id}/history`),
-  export: (params?: Record<string, string>) => api.get('/analytics/export', { params }),
+  export: (params?: Record<string, string>) =>
+    api.get("/analytics/export", { params }),
 };
 
 // ─── Admin ────────────────────────────────────────────────────────────────
 
 export const adminApi = {
   // Room assignments
-  listAssignments: () => api.get<RoomAssignment[]>('/admin/room-assignments'),
-  getAssignment: (id: number) => api.get<RoomAssignment>(`/admin/room-assignments/${id}`),
+  listAssignments: () => api.get<RoomAssignment[]>("/admin/room-assignments"),
+  getAssignment: (id: number) =>
+    api.get<RoomAssignment>(`/admin/room-assignments/${id}`),
   lookupAssignment: (studentId: string) =>
     api.get<RoomAssignment>(`/admin/room-assignments/lookup/${studentId}`),
   updateAssignment: (id: number, data: Partial<RoomAssignment>) =>
     api.put<RoomAssignment>(`/admin/room-assignments/${id}`, data),
   deleteAssignment: (id: number) => api.delete(`/admin/room-assignments/${id}`),
   uploadAssignments: (formData: FormData) =>
-    api.post('/admin/room-assignments/upload', formData, {
-      headers: { 'Content-Type': 'multipart/form-data' },
+    api.post("/admin/room-assignments/upload", formData, {
+      headers: { "Content-Type": "multipart/form-data" },
     }),
 
   // Rooms
-  listRooms: () => api.get('/admin/rooms'),
+  listRooms: () => api.get("/admin/rooms"),
   createRoom: (data: { name: string; capacity: number; time_slot?: string }) =>
-    api.post('/admin/rooms', data),
-  updateRoom: (id: number, data: Record<string, unknown>) => api.put(`/admin/rooms/${id}`, data),
+    api.post("/admin/rooms", data),
+  updateRoom: (id: number, data: Record<string, unknown>) =>
+    api.put(`/admin/rooms/${id}`, data),
   deleteRoom: (id: number) => api.delete(`/admin/rooms/${id}`),
 
   // Audit logs
-  getAuditLog: () => api.get('/admin/audit-logs'),
+  getAuditLog: () => api.get("/admin/audit-logs"),
   auditLog: (id: number) => api.get(`/admin/audit-logs/${id}`),
 
   // Users
-  getUsers: () => api.get<User[]>('/admin/users'),
-  createUser: (data: Partial<User> & { password: string }) => api.post<User>('/admin/users', data),
-  updateUser: (id: number, data: Partial<User>) => api.put<User>(`/admin/users/${id}`, data),
+  getUsers: () => api.get<User[]>("/admin/users"),
+  createUser: (data: Partial<User> & { password: string }) =>
+    api.post<User>("/admin/users", data),
+  updateUser: (id: number, data: Partial<User>) =>
+    api.put<User>(`/admin/users/${id}`, data),
   deleteUser: (id: number) => api.delete(`/admin/users/${id}`),
 };
 
 export const rubricApi = {
-  list:         ()                          => api.get('/rubrics'),
-  get:          (id: number)                => api.get(`/rubrics/${id}`),
-  templates:    ()                          => api.get('/rubrics/templates'),
-  create:       (data: any)                 => api.post('/rubrics', data),
-  update:       (id: number, data: any)     => api.put(`/rubrics/${id}`, data),
-  remove:       (id: number)                => api.delete(`/rubrics/${id}`),
-  fromTemplate: (data: any)                 => api.post('/rubrics/from-template', data),
+  list: () => api.get("/rubrics"),
+  get: (id: number) => api.get(`/rubrics/${id}`),
+  templates: () => api.get("/rubrics/templates"),
+  create: (data: any) => api.post("/rubrics", data),
+  update: (id: number, data: any) => api.put(`/rubrics/${id}`, data),
+  remove: (id: number) => api.delete(`/rubrics/${id}`),
+  fromTemplate: (data: any) => api.post("/rubrics/from-template", data),
   saveCriteria: (rubricId: number, criteria: any[]) =>
     api.post(`/rubrics/${rubricId}/criteria/bulk`, { criteria }),
 };

@@ -6,4 +6,4 @@
  */
 
 /** Path to the SMCC institutional seal, served from /public/images/ */
-export const SMCC_LOGO = "/images/smcc-logo.png";
+export const SMCC_LOGO = "/images/smcc-logo-transparent.png";

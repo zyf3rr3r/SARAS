@@ -3,7 +3,7 @@
  * Design spec: ideas.md (SMCC palette, institutional tone, no lorem ipsum).
  */
 
-export const SMCC_LOGO = "/images/smcc-logo.png";
+export const SMCC_LOGO = "/images/smcc-logo-transparent.png";
 
 export type SkillArea = "Word Processing" | "Spreadsheet" | "Programming" | "Database";
 export type SubmissionStatus =
