@@ -4,7 +4,7 @@
  * Axios instance configured with:
  *  - Base URL from environment variable
  *  - JWT token injection via request interceptor
- *  - Automatic token refresh on 401 responses
+ *  - Automatic token refresh on 401 responses (skipped for public auth routes)
  *  - Error normalization
  */
 
@@ -15,6 +15,13 @@ import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'ax
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 const TOKEN_KEY = 'saras_token';
 const REFRESH_TOKEN_KEY = 'saras_refresh_token';
+
+// Public routes that must NEVER trigger the auto-refresh interceptor.
+// If a 401 comes back from these, it means the credentials are wrong — not an expired token.
+const PUBLIC_ROUTES = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/forgot-password', '/auth/reset-password'];
+
+const isPublicRoute = (url?: string): boolean =>
+  PUBLIC_ROUTES.some((route) => url?.includes(route));
 
 // ── Token helpers ─────────────────────────────────────────────────────────
 export const getToken = (): string | null => localStorage.getItem(TOKEN_KEY);
@@ -63,7 +70,9 @@ api.interceptors.response.use(
   async (error: AxiosError) => {
     const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    // Skip auto-refresh for public routes (login, register, etc.)
+    // A 401 on these means wrong credentials — not an expired token.
+    if (error.response?.status === 401 && !originalRequest._retry && !isPublicRoute(originalRequest.url)) {
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject });
