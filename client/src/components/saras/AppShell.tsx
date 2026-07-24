@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import {
   LayoutDashboard, Upload, ListChecks, Award, ClipboardCheck,
   SlidersHorizontal, BarChart3, DoorOpen, FolderCog, ScrollText,
-  Search, LogOut, FileText, Menu, X,
+  Search, LogOut, FileText, Menu, X, Users,
 } from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
@@ -33,6 +33,7 @@ const nav: Record<Role, { label: string; path: string; icon: any }[]> = {
     { label: "Exam Management",   path: "/admin",                    icon: FolderCog },
     { label: "Room Assignments",  path: "/admin/room-assignments",   icon: DoorOpen },
     { label: "Audit Log",         path: "/admin/audit",              icon: ScrollText },
+    { label: "User Management",    path: "/admin/users",              icon: Users },
   ],
 };
 

@@ -140,7 +140,7 @@ export default function Login() {
               <label className="flex items-center gap-2 text-[#667085]">
                 <input type="checkbox" className="h-4 w-4 rounded border-[#E4E7EE] accent-[#2A4AA8]" /> Remember me
               </label>
-              <a className="font-medium text-[#2A4AA8] hover:underline" href="#" onClick={e => e.preventDefault()}>
+              <a className="font-medium text-[#2A4AA8] hover:underline cursor-pointer" onClick={() => navigate("/forgot-password")}>
                 Forgot password?
               </a>
             </div>

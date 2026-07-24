@@ -7,6 +7,9 @@ import { ThemeProvider } from "./contexts/ThemeContext";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+import ForgotPassword from "./pages/ForgotPassword";
+import ResetPassword from "./pages/ResetPassword";
+import AdminUsers from "./pages/admin/Users";
 import StudentDashboard from "./pages/student/Dashboard";
 import SubmissionPortal from "./pages/student/Submit";
 import SubmissionTracking from "./pages/student/Tracking";
@@ -48,6 +51,8 @@ function Router() {
     <Switch>
       <Route path={"/"} component={Login} />
       <Route path={"/register"} component={Register} />
+      <Route path={"/forgot-password"} component={ForgotPassword} />
+      <Route path={"/reset-password"} component={ResetPassword} />
       <Route path={"/student"}><ProtectedRoute component={StudentDashboard} roles={["student"]} /></Route>
       <Route path={"/student/submit"}><ProtectedRoute component={SubmissionPortal} roles={["student"]} /></Route>
       <Route path={"/student/tracking"}><ProtectedRoute component={SubmissionTracking} roles={["student"]} /></Route>
@@ -59,6 +64,7 @@ function Router() {
       <Route path={"/faculty/analytics"}><ProtectedRoute component={Analytics} roles={["faculty","admin"]} /></Route>
       <Route path={"/admin"}><ProtectedRoute component={ExamManagement} roles={["admin"]} /></Route>
       <Route path={"/admin/audit"}><ProtectedRoute component={AuditLog} roles={["admin"]} /></Route>
+      <Route path={"/admin/users"}><ProtectedRoute component={AdminUsers} roles={["admin"]} /></Route>
       <Route path={"/admin/room-assignments"}><ProtectedRoute component={RoomAssignments} roles={["admin","faculty"]} /></Route>
       <Route path={"/404"} component={NotFound} />
       {/* Final fallback route */}
