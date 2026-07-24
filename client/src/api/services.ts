@@ -249,7 +249,7 @@ export const adminApi = {
   deleteRoom: (id: number) => api.delete(`/admin/rooms/${id}`),
 
   // Audit logs
-  getAuditLog: () => api.get('/admin/audit-log'),
+  getAuditLog: () => api.get('/admin/audit-logs'),
   auditLog: (id: number) => api.get(`/admin/audit-logs/${id}`),
 
   // Users
