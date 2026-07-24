@@ -10,7 +10,12 @@ export default function AdminAudit() {
 
   useEffect(() => {
     adminApi.getAuditLog()
-      .then(({ data }) => setLogs(data as any[]))
+      // Backend returns a Laravel paginated response: { data: [...], total, current_page, ... }
+      // Axios wraps this in its own { data: ... }, so the array is at response.data.data
+      .then(({ data }) => {
+        const rows = Array.isArray(data) ? data : (data?.data ?? []);
+        setLogs(rows);
+      })
       .catch(() => toast.error("Failed to load audit log."))
       .finally(() => setLoading(false));
   }, []);
