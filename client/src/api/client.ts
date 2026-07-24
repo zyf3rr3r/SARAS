@@ -15,6 +15,12 @@ import axios, { AxiosError, AxiosInstance, InternalAxiosRequestConfig } from 'ax
 const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 const TOKEN_KEY = 'saras_token';
 const REFRESH_TOKEN_KEY = 'saras_refresh_token';
+const PUBLIC_AUTH_PATHS = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/forgot-password',
+  '/auth/reset-password',
+];
 
 // ── Token helpers ─────────────────────────────────────────────────────────
 export const getToken = (): string | null => localStorage.getItem(TOKEN_KEY);
@@ -62,8 +68,22 @@ api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
     const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean };
+    const requestUrl = originalRequest?.url ?? '';
+    const isPublicAuthRequest = PUBLIC_AUTH_PATHS.some(
+      (path) => requestUrl === path || requestUrl.startsWith(`${path}/`),
+    );
+    const storedToken = getToken();
 
-    if (error.response?.status === 401 && !originalRequest._retry) {
+    // Never refresh public auth calls or the refresh call itself. Intercepting
+    // /auth/refresh's own 401 would queue it behind itself and deadlock every
+    // subsequent request (including login) at "Signing in...".
+    if (
+      error.response?.status === 401 &&
+      storedToken &&
+      !originalRequest._retry &&
+      !isPublicAuthRequest &&
+      requestUrl !== '/auth/refresh'
+    ) {
       if (isRefreshing) {
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject });
@@ -79,7 +99,19 @@ api.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        const { data } = await api.post('/auth/refresh');
+        // Use bare axios so a failed refresh is not processed by this
+        // interceptor again.
+        const { data } = await axios.post(
+          `${API_BASE_URL}/auth/refresh`,
+          {},
+          {
+            headers: {
+              Accept: 'application/json',
+              Authorization: `Bearer ${storedToken}`,
+            },
+            timeout: 10000,
+          },
+        );
         setToken(data.access_token);
         processQueue(null, data.access_token);
         originalRequest.headers.Authorization = `Bearer ${data.access_token}`;
@@ -87,7 +119,9 @@ api.interceptors.response.use(
       } catch (refreshError) {
         processQueue(refreshError, null);
         removeToken();
-        window.location.href = '/';
+        if (window.location.pathname !== '/') {
+          window.location.href = '/';
+        }
         return Promise.reject(refreshError);
       } finally {
         isRefreshing = false;
