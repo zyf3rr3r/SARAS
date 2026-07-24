@@ -1,5 +1,5 @@
 /** Forgot Password page — enter institutional email to receive reset link */
-import { SMCC_LOGO } from "@/lib/mockData";
+import { SMCC_LOGO } from "@/lib/constants";
 import { authApi } from "@/api/services";
 import { useState } from "react";
 import { Link } from "wouter";

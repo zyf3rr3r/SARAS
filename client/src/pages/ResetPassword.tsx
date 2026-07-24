@@ -1,5 +1,5 @@
 /** Reset Password page — accepts token from URL query param, sets new password */
-import { SMCC_LOGO } from "@/lib/mockData";
+import { SMCC_LOGO } from "@/lib/constants";
 import { authApi } from "@/api/services";
 import { useState } from "react";
 import { Link, useLocation } from "wouter";

@@ -1,5 +1,5 @@
 /** A1 Login — split layout with real JWT authentication */
-import { SMCC_LOGO } from "@/lib/mockData";
+import { SMCC_LOGO } from "@/lib/constants";
 import { FileText, Table2, Code2, Database } from "lucide-react";
 import { useState } from "react";
 import { useLocation } from "wouter";

@@ -1,5 +1,5 @@
 /** 2-step student registration: Step 1 = Student ID lookup, Step 2 = set password */
-import { SMCC_LOGO } from "@/lib/mockData";
+import { SMCC_LOGO } from "@/lib/constants";
 import { authApi } from "@/api/services";
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
