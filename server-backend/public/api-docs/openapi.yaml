@@ -1,0 +1,639 @@
+openapi: 3.0.3
+info:
+  title: SARAS API
+  description: |
+    **Skill-Based Automated Revalida Assessment System** — REST API
+
+    SARAS is an AI-assisted examination platform for SMCC CCIS. It handles student file submissions,
+    automated deterministic checks, LLM-based scoring via Ollama, code execution via Judge0,
+    and faculty score confirmation.
+
+    ## Authentication
+    All protected endpoints require a JWT Bearer token obtained from `POST /api/auth/login`.
+  version: 1.0.0
+  contact:
+    email: admin@smccnasipit.edu.ph
+
+servers:
+  - url: http://localhost:8000/api
+    description: Local development
+
+security:
+  - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string }
+        role: { type: string, enum: [student, faculty, admin] }
+        created_at: { type: string, format: date-time }
+
+    Exam:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        date: { type: string, format: date }
+        time_limit: { type: integer, description: "Minutes" }
+        status: { type: string, enum: [draft, active, closed] }
+        instructions: { type: string }
+
+    Submission:
+      type: object
+      properties:
+        id: { type: integer }
+        exam_id: { type: integer }
+        student_id: { type: integer }
+        skill_area: { type: string, enum: [word, spreadsheet, programming, database] }
+        status: { type: string, enum: [submitted, checking, checked, ai_grading, provisional, reviewing, graded] }
+        created_at: { type: string, format: date-time }
+
+    DeterministicCheck:
+      type: object
+      properties:
+        id: { type: integer }
+        submission_id: { type: integer }
+        check_type: { type: string }
+        status: { type: string, enum: [passed, failed] }
+        score: { type: number }
+        details: { type: object }
+
+    AiAssessment:
+      type: object
+      properties:
+        id: { type: integer }
+        submission_id: { type: integer }
+        model_used: { type: string }
+        score: { type: number }
+        confidence: { type: number }
+        feedback: { type: string }
+        assessed_at: { type: string, format: date-time }
+
+    FinalScore:
+      type: object
+      properties:
+        id: { type: integer }
+        submission_id: { type: integer }
+        ai_score: { type: number }
+        faculty_score: { type: number, nullable: true }
+        final_score: { type: number }
+        status: { type: string, enum: [provisional, confirmed, overridden] }
+        faculty_feedback: { type: string, nullable: true }
+        confirmed_at: { type: string, format: date-time, nullable: true }
+
+    AuthResponse:
+      type: object
+      properties:
+        access_token: { type: string }
+        token_type: { type: string, example: bearer }
+        expires_in: { type: integer }
+        user: { $ref: '#/components/schemas/User' }
+
+    Error:
+      type: object
+      properties:
+        message: { type: string }
+        errors: { type: object }
+
+paths:
+  # ─── Auth ──────────────────────────────────────────────────────────────────
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Login and receive JWT token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required: [email, password]
+              properties:
+                email: { type: string, example: fferrer@smccnasipit.edu.ph }
+                password: { type: string, example: student123 }
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '401':
+          description: Invalid credentials
+
+  /auth/register/lookup:
+    post:
+      tags: [Auth]
+      summary: "Step 1: Look up student by ID for registration"
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required: [student_id]
+              properties:
+                student_id: { type: string, example: "2023-00123" }
+      responses:
+        '200':
+          description: Student found — returns name, section, room, time slot, instructor
+        '404':
+          description: Student ID not found in room assignments
+        '409':
+          description: Student already registered
+
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: "Step 2: Create student account"
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required: [name, email, password, password_confirmation, role]
+              properties:
+                name: { type: string }
+                email: { type: string }
+                password: { type: string, minLength: 6 }
+                password_confirmation: { type: string }
+                role: { type: string, example: student }
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Get authenticated user profile
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Logout and invalidate JWT token
+      responses:
+        '200':
+          description: Logged out
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Refresh JWT token
+      responses:
+        '200':
+          description: New token issued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Request password reset token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required: [email]
+              properties:
+                email: { type: string }
+      responses:
+        '200':
+          description: Reset link sent (if email exists)
+
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Reset password using token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required: [token, password, password_confirmation]
+              properties:
+                token: { type: string }
+                password: { type: string, minLength: 6 }
+                password_confirmation: { type: string }
+      responses:
+        '200':
+          description: Password reset successfully
+        '400':
+          description: Invalid or expired token
+
+  # ─── Exams ─────────────────────────────────────────────────────────────────
+  /exams:
+    get:
+      tags: [Exams]
+      summary: List all exams
+      responses:
+        '200':
+          description: Array of exams
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Exam' }
+    post:
+      tags: [Exams]
+      summary: Create a new exam (Admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required: [name]
+              properties:
+                name: { type: string, example: "CCIS Revalida 2026" }
+                date: { type: string, format: date }
+                time_limit: { type: integer, example: 180 }
+                instructions: { type: string }
+      responses:
+        '201':
+          description: Exam created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Exam' }
+
+  /exams/{id}:
+    get:
+      tags: [Exams]
+      summary: Get exam by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Exam details
+    put:
+      tags: [Exams]
+      summary: Update exam (Admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              properties:
+                name: { type: string }
+                date: { type: string, format: date }
+                time_limit: { type: integer }
+                instructions: { type: string }
+      responses:
+        '200':
+          description: Exam updated
+    delete:
+      tags: [Exams]
+      summary: Delete exam (Admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Exam deleted
+
+  /exams/{id}/activate:
+    post:
+      tags: [Exams]
+      summary: Activate exam (Admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Exam activated
+
+  /exams/{id}/close:
+    post:
+      tags: [Exams]
+      summary: Close exam (Admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Exam closed
+
+  # ─── Submissions ───────────────────────────────────────────────────────────
+  /submissions:
+    get:
+      tags: [Submissions]
+      summary: List submissions (student sees own; faculty/admin sees all)
+      responses:
+        '200':
+          description: Array of submissions
+    post:
+      tags: [Submissions]
+      summary: Submit a file for assessment
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              required: [exam_id, skill_area, file]
+              properties:
+                exam_id: { type: integer }
+                skill_area: { type: string, enum: [word, spreadsheet, programming, database] }
+                file: { type: string, format: binary }
+      responses:
+        '201':
+          description: Submission created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Submission' }
+
+  /submissions/{id}:
+    get:
+      tags: [Submissions]
+      summary: Get submission by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Submission details
+
+  # ─── Grading ───────────────────────────────────────────────────────────────
+  /submissions/{id}/grade:
+    post:
+      tags: [Grading]
+      summary: Start full grading pipeline (deterministic checks + AI assessment)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Grading pipeline started
+
+  /submissions/{id}/run-checks:
+    post:
+      tags: [Grading]
+      summary: Run deterministic checks only
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Checks completed
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/DeterministicCheck' }
+
+  /submissions/{id}/run-ai-assessment:
+    post:
+      tags: [Grading]
+      summary: Run AI assessment only (requires checks to be done first)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: AI assessment completed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AiAssessment' }
+
+  /submissions/{id}/grading-status:
+    get:
+      tags: [Grading]
+      summary: Get current grading status and all results
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Full grading status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string }
+                  checks:
+                    type: array
+                    items: { $ref: '#/components/schemas/DeterministicCheck' }
+                  ai: { $ref: '#/components/schemas/AiAssessment' }
+                  final_score: { $ref: '#/components/schemas/FinalScore' }
+
+  /submissions/{id}/confirm-score:
+    post:
+      tags: [Grading]
+      summary: Faculty confirms or overrides the AI score
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              properties:
+                faculty_score: { type: number, example: 88, description: "Omit to accept AI score" }
+                feedback: { type: string }
+      responses:
+        '200':
+          description: Score confirmed
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FinalScore' }
+
+  # ─── Faculty ───────────────────────────────────────────────────────────────
+  /faculty/review-queue:
+    get:
+      tags: [Faculty]
+      summary: Get all submissions pending faculty review
+      responses:
+        '200':
+          description: Review queue
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/Submission' }
+
+  /faculty/dashboard:
+    get:
+      tags: [Faculty]
+      summary: Get faculty dashboard KPIs
+      responses:
+        '200':
+          description: Dashboard statistics
+
+  /faculty/submissions/{id}/review:
+    get:
+      tags: [Faculty]
+      summary: Get full submission detail for review
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        '200':
+          description: Submission with AI assessment and checks
+
+  # ─── Analytics ─────────────────────────────────────────────────────────────
+  /analytics/overview:
+    get:
+      tags: [Analytics]
+      summary: Overall exam analytics and KPIs
+      responses:
+        '200':
+          description: Analytics overview
+
+  /analytics/by-skill:
+    get:
+      tags: [Analytics]
+      summary: Score breakdown by skill area
+      responses:
+        '200':
+          description: Per-skill analytics
+
+  /analytics/by-section:
+    get:
+      tags: [Analytics]
+      summary: Score breakdown by section
+      responses:
+        '200':
+          description: Per-section analytics
+
+  /analytics/export:
+    get:
+      tags: [Analytics]
+      summary: Export analytics as CSV
+      responses:
+        '200':
+          description: CSV file download
+          content:
+            text/csv:
+              schema:
+                type: string
+                format: binary
+
+  # ─── Admin ─────────────────────────────────────────────────────────────────
+  /admin/audit-log:
+    get:
+      tags: [Admin]
+      summary: Get system audit log (Admin only)
+      responses:
+        '200':
+          description: Audit log entries
+
+  /admin/users:
+    get:
+      tags: [Admin]
+      summary: List all users (Admin only)
+      responses:
+        '200':
+          description: Array of users
+    post:
+      tags: [Admin]
+      summary: Create a user (Admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required: [name, email, password, role]
+              properties:
+                name: { type: string }
+                email: { type: string }
+                password: { type: string }
+                role: { type: string, enum: [student, faculty, admin] }
+      responses:
+        '201':
+          description: User created
+
+  /admin/room-assignments:
+    get:
+      tags: [Admin]
+      summary: List all room assignments
+      responses:
+        '200':
+          description: Room assignments
+
+  /admin/room-assignments/upload:
+    post:
+      tags: [Admin]
+      summary: Bulk upload room assignments via CSV/XLSX
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '200':
+          description: Assignments imported
+
+  /admin/rooms:
+    get:
+      tags: [Admin]
+      summary: List all rooms
+      responses:
+        '200':
+          description: Rooms list
+    post:
+      tags: [Admin]
+      summary: Create a room
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              required: [name, capacity]
+              properties:
+                name: { type: string, example: "Room 101" }
+                capacity: { type: integer, example: 30 }
+                time_slot: { type: string, example: "8:00 AM - 11:00 AM" }
+      responses:
+        '201':
+          description: Room created

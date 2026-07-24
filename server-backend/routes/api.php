@@ -21,6 +21,9 @@ use App\Http\Controllers\AdminController;
 // ─── Authentication ────────────────────────────────────────────────────────
 Route::prefix('auth')->group(function () {
     Route::post('register', [AuthController::class, 'register']);
+    Route::post('register/lookup', [AuthController::class, 'lookupStudent']);
+    Route::post('forgot-password', [AuthController::class, 'forgotPassword']);
+    Route::post('reset-password', [AuthController::class, 'resetPassword']);
     Route::post('login',    [AuthController::class, 'login']);
 
     Route::middleware('auth:api')->group(function () {

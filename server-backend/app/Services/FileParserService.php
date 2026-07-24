@@ -304,4 +304,67 @@ class FileParserService
 
         return $files;
     }
+
+    /**
+     * Generic parseFile dispatcher used by GradingController.
+     */
+    public function parseFile(string $filePath, string $skillArea): array
+    {
+        return match ($skillArea) {
+            'word'        => $this->parseDocx($filePath),
+            'spreadsheet' => $this->parseXlsx($filePath),
+            'programming' => $this->parseCode($filePath),
+            'database'    => $this->parseSql($filePath),
+            default       => ['content' => file_get_contents($filePath) ?: ''],
+        };
+    }
+
+    /**
+     * Parse a code file or ZIP archive containing code.
+     */
+    public function parseCode(string $filePath): array
+    {
+        $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+
+        if ($ext === 'zip') {
+            $extracted = $this->extractZip($filePath);
+            // Find the first code file in the extracted contents
+            $codeFile = collect($extracted['files'] ?? [])->first(fn($f) =>
+                in_array(pathinfo($f, PATHINFO_EXTENSION), ['py', 'js', 'java', 'php', 'c', 'cpp', 'cs', 'rb', 'go'])
+            );
+            $filePath = $codeFile ?? $filePath;
+            $ext      = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+        }
+
+        $content = @file_get_contents($filePath) ?: '';
+
+        $langMap = [
+            'py'   => 'python',
+            'js'   => 'javascript',
+            'java' => 'java',
+            'php'  => 'php',
+            'c'    => 'c',
+            'cpp'  => 'cpp',
+            'cs'   => 'csharp',
+            'rb'   => 'ruby',
+            'go'   => 'go',
+        ];
+
+        $language = $langMap[$ext] ?? 'python';
+
+        // Count functions, classes, imports
+        $functionCount = preg_match_all('/\b(def |function |public |private |protected )\s*\w+\s*\(/', $content);
+        $classCount    = preg_match_all('/\bclass\s+\w+/', $content);
+        $importCount   = preg_match_all('/^\s*(import|require|include|use)\s+/m', $content);
+
+        return [
+            'content'        => $content,
+            'language'       => $language,
+            'line_count'     => substr_count($content, "\n") + 1,
+            'function_count' => $functionCount ?: 0,
+            'class_count'    => $classCount ?: 0,
+            'import_count'   => $importCount ?: 0,
+        ];
+    }
+
 }

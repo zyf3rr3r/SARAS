@@ -224,4 +224,29 @@ PROMPT;
         }
         return [];
     }
+
+    /**
+     * High-level assess method used by GradingController.
+     * Builds the appropriate prompt and calls Ollama, returns score/feedback/confidence.
+     */
+    public function assess(string $skillArea, string $fileContent, string $checkSummary, string $model): array
+    {
+        $prompt = match ($skillArea) {
+            'word', 'spreadsheet' => $this->buildWordPrompt($fileContent, [], [['result' => $checkSummary]]),
+            'programming'         => $this->buildProgrammingPrompt($fileContent, [], [['output' => $checkSummary]]),
+            'database'            => $this->buildDatabasePrompt($fileContent, [], [['result' => $checkSummary]]),
+            default               => $this->buildWordPrompt($fileContent, [], []),
+        };
+
+        $response = $this->generate($model, $prompt);
+        $parsed   = $this->parseJsonResponse($response['response'] ?? '');
+
+        return [
+            'score'      => $parsed['score'] ?? 70,
+            'feedback'   => $parsed['feedback'] ?? ($response['response'] ?? 'Assessment completed.'),
+            'confidence' => $parsed['confidence'] ?? 80,
+        ];
+    }
+
 }
+

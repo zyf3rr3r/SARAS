@@ -127,6 +127,10 @@ export interface RubricCriterion {
 // ─── Auth ─────────────────────────────────────────────────────────────────
 
 export const authApi = {
+  lookupStudent: (studentId: string) => api.post('/auth/register/lookup', { student_id: studentId }),
+  forgotPassword: (email: string) => api.post('/auth/forgot-password', { email }),
+  resetPassword: (token: string, password: string, password_confirmation: string) =>
+    api.post('/auth/reset-password', { token, password, password_confirmation }),
   login: (email: string, password: string) =>
     api.post<AuthResponse>('/auth/login', { email, password }),
 
@@ -180,6 +184,7 @@ export const gradingApi = {
   gradingStatus: (id: number) => api.get(`/submissions/${id}/grading-status`),
   confirmScore: (id: number, data: { faculty_score?: number; feedback?: string }) =>
     api.post(`/submissions/${id}/confirm-score`, data),
+  getStatus: (id: number) => api.get(`/submissions/${id}/grading-status`),
 };
 
 // ─── Faculty ──────────────────────────────────────────────────────────────
@@ -192,6 +197,8 @@ export const facultyApi = {
     api.post(`/faculty/submissions/${id}/review`, data),
   updateReview: (id: number, data: { faculty_score?: number; faculty_feedback?: string }) =>
     api.put(`/faculty/submissions/${id}/review`, data),
+  getReviewQueue: () => api.get('/faculty/review-queue'),
+  getSubmission: (id: number) => api.get(`/faculty/submissions/${id}/review`),
 };
 
 // ─── Rubrics ──────────────────────────────────────────────────────────────
@@ -239,6 +246,10 @@ export const adminApi = {
     api.post('/admin/rooms', data),
   updateRoom: (id: number, data: Record<string, unknown>) => api.put(`/admin/rooms/${id}`, data),
   deleteRoom: (id: number) => api.delete(`/admin/rooms/${id}`),
+  getAuditLog: () => api.get('/admin/audit-log'),
+  getUsers: () => api.get('/admin/users'),
+  createUser: (data: Record<string, unknown>) => api.post('/admin/users', data),
+  deleteUser: (id: number) => api.delete(`/admin/users/${id}`),
 
   // Audit logs
   auditLogs: () => api.get('/admin/audit-logs'),

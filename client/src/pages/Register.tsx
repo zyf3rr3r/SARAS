@@ -1,104 +1,169 @@
-/** Registration page — 2-step student registration based on SMCC's pre-made
- * room assignment model. Step 1: Student ID lookup + email. Step 2: password
- * setup with assignment details. Step 3: confirmation. */
-import ConfirmationPage from "@/components/registration/ConfirmationPage";
-import Step1Lookup from "@/components/registration/Step1Lookup";
-import Step2Password from "@/components/registration/Step2Password";
-import { useRegistration } from "@/hooks/useRegistration";
+/** 2-step student registration: Step 1 = Student ID lookup, Step 2 = set password */
 import { SMCC_LOGO } from "@/lib/mockData";
-import { useLocation } from "wouter";
+import { authApi } from "@/api/services";
+import { useState } from "react";
+import { Link, useLocation } from "wouter";
+import { Loader2, CheckCircle2, ArrowRight, Eye, EyeOff } from "lucide-react";
+import toast from "react-hot-toast";
+
+interface StudentInfo {
+  student_id: string;
+  student_name: string;
+  section: string;
+  room: string;
+  time_slot: string;
+  instructor: string;
+}
 
 export default function Register() {
   const [, navigate] = useLocation();
-  const reg = useRegistration();
+  const [step, setStep] = useState<1 | 2>(1);
+  const [studentId, setStudentId] = useState("");
+  const [studentInfo, setStudentInfo] = useState<StudentInfo | null>(null);
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [showPwd, setShowPwd] = useState(false);
+  const [loading, setLoading] = useState(false);
 
-  const stepTitles: Record<number, { title: string; subtitle: string }> = {
-    1: { title: "Create your SARAS account", subtitle: "Enter your Student ID to find your exam room assignment." },
-    2: { title: "Set your password", subtitle: "Secure your account so you can sign in on exam day." },
-    3: { title: "", subtitle: "" },
+  const handleLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!studentId.trim()) return;
+    setLoading(true);
+    try {
+      const { data } = await authApi.lookupStudent(studentId.trim());
+      setStudentInfo(data as StudentInfo);
+      setStep(2);
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error
+        ?? "Student ID not found. Please contact your administrator.";
+      toast.error(msg);
+    } finally { setLoading(false); }
   };
 
-  const progress = reg.step === 1 ? 50 : 100;
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (password !== confirm) { toast.error("Passwords do not match."); return; }
+    if (password.length < 6) { toast.error("Password must be at least 6 characters."); return; }
+    setLoading(true);
+    try {
+      await authApi.register({
+        name: studentInfo!.student_name,
+        email: `${studentInfo!.student_id}@smccnasipit.edu.ph`,
+        password,
+        password_confirmation: confirm,
+        role: "student",
+      });
+      toast.success("Account created! You can now log in.");
+      navigate("/login");
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+        ?? "Registration failed. Please try again.";
+      toast.error(msg);
+    } finally { setLoading(false); }
+  };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#F6F7FB] px-4 py-8 md:px-6">
-      <div className="w-full max-w-[500px]">
-        {/* Brand header */}
-        <div className="mb-6 flex flex-col items-center">
-          <img src={SMCC_LOGO} alt="SMCC Seal" className="h-14 w-14 rounded-full bg-white object-contain p-0.5 shadow-sm" />
-          <div className="mt-2 text-xl font-extrabold tracking-wide text-[#1E3576]">
-            SARAS<span className="text-[#F5D000]">.</span>
+    <div className="flex min-h-screen bg-[#F6F7FB]">
+      {/* Left panel */}
+      <div className="hidden lg:flex lg:w-1/2 flex-col justify-between bg-[#1D2433] p-12 text-white">
+        <div className="flex items-center gap-3">
+          <img src={SMCC_LOGO} alt="SMCC" className="h-12 w-12 rounded-full" />
+          <div>
+            <div className="text-sm font-semibold">Saint Michael College of Caraga · CCIS</div>
+            <div className="text-xs text-white/60">Nasipit, Agusan del Norte</div>
           </div>
-          <div className="text-[11px] text-[#667085]">Skill-Based Automated Revalida Assessment System</div>
         </div>
+        <div>
+          <h1 className="text-5xl font-black tracking-tight">SARAS<span className="text-[#F5D000]">.</span></h1>
+          <p className="mt-2 text-lg font-medium text-white/80">Skill-Based Automated Revalida Assessment System</p>
+          <p className="mt-4 text-sm leading-relaxed text-white/60">Create your account using your official Student ID. Your room assignment and schedule will be pre-filled automatically.</p>
+        </div>
+        <div className="text-xs text-white/40">Lux Mundi · Sal Terrae — For GOD, For MAN & COUNTRY · Est. 1948</div>
+      </div>
 
-        {/* Card */}
-        <div className="rounded-xl border border-[#E4E7EE] bg-white p-4 shadow-sm sm:p-8">
-          {reg.step < 3 && (
+      {/* Right panel */}
+      <div className="flex flex-1 flex-col items-center justify-center p-8">
+        <div className="w-full max-w-md">
+          {/* Step indicator */}
+          <div className="mb-8 flex items-center gap-3">
+            <div className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold ${step >= 1 ? "bg-[#2A4AA8] text-white" : "bg-[#E4E7EE] text-[#667085]"}`}>
+              {step > 1 ? <CheckCircle2 size={16} /> : "1"}
+            </div>
+            <div className={`h-0.5 flex-1 ${step >= 2 ? "bg-[#2A4AA8]" : "bg-[#E4E7EE]"}`} />
+            <div className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold ${step >= 2 ? "bg-[#2A4AA8] text-white" : "bg-[#E4E7EE] text-[#667085]"}`}>2</div>
+          </div>
+
+          {step === 1 ? (
             <>
-              {/* Progress indicator */}
-              <div className="mb-6">
-                <div className="mb-1.5 flex items-center justify-between text-xs font-semibold">
-                  <span className="text-[#2A4AA8]">Step {reg.step} of 2</span>
-                  <span className="text-[#667085]">
-                    {reg.step === 1 ? "Student Information" : "Password Setup"}
-                  </span>
-                </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E4E7EE]">
-                  <div
-                    className="h-full rounded-full bg-[#2A4AA8] transition-all duration-500"
-                    style={{ width: `${progress}%` }}
+              <div className="mb-1 h-1 w-10 rounded-full bg-[#F5D000]" />
+              <h2 className="text-2xl font-bold text-[#1D2433]">Find your account</h2>
+              <p className="mt-1 text-sm text-[#667085]">Enter your Student ID to look up your room assignment.</p>
+              <form onSubmit={handleLookup} className="mt-8 space-y-4">
+                <div>
+                  <label className="text-sm font-medium text-[#1D2433]">Student ID</label>
+                  <input
+                    value={studentId}
+                    onChange={e => setStudentId(e.target.value)}
+                    placeholder="e.g. 2023-00123"
+                    className="mt-1 w-full rounded-lg border border-[#E4E7EE] px-4 py-3 text-sm focus:border-[#2A4AA8] focus:outline-none"
+                    required
                   />
                 </div>
+                <button type="submit" disabled={loading || !studentId.trim()}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border-b-4 border-[#F5D000] bg-[#2A4AA8] py-3 text-sm font-semibold text-white hover:bg-[#1E3576] disabled:opacity-50">
+                  {loading ? <Loader2 size={16} className="animate-spin" /> : <><span>Look Up Student ID</span><ArrowRight size={16} /></>}
+                </button>
+              </form>
+            </>
+          ) : (
+            <>
+              <div className="mb-1 h-1 w-10 rounded-full bg-[#F5D000]" />
+              <h2 className="text-2xl font-bold text-[#1D2433]">Set your password</h2>
+              <p className="mt-1 text-sm text-[#667085]">Your details were found. Create a password to complete registration.</p>
+
+              {/* Student info card */}
+              <div className="mt-6 rounded-lg border border-[#2A4AA8]/20 bg-[#2A4AA8]/5 p-4">
+                <div className="flex items-center gap-2 mb-3"><CheckCircle2 size={16} className="text-[#0A6B0A]" /><span className="text-sm font-semibold text-[#1D2433]">Student Found</span></div>
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div><span className="text-[#667085]">Name</span><div className="font-semibold text-[#1D2433]">{studentInfo?.student_name}</div></div>
+                  <div><span className="text-[#667085]">Student ID</span><div className="font-mono font-semibold text-[#1D2433]">{studentInfo?.student_id}</div></div>
+                  <div><span className="text-[#667085]">Section</span><div className="font-semibold text-[#1D2433]">{studentInfo?.section}</div></div>
+                  <div><span className="text-[#667085]">Room</span><div className="font-semibold text-[#1D2433]">{studentInfo?.room}</div></div>
+                  <div><span className="text-[#667085]">Time Slot</span><div className="font-semibold text-[#1D2433]">{studentInfo?.time_slot}</div></div>
+                  <div><span className="text-[#667085]">Instructor</span><div className="font-semibold text-[#1D2433]">{studentInfo?.instructor}</div></div>
+                </div>
+                <div className="mt-2 text-xs text-[#667085]">Email: <span className="font-mono">{studentInfo?.student_id}@smccnasipit.edu.ph</span></div>
               </div>
 
-              <h2 className="text-xl font-semibold text-[#1D2433]">{stepTitles[reg.step].title}</h2>
-              <p className="mb-6 mt-1 text-sm text-[#667085]">{stepTitles[reg.step].subtitle}</p>
+              <form onSubmit={handleRegister} className="mt-6 space-y-4">
+                <div>
+                  <label className="text-sm font-medium text-[#1D2433]">Password</label>
+                  <div className="relative mt-1">
+                    <input type={showPwd ? "text" : "password"} value={password} onChange={e => setPassword(e.target.value)}
+                      placeholder="Minimum 6 characters" className="w-full rounded-lg border border-[#E4E7EE] px-4 py-3 pr-10 text-sm focus:border-[#2A4AA8] focus:outline-none" required minLength={6} />
+                    <button type="button" onClick={() => setShowPwd(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#667085]">
+                      {showPwd ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="text-sm font-medium text-[#1D2433]">Confirm Password</label>
+                  <input type="password" value={confirm} onChange={e => setConfirm(e.target.value)}
+                    placeholder="Re-enter your password" className="mt-1 w-full rounded-lg border border-[#E4E7EE] px-4 py-3 text-sm focus:border-[#2A4AA8] focus:outline-none" required />
+                </div>
+                <button type="submit" disabled={loading || !password || !confirm}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border-b-4 border-[#F5D000] bg-[#2A4AA8] py-3 text-sm font-semibold text-white hover:bg-[#1E3576] disabled:opacity-50">
+                  {loading ? <Loader2 size={16} className="animate-spin" /> : "Create Account"}
+                </button>
+                <button type="button" onClick={() => { setStep(1); setStudentInfo(null); }} className="w-full text-center text-xs text-[#667085] hover:text-[#2A4AA8]">← Back to Student ID lookup</button>
+              </form>
             </>
           )}
 
-          {reg.step === 1 && (
-            <Step1Lookup
-              studentId={reg.data.studentId}
-              email={reg.data.email}
-              lookupError={reg.lookupError}
-              onChangeStudentId={v => {
-                reg.update("studentId", v);
-                reg.setLookupError(null);
-              }}
-              onChangeEmail={v => reg.update("email", v)}
-              onNext={() => reg.lookupAndProceed()}
-              onCancel={() => navigate("/")}
-            />
-          )}
-
-          {reg.step === 2 && reg.assignment && (
-            <Step2Password
-              assignment={reg.assignment}
-              password={reg.data.password}
-              confirmPassword={reg.data.confirmPassword}
-              agreeTerms={reg.data.agreeTerms}
-              onChangePassword={v => reg.update("password", v)}
-              onChangeConfirmPassword={v => reg.update("confirmPassword", v)}
-              onChangeAgreeTerms={v => reg.update("agreeTerms", v)}
-              onCreateAccount={() => reg.createAccount()}
-              onBack={reg.backToStep1}
-            />
-          )}
-
-          {reg.step === 3 && reg.assignment && (
-            <ConfirmationPage studentId={reg.data.studentId} email={reg.data.email} assignment={reg.assignment} />
-          )}
-        </div>
-
-        {reg.step < 3 && (
-          <p className="mt-5 text-center text-sm text-[#667085]">
-            Already have an account?{" "}
-            <button onClick={() => navigate("/")} className="font-medium text-[#2A4AA8] hover:underline">
-              Sign in
-            </button>
+          <p className="mt-6 text-center text-sm text-[#667085]">
+            Already have an account? <Link href="/login" className="font-medium text-[#2A4AA8] hover:underline">Sign in</Link>
           </p>
-        )}
+        </div>
       </div>
     </div>
   );
