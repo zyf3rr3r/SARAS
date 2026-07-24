@@ -2,7 +2,7 @@
 import AppShell from "@/components/saras/AppShell";
 import { adminApi } from "@/api/services";
 import type { RoomAssignment } from "@/api/services";
-import { Building2, Pencil, Plus, Search, Trash2, Upload, Users, X, Loader2, AlertCircle, RefreshCw } from "lucide-react";
+import { Building2, Pencil, Plus, Search, Trash2, Upload, Users, X, Loader2, AlertCircle, RefreshCw, Download } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -92,8 +92,10 @@ export default function RoomAssignments() {
       const { data } = await adminApi.uploadAssignments(formData);
       toast.success(`Imported ${(data as { imported?: number }).imported ?? "?"} assignments`);
       await loadAssignments();
-    } catch {
-      toast.error("Upload failed. Check the file format.");
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error
+        ?? "Upload failed. Check the file format and try again.";
+      toast.error(msg);
     } finally {
       setUploading(false);
       if (fileRef.current) fileRef.current.value = "";
@@ -193,13 +195,19 @@ export default function RoomAssignments() {
               className="hidden"
               onChange={e => { if (e.target.files?.[0]) handleFileUpload(e.target.files[0]); }}
             />
+            <a
+              href="/sample-room-assignments.csv"
+              download="sample-room-assignments.csv"
+              className="inline-flex items-center gap-2 rounded-lg border border-[#E4E7EE] bg-white px-3 py-2 text-xs font-medium text-[#667085] hover:bg-[#F6F7FB]">
+              <Download size={13} /> Download Template
+            </a>
           </div>
         </div>
 
         {/* CSV format hint */}
         <div className="rounded-lg border border-[#2A4AA8]/20 bg-[#2A4AA8]/5 px-4 py-3 text-xs text-[#2A4AA8]">
-          <strong>CSV format:</strong> StudentID, StudentName, Section, Room, TimeSlot, InstructorName
-          &nbsp;·&nbsp; First row may be a header (auto-detected)
+          <strong>CSV columns (any order):</strong> student_id, student_name, section, room, time_slot, date, instructor
+          &nbsp;·&nbsp; First row must be a header row. Room and instructor are auto-created if they don't exist.
         </div>
 
         {/* Tabs */}
