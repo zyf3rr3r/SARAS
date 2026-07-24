@@ -72,7 +72,7 @@ export default function Login() {
             <img src={SMCC_LOGO} alt="SMCC Seal" className="mx-auto h-16 w-16 rounded-full" />
           </div>
           <div className="mb-1 h-1 w-12 rounded-full bg-[#F5D000]" />
-          <h2 className="text-3xl font-semibold text-[#1D2433]">Sign in to SARAS</h2>
+          <h2 className="text-3xl font-semibold text-[#1E3576]">Sign in to SARAS</h2>
           <p className="mt-1 text-sm text-[#667085]">
             Use your institutional account. Your role is detected automatically.
           </p>
