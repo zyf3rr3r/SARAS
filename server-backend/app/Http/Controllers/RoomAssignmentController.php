@@ -27,7 +27,7 @@ class RoomAssignmentController extends Controller
     public function update(Request $request, $id)
     {
         $assignment = RoomAssignment::findOrFail($id);
-        $assignment->update($request->only(['room_id', 'instructor_id', 'time_slot', 'date', 'section']));
+        $assignment->update($request->only(['student_id', 'student_name', 'room_id', 'instructor_id', 'time_slot', 'date', 'section']));
         return response()->json($assignment);
     }
 
@@ -62,6 +62,6 @@ class RoomAssignmentController extends Controller
         }
 
         fclose($handle);
-        return response()->json(['message' => "$count assignments imported"]);
+        return response()->json(['message' => "$count assignments imported", 'imported' => $count]);
     }
 }

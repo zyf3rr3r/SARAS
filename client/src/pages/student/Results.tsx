@@ -1,176 +1,316 @@
-/** B4 Results & Feedback — score ring hero on mint card, rubric breakdown table,
- * evidence accordion, labeled AI feedback panel, competency bars, PDF button. */
+/** Student Results — live data from API: submissions, final scores, AI feedback, deterministic checks */
 import AppShell from "@/components/saras/AppShell";
-import ScoreRing from "@/components/saras/ScoreRing";
-import { wordResult } from "@/lib/mockData";
-import { Check, ChevronDown, Download, Sparkles, X } from "lucide-react";
-import { useState } from "react";
-import { Link } from "wouter";
+import { submissionsApi, gradingApi } from "@/api/services";
+import type { Submission, FinalScore, AiAssessment, DeterministicCheck } from "@/api/services";
+import { useEffect, useState } from "react";
+import { Check, X, ChevronDown, Sparkles, Loader2, AlertCircle, FileText, Table2, Code2, Database } from "lucide-react";
+import { toast } from "sonner";
 
-export default function Results() {
-  const [open, setOpen] = useState(true);
-  const r = wordResult;
+const SKILL_LABELS: Record<string, string> = {
+  word: "Word Processing",
+  spreadsheet: "Spreadsheets",
+  programming: "Programming",
+  database: "Databases",
+};
+
+const SKILL_ICONS: Record<string, React.ReactNode> = {
+  word: <FileText size={16} />,
+  spreadsheet: <Table2 size={16} />,
+  programming: <Code2 size={16} />,
+  database: <Database size={16} />,
+};
+
+function ScoreBadge({ score }: { score: number | null }) {
+  if (score === null) return <span className="text-[#667085]">—</span>;
+  const color = score >= 85 ? "text-[#0A6B0A]" : score >= 75 ? "text-[#2A4AA8]" : "text-[#B45309]";
+  return <span className={`font-mono text-2xl font-bold ${color}`}>{score.toFixed(1)}</span>;
+}
+
+function StatusChip({ status }: { status: string }) {
+  const map: Record<string, string> = {
+    graded: "bg-[#BFF5D9] text-[#0A6B0A]",
+    confirmed: "bg-[#BFF5D9] text-[#0A6B0A]",
+    provisional: "bg-[#FEF3C7] text-[#B45309]",
+    reviewing: "bg-[#DBEAFE] text-[#2A4AA8]",
+    submitted: "bg-[#F3F4F6] text-[#6B7280]",
+    checking: "bg-[#F3F4F6] text-[#6B7280]",
+    ai_grading: "bg-[#DBEAFE] text-[#2A4AA8]",
+  };
+  return (
+    <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${map[status] ?? "bg-[#F3F4F6] text-[#6B7280]"}`}>
+      {status.replace(/_/g, " ")}
+    </span>
+  );
+}
+
+interface SubmissionDetail extends Submission {
+  final_score?: FinalScore;
+  ai_assessment?: AiAssessment;
+  deterministic_checks?: DeterministicCheck[];
+}
+
+function SkillResultCard({ sub }: { sub: SubmissionDetail }) {
+  const [open, setOpen] = useState(false);
+  const fs = sub.final_score;
+  const ai = sub.ai_assessment;
+  const checks = sub.deterministic_checks ?? [];
 
   return (
-    <AppShell role="student" title="Results & Feedback">
-      <div className="mx-auto max-w-4xl space-y-6">
-        {/* Skill-area selector */}
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-[#667085]">Skill Area:</span>
-          <span className="rounded-full border border-[#2A4AA8] bg-[#2A4AA8] px-3 py-1.5 text-xs font-semibold text-white">
-            Word Processing
-          </span>
-          <Link
-            href="/student/results-database"
-            className="rounded-full border border-[#E4E7EE] bg-white px-3 py-1.5 text-xs font-semibold text-[#667085] transition-colors hover:border-[#2A4AA8] hover:text-[#2A4AA8]">
-            Database
-          </Link>
-          <span className="cursor-not-allowed rounded-full border border-[#E4E7EE] bg-[#F6F7FB] px-3 py-1.5 text-xs font-semibold text-[#98A2B3]">
-            Spreadsheet
-          </span>
-          <span className="cursor-not-allowed rounded-full border border-[#E4E7EE] bg-[#F6F7FB] px-3 py-1.5 text-xs font-semibold text-[#98A2B3]">
-            Programming
-          </span>
+    <div className="rounded-xl border border-[#E4E7EE] bg-white shadow-sm overflow-hidden">
+      {/* Header */}
+      <div className="flex items-center gap-4 border-b border-[#E4E7EE] px-6 py-4">
+        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[#2A4AA8]/10 text-[#2A4AA8]">
+          {SKILL_ICONS[sub.skill_area]}
         </div>
-
-        {/* Hero */}
-        <div className="flex flex-wrap items-center gap-8 rounded-lg border border-[#0A6B0A]/20 bg-[#BFF5D9]/40 p-8 shadow-sm">
-          <ScoreRing score={r.finalScore} />
-          <div className="min-w-0 flex-1">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0A6B0A] px-3 py-1 text-xs font-bold text-white">
-              <Check size={12} /> {r.verdict} — Confirmed by {r.confirmedBy}
-            </span>
-            <h2 className="mt-3 text-2xl font-semibold text-[#1D2433]">
-              Practical Revalida 2026 — Word Processing
-            </h2>
-            <p className="mt-1 text-sm text-[#667085]">
-              {r.submission.fileName} · {r.submission.id} · Graded Jul 21, 2026 · 04:32 PM
-            </p>
+        <div className="flex-1">
+          <div className="flex items-center gap-2">
+            <h3 className="font-semibold text-[#1D2433]">{SKILL_LABELS[sub.skill_area] ?? sub.skill_area}</h3>
+            <StatusChip status={fs?.status ?? sub.status} />
           </div>
-          <button className="inline-flex items-center gap-2 rounded-lg border border-[#2A4AA8] bg-white px-4 py-2.5 text-sm font-semibold text-[#2A4AA8] hover:bg-[#2A4AA8]/5">
-            <Download size={15} /> Download Report (PDF)
-          </button>
+          <p className="text-xs text-[#667085]">
+            Submitted {sub.submitted_at ? new Date(sub.submitted_at).toLocaleDateString() : "—"}
+            {sub.exam?.name ? ` · ${sub.exam.name}` : ""}
+          </p>
         </div>
-
-        {/* Rubric breakdown */}
-        <div className="rounded-lg border border-[#E4E7EE] bg-white shadow-sm">
-          <div className="border-b border-[#E4E7EE] px-6 py-4">
-            <h3 className="text-sm font-semibold text-[#1D2433]">Rubric Breakdown</h3>
-            <p className="text-xs text-[#667085]">Automated scores, AI assessment, and faculty adjustments per criterion</p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-[#E4E7EE] bg-[#F6F7FB] text-left text-xs font-semibold uppercase tracking-wide text-[#667085]">
-                  <th className="px-6 py-3">Criterion</th>
-                  <th className="px-3 py-3">Weight</th>
-                  <th className="px-3 py-3">Auto Score</th>
-                  <th className="px-3 py-3">AI Assessment</th>
-                  <th className="px-3 py-3">Faculty Adj.</th>
-                  <th className="px-6 py-3">Final</th>
-                </tr>
-              </thead>
-              <tbody>
-                {r.rows.map((row, i) => (
-                  <tr
-                    key={row.criterion}
-                    className={row.adjustment !== 0 ? "bg-[#F5D000]/10" : i % 2 ? "bg-[#F6F7FB]/50" : ""}>
-                    <td className="px-6 py-3.5 font-medium text-[#1D2433]">{row.criterion}</td>
-                    <td className="px-3 py-3.5 font-mono text-[#667085]">{row.weight}%</td>
-                    <td className="px-3 py-3.5 font-mono text-[#1D2433]">{row.auto}</td>
-                    <td className="max-w-64 px-3 py-3.5 text-xs text-[#667085]">{row.ai}</td>
-                    <td className="px-3 py-3.5 font-mono">
-                      {row.adjustment > 0 ? (
-                        <span className="font-semibold text-[#0A6B0A]">+{row.adjustment}</span>
-                      ) : (
-                        <span className="text-[#667085]">0</span>
-                      )}
-                    </td>
-                    <td className="px-6 py-3.5 font-mono font-bold text-[#1D2433]">{row.final}</td>
-                  </tr>
-                ))}
-                <tr className="border-t-2 border-[#1D2433]/10 bg-[#F6F7FB] font-semibold">
-                  <td className="px-6 py-3 text-[#1D2433]">Total</td>
-                  <td className="px-3 py-3 font-mono text-[#667085]">100%</td>
-                  <td className="px-3 py-3 font-mono text-[#1D2433]">84</td>
-                  <td className="px-3 py-3" />
-                  <td className="px-3 py-3 font-mono text-[#0A6B0A]">+3</td>
-                  <td className="px-6 py-3 font-mono text-lg font-bold text-[#0A6B0A]">87</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+        <div className="text-right">
+          <div className="text-xs text-[#667085]">Final Score</div>
+          <ScoreBadge score={fs?.final_score ?? null} />
         </div>
+      </div>
 
-        {/* Evidence accordion */}
-        <div className="rounded-lg border border-[#E4E7EE] bg-white shadow-sm">
-          <button
-            onClick={() => setOpen(!open)}
-            className="flex w-full items-center justify-between px-6 py-4 text-left">
-            <div>
-              <h3 className="text-sm font-semibold text-[#1D2433]">Deterministic Check Evidence</h3>
-              <p className="text-xs text-[#667085]">Objective checks executed by the DOCX parser</p>
+      {/* Score breakdown */}
+      <div className="grid grid-cols-3 divide-x divide-[#E4E7EE] bg-[#F6F7FB]">
+        {[
+          { label: "Deterministic", value: fs?.rubric_score },
+          { label: "AI Score", value: fs?.ai_score },
+          { label: "Faculty Score", value: fs?.faculty_score },
+        ].map(({ label, value }) => (
+          <div key={label} className="px-4 py-3 text-center">
+            <div className="text-xs text-[#667085]">{label}</div>
+            <div className="mt-0.5 font-mono text-lg font-bold text-[#1D2433]">
+              {value != null ? value.toFixed(1) : "—"}
             </div>
-            <ChevronDown size={18} className={"text-[#667085] transition-transform " + (open ? "rotate-180" : "")} />
+          </div>
+        ))}
+      </div>
+
+      {/* AI Feedback */}
+      {ai?.feedback && (
+        <div className="border-t border-[#E4E7EE] px-6 py-4">
+          <div className="flex items-center gap-2 mb-2">
+            <Sparkles size={14} className="text-[#2A4AA8]" />
+            <span className="text-xs font-semibold text-[#1D2433]">AI Feedback</span>
+            {ai.confidence != null && (
+              <span className="ml-auto text-xs text-[#667085]">Confidence: {(ai.confidence * 100).toFixed(0)}%</span>
+            )}
+          </div>
+          <blockquote className="border-l-4 border-[#F5D000] bg-[#F6F7FB] px-4 py-3 text-sm leading-relaxed text-[#1D2433] rounded-r-lg">
+            {ai.feedback}
+          </blockquote>
+          {fs?.faculty_feedback && (
+            <p className="mt-2 text-xs text-[#667085]">
+              <span className="font-semibold">Faculty note:</span> {fs.faculty_feedback}
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Deterministic checks accordion */}
+      {checks.length > 0 && (
+        <div className="border-t border-[#E4E7EE]">
+          <button
+            onClick={() => setOpen(v => !v)}
+            className="flex w-full items-center justify-between px-6 py-3 text-left hover:bg-[#F6F7FB]"
+          >
+            <div>
+              <span className="text-sm font-semibold text-[#1D2433]">Deterministic Check Evidence</span>
+              <span className="ml-2 text-xs text-[#667085]">
+                {checks.filter(c => c.status === "passed").length}/{checks.length} passed
+              </span>
+            </div>
+            <ChevronDown size={16} className={`text-[#667085] transition-transform ${open ? "rotate-180" : ""}`} />
           </button>
           {open && (
-            <ul className="space-y-1 border-t border-[#E4E7EE] px-6 py-4">
-              {r.evidence.map(e => (
-                <li key={e.label} className="flex items-center gap-3 rounded-lg px-3 py-2 font-mono text-xs odd:bg-[#F6F7FB]">
-                  {e.pass ? (
-                    <Check size={14} className="shrink-0 text-[#0A6B0A]" />
+            <ul className="border-t border-[#E4E7EE] divide-y divide-[#F3F4F6]">
+              {checks.map(c => (
+                <li key={c.id} className="flex items-start gap-3 px-6 py-2.5">
+                  {c.status === "passed" ? (
+                    <Check size={14} className="mt-0.5 shrink-0 text-[#0A6B0A]" />
                   ) : (
-                    <X size={14} className="shrink-0 text-[#D92D20]" />
+                    <X size={14} className="mt-0.5 shrink-0 text-[#D92D20]" />
                   )}
-                  <span className={e.pass ? "text-[#1D2433]" : "text-[#D92D20]"}>{e.label}</span>
+                  <div className="flex-1">
+                    <span className={`text-xs font-medium ${c.status === "passed" ? "text-[#1D2433]" : "text-[#D92D20]"}`}>
+                      {c.check_type.replace(/_/g, " ")}
+                    </span>
+                    {c.details && typeof c.details === "object" && Object.keys(c.details).length > 0 && (
+                      <p className="text-xs text-[#667085] mt-0.5">
+                        {Object.entries(c.details).map(([k, v]) => `${k}: ${v}`).join(" · ")}
+                      </p>
+                    )}
+                  </div>
+                  {c.score != null && (
+                    <span className="font-mono text-xs font-semibold text-[#1D2433]">{c.score}</span>
+                  )}
                 </li>
               ))}
             </ul>
           )}
         </div>
+      )}
+    </div>
+  );
+}
 
-        {/* AI feedback */}
-        <div className="rounded-lg border border-[#2A4AA8]/20 bg-white p-6 shadow-sm">
-          <div className="flex items-center gap-2">
-            <Sparkles size={16} className="text-[#2A4AA8]" />
-            <h3 className="text-sm font-semibold text-[#1D2433]">Qualitative Feedback</h3>
-            <span className="ml-auto rounded-full bg-[#2A4AA8]/10 px-2.5 py-0.5 text-[10px] font-semibold text-[#2A4AA8]">
-              AI-assisted feedback — reviewed and confirmed by faculty
-            </span>
-          </div>
-          <blockquote className="mt-4 border-l-4 border-[#F5D000] bg-[#F6F7FB] p-4 text-sm leading-relaxed text-[#1D2433]">
-            {r.aiFeedback}
-          </blockquote>
-          <p className="mt-3 text-xs text-[#667085]">
-            Faculty note ({r.confirmedBy}): "Content accuracy merits full credit — figures were verified against the
-            scenario sheet. Adjusted +3."
-          </p>
+export default function Results() {
+  const [submissions, setSubmissions] = useState<SubmissionDetail[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const load = async () => {
+      try {
+        setLoading(true);
+        // Get all submissions for this student
+        const { data: subs } = await submissionsApi.list();
+        // Only show graded/confirmed ones, fetch full details for each
+        const gradedSubs = (subs as Submission[]).filter(s =>
+          ["graded", "confirmed", "provisional", "reviewing"].includes(s.status)
+        );
+        // Fetch grading status for each to get checks + AI + final score
+        const detailed = await Promise.all(
+          gradedSubs.map(async (sub) => {
+            try {
+              const { data: status } = await gradingApi.getStatus(sub.id);
+              return {
+                ...sub,
+                final_score: (status as { final_score?: FinalScore }).final_score,
+                ai_assessment: (status as { ai?: AiAssessment }).ai,
+                deterministic_checks: (status as { checks?: DeterministicCheck[] }).checks ?? [],
+              } as SubmissionDetail;
+            } catch {
+              return sub as SubmissionDetail;
+            }
+          })
+        );
+        setSubmissions(detailed);
+      } catch {
+        setError("Failed to load results. Please try again.");
+        toast.error("Failed to load results");
+      } finally {
+        setLoading(false);
+      }
+    };
+    load();
+  }, []);
+
+  // Compute overall competency bars from final scores
+  const competencies = ["word", "spreadsheet", "programming", "database"].map(area => {
+    const sub = submissions.find(s => s.skill_area === area);
+    return {
+      area: SKILL_LABELS[area],
+      score: sub?.final_score?.final_score ?? null,
+    };
+  });
+
+  const overallAvg = submissions.length > 0
+    ? submissions.reduce((acc, s) => acc + (s.final_score?.final_score ?? 0), 0) / submissions.length
+    : null;
+
+  return (
+    <AppShell>
+      <div className="mx-auto max-w-4xl space-y-6 p-6">
+        {/* Page header */}
+        <div>
+          <div className="mb-1 h-1 w-10 rounded-full bg-[#F5D000]" />
+          <h1 className="text-2xl font-bold text-[#1D2433]">My Results</h1>
+          <p className="text-sm text-[#667085]">Your confirmed revalida scores and AI-assisted feedback</p>
         </div>
 
-        {/* Competency bars */}
-        <div className="rounded-lg border border-[#E4E7EE] bg-white p-6 shadow-sm">
-          <h3 className="text-sm font-semibold text-[#1D2433]">Per-Skill Competency</h3>
-          <p className="text-xs text-[#667085]">Confirmed scores across the four revalida skill areas</p>
-          <div className="mt-4 space-y-3">
-            {r.competencies.map(c => (
-              <div key={c.area} className="flex items-center gap-4">
-                <span className="w-36 shrink-0 text-sm font-medium text-[#1D2433]">{c.area}</span>
-                <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-[#E4E7EE]">
-                  <div
-                    className="h-full rounded-full transition-all duration-700"
-                    style={{
-                      width: `${c.score}%`,
-                      backgroundColor: c.score >= 85 ? "#0A6B0A" : c.score >= 75 ? "#2A4AA8" : "#B45309",
-                    }}
-                  />
+        {/* Overall summary */}
+        {!loading && submissions.length > 0 && (
+          <div className="rounded-xl border border-[#E4E7EE] bg-white p-6 shadow-sm">
+            <h2 className="text-sm font-semibold text-[#1D2433] mb-4">Overall Performance</h2>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 mb-6">
+              {competencies.map(c => (
+                <div key={c.area} className="text-center">
+                  <div className="text-xs text-[#667085]">{c.area}</div>
+                  <div className={`mt-1 font-mono text-xl font-bold ${
+                    c.score == null ? "text-[#667085]" :
+                    c.score >= 85 ? "text-[#0A6B0A]" :
+                    c.score >= 75 ? "text-[#2A4AA8]" : "text-[#B45309]"
+                  }`}>
+                    {c.score != null ? c.score.toFixed(1) : "—"}
+                  </div>
                 </div>
-                <span className="w-8 text-right font-mono text-sm font-semibold text-[#1D2433]">{c.score}</span>
+              ))}
+            </div>
+            {/* Competency bars */}
+            <div className="space-y-3">
+              {competencies.map(c => (
+                <div key={c.area} className="flex items-center gap-4">
+                  <span className="w-32 shrink-0 text-xs font-medium text-[#1D2433]">{c.area}</span>
+                  <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-[#E4E7EE]">
+                    <div
+                      className="h-full rounded-full transition-all duration-700"
+                      style={{
+                        width: c.score != null ? `${c.score}%` : "0%",
+                        backgroundColor: c.score == null ? "#E4E7EE" :
+                          c.score >= 85 ? "#0A6B0A" :
+                          c.score >= 75 ? "#2A4AA8" : "#B45309",
+                      }}
+                    />
+                  </div>
+                  <span className="w-10 text-right font-mono text-sm font-semibold text-[#1D2433]">
+                    {c.score != null ? c.score.toFixed(1) : "—"}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {overallAvg != null && (
+              <div className="mt-4 border-t border-[#E4E7EE] pt-4 flex items-center justify-between">
+                <span className="text-sm font-medium text-[#667085]">Overall Average</span>
+                <span className={`font-mono text-2xl font-bold ${
+                  overallAvg >= 85 ? "text-[#0A6B0A]" :
+                  overallAvg >= 75 ? "text-[#2A4AA8]" : "text-[#B45309]"
+                }`}>{overallAvg.toFixed(1)}</span>
               </div>
-            ))}
+            )}
           </div>
-        </div>
+        )}
+
+        {/* Loading state */}
+        {loading && (
+          <div className="flex flex-col items-center justify-center py-20 text-[#667085]">
+            <Loader2 size={32} className="animate-spin mb-3" />
+            <p className="text-sm">Loading your results...</p>
+          </div>
+        )}
+
+        {/* Error state */}
+        {error && !loading && (
+          <div className="flex items-center gap-3 rounded-lg border border-[#FEE2E2] bg-[#FEF2F2] p-4 text-[#D92D20]">
+            <AlertCircle size={18} />
+            <p className="text-sm">{error}</p>
+          </div>
+        )}
+
+        {/* No results yet */}
+        {!loading && !error && submissions.length === 0 && (
+          <div className="rounded-xl border border-[#E4E7EE] bg-white p-12 text-center shadow-sm">
+            <Sparkles size={32} className="mx-auto mb-3 text-[#2A4AA8]/40" />
+            <h3 className="font-semibold text-[#1D2433]">No results yet</h3>
+            <p className="mt-1 text-sm text-[#667085]">
+              Your results will appear here once your submissions have been graded and confirmed by faculty.
+            </p>
+          </div>
+        )}
+
+        {/* Per-skill result cards */}
+        {!loading && submissions.map(sub => (
+          <SkillResultCard key={sub.id} sub={sub} />
+        ))}
       </div>
     </AppShell>
   );
 }
-
