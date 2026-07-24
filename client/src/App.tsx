@@ -1,7 +1,8 @@
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
-import { Route, Switch, Redirect } from "wouter";
+import { Route, Switch, Redirect, useLocation } from "wouter";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
@@ -47,8 +48,13 @@ const ProtectedRoute: React.FC<{
 };
 
 function Router() {
-  return (
-    <Switch>
+  const [location] = useLocation();
+  const reduceMotion = useReducedMotion();
+  const isAnimatedAuthRoute = location === "/" || location === "/register";
+  const direction = location === "/register" ? 1 : -1;
+
+  const routes = (frozenLocation?: string) => (
+    <Switch location={frozenLocation}>
       <Route path={"/"} component={Login} />
       <Route path={"/register"} component={Register} />
       <Route path={"/forgot-password"} component={ForgotPassword} />
@@ -70,6 +76,40 @@ function Router() {
       {/* Final fallback route */}
       <Route component={NotFound} />
     </Switch>
+  );
+
+  if (!isAnimatedAuthRoute) return routes();
+
+  return (
+    <div className="min-h-screen overflow-hidden bg-[#F6F7FB]">
+      <AnimatePresence mode="wait" initial custom={direction}>
+        <motion.main
+          key={location}
+          initial="enter"
+          animate="center"
+          exit="exit"
+          variants={{
+            enter: (travelDirection: number) => ({
+              opacity: 0,
+              x: reduceMotion ? 0 : travelDirection * 72,
+              scale: reduceMotion ? 1 : 0.992,
+            }),
+            center: { opacity: 1, x: 0, scale: 1 },
+            exit: (travelDirection: number) => ({
+              opacity: 0,
+              x: reduceMotion ? 0 : travelDirection * -56,
+              scale: reduceMotion ? 1 : 0.992,
+            }),
+          }}
+          transition={{
+            duration: reduceMotion ? 0.12 : 0.32,
+            ease: [0.22, 1, 0.36, 1],
+          }}
+        >
+          {routes(location)}
+        </motion.main>
+      </AnimatePresence>
+    </div>
   );
 }
 
