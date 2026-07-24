@@ -529,5 +529,48 @@ If you are an AI agent starting fresh, read these files in order:
 
 ---
 
-*Last updated: 2026-07-24 by Manus AI (Session 2)*
+### Session 3 — 2026-07-24 (Manus AI + Codex)
+**Commits:** `d82a3ca`, `4b68b95`, `65267a6`, `6989540`
+
+**Context:** First real local test on developer's laptop (Windows, XAMPP, PHP artisan serve). Several issues surfaced during live testing that were not visible in sandbox-only development.
+
+**Issue: Login stuck on "Signing in..." forever**
+Root cause: The Axios response interceptor had a deadlock bug. When `/auth/login` returned 401 (wrong credentials), the interceptor tried to call `/auth/refresh` to get a new token. `/auth/refresh` also returned 401 (no token to refresh), which triggered the interceptor again — infinite loop. The login button stayed disabled forever because `setIsSubmitting(false)` was never reached.
+
+Fix (Manus AI — `d82a3ca`, `4b68b95`):
+- Added `PUBLIC_ROUTES` list to `client/src/api/client.ts`
+- The 401 interceptor now skips auto-refresh for `/auth/login`, `/auth/refresh`, `/auth/register`, `/auth/forgot-password`, `/auth/reset-password`
+
+Fix (Codex — `65267a6`, merged in `6989540`):
+- More robust version: also checks `storedToken` exists before attempting refresh
+- Refresh call now uses bare `axios.post()` instead of the intercepted `api.post()` so a failed refresh cannot re-enter the interceptor
+- Added guard: only redirect to `/` if not already on `/` (prevents redirect loop)
+- Added `PUBLIC_AUTH_PATHS` array with same routes
+
+**Issue: Umami analytics 404 on every page load**
+Root cause: `client/index.html` had a hardcoded `<script src="%VITE_ANALYTICS_ENDPOINT%/umami">` tag. In local dev, `VITE_ANALYTICS_ENDPOINT` is not set, so the browser tried to load a literal `%VITE_...%` URL and logged a 404 on every page.
+
+Fix (Manus AI — `4b68b95`): Removed the `<script>` tag from `index.html`, replaced with a comment.
+
+Fix (Codex — `65267a6`): Moved analytics injection to `client/src/main.tsx` — dynamically creates the script tag only when both `VITE_ANALYTICS_ENDPOINT` and `VITE_ANALYTICS_WEBSITE_ID` env vars are set.
+
+**Issue: Page reload logs user out**
+Root cause: `AuthContext.tsx` `restoreSession()` called `removeToken()` on any error from `/api/auth/me`, including network timeouts. Since `php artisan serve` is single-threaded and slow (~500ms per request), the 10s timeout was occasionally hit, logging the user out.
+
+Fix (Manus AI — `d82a3ca`): Changed catch block to only call `removeToken()` when `err.response.status === 401`. All other errors (timeout, network, 5xx) are silently ignored so the user stays logged in.
+
+**Issue: Axios timeout too long**
+Fix (Manus AI — `d82a3ca`): Reduced from 30s to 10s in `client/src/api/client.ts`.
+
+**Other (Codex — `65267a6`):**
+- `server-backend/app/Models/DeterministicCheck.php`: Reformatted `submission()` relationship method to multi-line style (cosmetic only)
+- `client/.env.example`: Added `VITE_ANALYTICS_ENDPOINT` and `VITE_ANALYTICS_WEBSITE_ID` placeholder entries
+
+**Local dev performance note:** `php artisan serve` is single-threaded. Almost every API call takes ~500ms because requests queue up one at a time. This is normal and expected — it will not be slow in production with Nginx + PHP-FPM. The frontend has been made resilient to this slowness.
+
+**First successful end-to-end test confirmed:** Login → Admin dashboard → Faculty overview → Analytics all working locally.
+
+---
+
+*Last updated: 2026-07-24 by Manus AI (Session 3)*
 *Repository: https://github.com/frenzelferrer/SARAS-PROTOYPE*
