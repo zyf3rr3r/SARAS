@@ -54,7 +54,7 @@ export default function Register() {
         role: "student",
       });
       toast.success("Account created! You can now log in.");
-      navigate("/login");
+      navigate("/");
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
         ?? "Registration failed. Please try again.";
@@ -161,7 +161,7 @@ export default function Register() {
           )}
 
           <p className="mt-6 text-center text-sm text-[#667085]">
-            Already have an account? <Link href="/login" className="font-medium text-[#2A4AA8] hover:underline">Sign in</Link>
+            Already have an account? <Link href="/" className="font-medium text-[#2A4AA8] hover:underline">Sign in</Link>
           </p>
         </div>
       </div>
