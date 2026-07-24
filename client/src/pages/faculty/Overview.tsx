@@ -1,10 +1,25 @@
 import AppShell from "@/components/saras/AppShell";
-import { facultyApi, analyticsApi } from "@/api/services";
+import { facultyApi, analyticsApi, examsApi } from "@/api/services";
+import type { Exam } from "@/api/services";
 import { useAuth } from "@/contexts/AuthContext";
 import { Link } from "wouter";
 import { ChevronRight, Loader2, CheckCircle2, Clock, AlertCircle } from "lucide-react";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
+
+interface ReviewItem {
+  id: number;
+  skill_area: string;
+  status: string;
+  student?: { name: string };
+  ai_assessment?: { score: number | null; confidence: number | null };
+}
+
+interface KpiData {
+  total_submissions?: number;
+  graded?: number;
+  avg_score?: number | string | null;
+}
 
 function StatusChip({ status }: { status: string }) {
   const map: Record<string, string> = {
@@ -19,21 +34,32 @@ function StatusChip({ status }: { status: string }) {
 
 export default function FacultyOverview() {
   const { user } = useAuth();
-  const [queue, setQueue] = useState<any[]>([]);
-  const [kpis, setKpis] = useState<any>(null);
+  const [queue, setQueue] = useState<ReviewItem[]>([]);
+  const [kpis, setKpis] = useState<KpiData | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     (async () => {
       try {
-        const [queueRes, analyticsRes] = await Promise.all([
+        // Fetch review queue and exam list in parallel
+        const [queueRes, examsRes] = await Promise.all([
           facultyApi.getReviewQueue(),
-          analyticsApi.getOverview(),
+          examsApi.list(),
         ]);
-        setQueue(queueRes.data as any[]);
-        setKpis(analyticsRes.data);
-      } catch { toast.error("Failed to load faculty dashboard."); }
-      finally { setLoading(false); }
+        setQueue(queueRes.data as ReviewItem[]);
+
+        // Use the first active exam for KPIs, fall back to first exam
+        const exams = examsRes.data as Exam[];
+        const activeExam = exams.find(e => e.status === 'active') ?? exams[0];
+        if (activeExam) {
+          const analyticsRes = await analyticsApi.examOverview(activeExam.id);
+          setKpis(analyticsRes.data as KpiData);
+        }
+      } catch {
+        toast.error("Failed to load faculty dashboard.");
+      } finally {
+        setLoading(false);
+      }
     })();
   }, []);
 
@@ -90,12 +116,12 @@ export default function FacultyOverview() {
                 </tr>
               </thead>
               <tbody>
-                {queue.slice(0, 10).map((s: any, i: number) => (
+                {queue.slice(0, 10).map((s, i) => (
                   <tr key={s.id} className={i % 2 ? "bg-[#F6F7FB]/50" : "bg-white"}>
                     <td className="px-6 py-3.5 font-medium text-[#1D2433]">{s.student?.name ?? "—"}</td>
                     <td className="px-4 py-3.5 capitalize text-[#667085]">{s.skill_area}</td>
                     <td className="px-4 py-3.5 font-mono font-semibold text-[#1D2433]">{s.ai_assessment?.score ?? "—"}</td>
-                    <td className="px-4 py-3.5 text-[#667085]">{s.ai_assessment?.confidence ? s.ai_assessment.confidence + "%" : "—"}</td>
+                    <td className="px-4 py-3.5 text-[#667085]">{s.ai_assessment?.confidence != null ? s.ai_assessment.confidence + "%" : "—"}</td>
                     <td className="px-4 py-3.5"><StatusChip status={s.status} /></td>
                     <td className="px-6 py-3.5">
                       <Link href={`/faculty/review?id=${s.id}`} className="text-xs font-medium text-[#2A4AA8] hover:underline">Review →</Link>

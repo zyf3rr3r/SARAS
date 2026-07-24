@@ -409,10 +409,10 @@ ollama pull qwen2.5-coder
 |---|---|---|---|---|
 | B1 | `adminApi.getAuditLog()` calls wrong URL (`/admin/audit-log` vs `/admin/audit-logs`) | `services.ts` | Medium | ✅ Fixed (Session 1) |
 | B2 | `ResultsDatabase.tsx` uses hardcoded mock data | `pages/student/ResultsDatabase.tsx` | High | ✅ Fixed (Session 2) |
-| B3 | Password reset token only logged, not emailed | `AuthController::forgotPassword()` | Medium | ❌ Open |
-| B4 | Grading pipeline runs synchronously — can timeout on large files | `GradingController::startGrading()` | Medium | ❌ Open |
-| B5 | `docker-compose.yml` VITE_API_URL set to `http://localhost:8000/api` — wrong for Docker networking | `docker-compose.yml` line ~frontend env | Low | ❌ Open |
-| B6 | No queue worker in Docker Compose | `docker-compose.yml` | Low | ❌ Open |
+| B3 | Password reset token only logged, not emailed | `AuthController::forgotPassword()` | Medium | ✅ Fixed (Session 4) |
+| B4 | Grading pipeline runs synchronously — can timeout on large files | `GradingController::startGrading()` | Medium | ✅ Fixed (Session 4) |
+| B5 | `docker-compose.yml` VITE_API_URL set to `http://localhost:8000/api` — wrong for Docker networking | `docker-compose.yml` line ~frontend env | Low | ✅ Fixed (Session 4) |
+| B6 | No queue worker in Docker Compose | `docker-compose.yml` | Low | ✅ Fixed (Session 4) |
 | B7 | Faculty cannot download original submitted file from Review page | `Review.tsx` | Medium | ✅ Fixed (Session 2) |
 
 ---
@@ -481,14 +481,14 @@ If you are an AI agent starting fresh, read these files in order:
 
 ## 12. Recommended Next Session Tasks (In Order)
 
-1. **Fix Bug B3** — Add email sending to `forgotPassword()` (use Mailtrap for dev; see Section 7.3)
-2. **Fix Bug B4** — Move grading pipeline to Laravel Queue job (`php artisan make:job GradeSubmission`)
-3. **Fix Bug B6** — Add queue worker service to `docker-compose.yml`
-4. **Fix Bug B5** — Fix Docker Compose frontend `VITE_API_URL` to use internal Docker network URL
-5. **Add Ollama model init** — Add a startup script to pull required models (Section 7.12)
-6. **Mobile responsiveness** — Fix table overflow on small screens (Section 7.9)
-7. **GitHub Actions** — Add `.github/workflows/ci.yml` (Section 7.10)
-8. **Swagger UI** — Serve OpenAPI spec at `/api/docs` (Section 7.8)
+All original bugs B1–B7 are now fixed. Remaining work is enhancements:
+
+1. **Add Ollama model init** — Add a startup script to pull required models on first Docker run (Section 7.12)
+2. **Mobile responsiveness** — Fix table overflow on small screens (Section 7.9)
+3. **GitHub Actions CI/CD** — Add `.github/workflows/ci.yml` for automated testing on push (Section 7.10)
+4. **Swagger UI** — Serve OpenAPI spec at `/api/docs` (Section 7.8)
+5. **Queue worker for local dev** — Document that `php artisan queue:work` must be run in a 3rd terminal for grading to work locally (currently only Docker has the queue worker)
+6. **Test full grading flow** — Submit a file as a student, verify the queue worker picks it up, confirm the faculty review flow end-to-end
 
 ---
 
@@ -572,5 +572,80 @@ Fix (Manus AI — `d82a3ca`): Reduced from 30s to 10s in `client/src/api/client.
 
 ---
 
-*Last updated: 2026-07-24 by Manus AI (Session 3)*
+### Session 4 — 2026-07-24 (Manus AI)
+
+**Context:** Continued from Session 3. All original bugs B1–B7 are now resolved. This session fixed the remaining 4 open bugs and cleaned up TypeScript errors.
+
+---
+
+**Bug B3 — Password Reset Email (Fixed)**
+
+Files changed:
+- `server-backend/app/Mail/PasswordResetMail.php` — **NEW** Laravel Mailable class
+- `server-backend/resources/views/emails/password-reset.blade.php` — **NEW** branded HTML email template (SMCC blue/gold theme)
+- `server-backend/app/Http/Controllers/AuthController.php` — updated `forgotPassword()` to call `Mail::to()->send(new PasswordResetMail(...))`
+- `server-backend/.env.example` — added 3 mail config options (log driver for dev, Mailtrap SMTP, Gmail/SendGrid for prod)
+
+How it works:
+- In local dev (`MAIL_MAILER=log`): email HTML is written to `storage/logs/laravel.log` — search for `Password reset token` in the log to find the link
+- For real email: set `MAIL_MAILER=smtp` and fill in Mailtrap or Gmail credentials in `.env`
+- The reset URL is built as `{FRONTEND_URL}/reset-password?token={token}` — `FRONTEND_URL` must be set in `.env`
+- Mail errors are caught and logged silently — the API always returns success to prevent email enumeration
+
+---
+
+**TypeScript Error in `Overview.tsx` (Fixed)**
+
+File changed: `client/src/pages/faculty/Overview.tsx`
+
+Root cause: The component called `analyticsApi.getOverview()` which does not exist. The actual method is `analyticsApi.examOverview(id: number)` which requires an exam ID.
+
+Fix:
+- Added proper TypeScript interfaces (`ReviewItem`, `KpiData`) — removed all `any` types
+- Now fetches `examsApi.list()` first, finds the active exam (falls back to first exam), then calls `analyticsApi.examOverview(activeExam.id)`
+- Both fetches run in parallel with `Promise.all` for performance
+
+Note: `RoomAssignments.tsx` and `Register.tsx` were checked — they are already type-safe. The only real TS error was in `Overview.tsx`.
+
+---
+
+**Bug B4 — Async Grading Pipeline (Fixed)**
+
+Files changed:
+- `server-backend/app/Jobs/ProcessGradingJob.php` — **NEW** Laravel Queue job
+- `server-backend/app/Http/Controllers/GradingController.php` — updated `startGrading()` to dispatch the job
+
+How it works:
+- `POST /submissions/{id}/grade` now returns `202 Accepted` immediately instead of blocking for 30–120 seconds
+- The full grading pipeline (deterministic checks → AI assessment → score) runs in `ProcessGradingJob` via the queue worker
+- Job settings: `$tries = 3` (retries on failure), `$timeout = 300` (5 minutes for Ollama)
+- On failure: `failed()` method sets `submission.status = 'grading_failed'` so the frontend can show an error state
+- Double-dispatch protection: if status is already `checking/checked/ai_grading`, returns `409 Conflict`
+- The frontend `Tracking.tsx` already polls `/grading/{id}/status` every 5 seconds — no frontend changes needed
+
+**⚠️ Important for local dev:** The queue worker must be running for grading to work. Run this in a 3rd terminal:
+```bash
+cd server-backend
+php artisan queue:work --tries=3 --timeout=300
+```
+Without this, submitted files will stay in `queued` status forever.
+
+---
+
+**Bug B5 + B6 — Docker Compose (Fixed)**
+
+File changed: `docker-compose.yml`
+
+B5 fix: Changed `VITE_API_URL` in the frontend service from `http://localhost:8000/api` to `http://backend:8000/api`. Inside Docker, containers cannot reach `localhost` of the host machine — they must use the Docker service name (`backend`) as the hostname.
+
+B6 fix: Added a new `queue-worker` service that:
+- Uses the same Docker image as `backend` (no separate Dockerfile needed)
+- Overrides the default CMD to run `php artisan queue:work redis --sleep=3 --tries=3 --timeout=300 --max-time=3600`
+- Has `restart: unless-stopped` so it auto-restarts if it crashes
+- Shares the same `storage` volume mount as `backend` so it can access uploaded files
+- Has all the same environment variables as `backend`
+
+---
+
+*Last updated: 2026-07-24 by Manus AI (Session 4)*
 *Repository: https://github.com/frenzelferrer/SARAS-PROTOYPE*

@@ -4,9 +4,12 @@ namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
 
+use App\Mail\PasswordResetMail;
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
 
 class AuthController extends Controller
@@ -119,8 +122,21 @@ class AuthController extends Controller
         if ($user) {
             $token = bin2hex(random_bytes(32));
             \Illuminate\Support\Facades\Cache::put('pwd_reset_' . $token, $user->id, now()->addHour());
-            // In production: send email with reset link containing $token
-            \Illuminate\Support\Facades\Log::info("Password reset token for {$user->email}: {$token}");
+
+            // Build the reset URL pointing at the frontend reset-password page
+            $frontendUrl = rtrim(config('app.frontend_url', env('FRONTEND_URL', 'http://localhost:3000')), '/');
+            $resetUrl = "{$frontendUrl}/reset-password?token={$token}";
+
+            // Send the email (uses MAIL_MAILER from .env — 'log' in dev, smtp in prod)
+            try {
+                Mail::to($user->email)->send(new PasswordResetMail($resetUrl, $user->name));
+            } catch (\Throwable $e) {
+                // Never expose mail errors to the client — log and continue
+                Log::error("Password reset mail failed for {$user->email}: " . $e->getMessage());
+            }
+
+            // Always log the token as a fallback for local dev without SMTP
+            Log::info("Password reset token for {$user->email}: {$token} | URL: {$resetUrl}");
         }
 
         return response()->json(['message' => 'If that email exists, a reset link has been sent.']);

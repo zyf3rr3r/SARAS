@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\ProcessGradingJob;
 use App\Models\AiAssessment;
 use App\Models\AuditLog;
 use App\Models\DeterministicCheck;
@@ -110,10 +111,38 @@ class GradingController extends Controller
         return response()->json(AiAssessment::where('submission_id', $id)->firstOrFail());
     }
 
+    /**
+     * Dispatch the full grading pipeline as an async queue job.
+     * Returns immediately with 202 Accepted so the HTTP request never times out.
+     * The client should poll /grading/{id}/status to track progress.
+     */
     public function startGrading($id)
     {
-        $this->runChecks($id);
-        return $this->runAiAssessment($id);
+        $submission = Submission::findOrFail($id);
+
+        // Prevent double-dispatch if already in progress
+        if (in_array($submission->status, ['checking', 'checked', 'ai_grading'])) {
+            return response()->json([
+                'message' => 'Grading already in progress.',
+                'status'  => $submission->status,
+            ], 409);
+        }
+
+        $submission->update(['status' => 'queued']);
+
+        ProcessGradingJob::dispatch($id);
+
+        AuditLog::create([
+            'user_id'       => auth('api')->id() ?? $submission->student_id,
+            'action'        => 'start_grading',
+            'resource_type' => 'Submission',
+            'resource_id'   => $submission->id,
+        ]);
+
+        return response()->json([
+            'message' => 'Grading queued. Poll /grading/' . $id . '/status for progress.',
+            'status'  => 'queued',
+        ], 202);
     }
 
     public function gradingStatus($id)

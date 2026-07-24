@@ -2,7 +2,7 @@ version: '3.8'
 
 # ─── SARAS Docker Compose ──────────────────────────────────────────────────
 # Skill-Based Automated Revalida Assessment System
-# Services: Frontend (React), Backend (Laravel), MySQL, Redis, Ollama, Judge0
+# Services: Frontend (React), Backend (Laravel), Queue Worker, MySQL, Redis, Ollama, Judge0
 
 services:
 
@@ -15,7 +15,10 @@ services:
     ports:
       - "3000:3000"
     environment:
-      - VITE_API_URL=http://localhost:8000/api
+      # B5 FIX: Use the backend service name (not localhost) for Docker networking.
+      # The frontend container cannot reach localhost:8000 — it must use the
+      # Docker service hostname "backend" on the internal network.
+      - VITE_API_URL=http://backend:8000/api
     depends_on:
       - backend
     networks:
@@ -43,6 +46,16 @@ services:
       - JUDGE0_URL=http://judge0:2358
       - REDIS_HOST=redis
       - REDIS_PORT=6379
+      - QUEUE_CONNECTION=redis
+      - CACHE_STORE=redis
+      - FRONTEND_URL=http://localhost:3000
+      - MAIL_MAILER=${MAIL_MAILER:-log}
+      - MAIL_HOST=${MAIL_HOST:-sandbox.smtp.mailtrap.io}
+      - MAIL_PORT=${MAIL_PORT:-2525}
+      - MAIL_USERNAME=${MAIL_USERNAME:-}
+      - MAIL_PASSWORD=${MAIL_PASSWORD:-}
+      - MAIL_FROM_ADDRESS=${MAIL_FROM_ADDRESS:-noreply@smccnasipit.edu.ph}
+      - MAIL_FROM_NAME=SARAS
     depends_on:
       mysql:
         condition: service_healthy
@@ -50,6 +63,53 @@ services:
         condition: service_started
     volumes:
       - ./server-backend/storage:/var/www/html/storage
+    networks:
+      - saras-network
+
+  # ── Queue Worker (B6 FIX) ────────────────────────────────────────────────
+  # Processes async grading jobs dispatched by ProcessGradingJob.
+  # Without this service, queued jobs sit in Redis forever and grading never runs.
+  queue-worker:
+    build:
+      context: ./server-backend
+      dockerfile: Dockerfile
+    container_name: saras-queue-worker
+    # Override the default CMD to run the queue worker instead of php artisan serve
+    command: ["php", "artisan", "queue:work", "redis", "--sleep=3", "--tries=3", "--timeout=300", "--max-time=3600"]
+    environment:
+      - APP_ENV=production
+      - APP_KEY=${APP_KEY}
+      - DB_CONNECTION=mysql
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_DATABASE=saras
+      - DB_USERNAME=saras_user
+      - DB_PASSWORD=${DB_PASSWORD:-saras_secret}
+      - JWT_SECRET=${JWT_SECRET}
+      - OLLAMA_URL=http://ollama:11434
+      - JUDGE0_URL=http://judge0:2358
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - QUEUE_CONNECTION=redis
+      - CACHE_STORE=redis
+      - FRONTEND_URL=http://localhost:3000
+      - MAIL_MAILER=${MAIL_MAILER:-log}
+      - MAIL_HOST=${MAIL_HOST:-sandbox.smtp.mailtrap.io}
+      - MAIL_PORT=${MAIL_PORT:-2525}
+      - MAIL_USERNAME=${MAIL_USERNAME:-}
+      - MAIL_PASSWORD=${MAIL_PASSWORD:-}
+      - MAIL_FROM_ADDRESS=${MAIL_FROM_ADDRESS:-noreply@smccnasipit.edu.ph}
+      - MAIL_FROM_NAME=SARAS
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      backend:
+        condition: service_started
+    volumes:
+      - ./server-backend/storage:/var/www/html/storage
+    restart: unless-stopped
     networks:
       - saras-network
 
