@@ -83,4 +83,16 @@ class RubricController extends Controller
 
         return response()->json($rubric, 201);
     }
+
+    public function bulkCriteria(Request $request, $id)
+    {
+        $rubric = Rubric::findOrFail($id);
+        $criteria = $request->input('criteria', []);
+        // Delete existing criteria and replace with new ones
+        $rubric->criteria()->delete();
+        foreach ($criteria as $criterion) {
+            RubricCriterion::create(array_merge($criterion, ['rubric_id' => $rubric->id]));
+        }
+        return response()->json($rubric->load('criteria'));
+    }
 }

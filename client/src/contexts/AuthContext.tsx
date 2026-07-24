@@ -14,7 +14,7 @@ interface AuthContextType {
   token: string | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string) => Promise<User>;
   logout: () => Promise<void>;
   hasRole: (role: string | string[]) => boolean;
 }
@@ -48,11 +48,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     restoreSession();
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string): Promise<User> => {
     const { data } = await authApi.login(email, password);
     setToken(data.access_token);
     setTokenState(data.access_token);
     setUser(data.user);
+    return data.user;
   }, []);
 
   const logout = useCallback(async () => {

@@ -182,7 +182,8 @@ export const gradingApi = {
   getAiAssessment: (id: number) => api.get<AiAssessment>(`/submissions/${id}/ai-assessment`),
   startGrading: (id: number) => api.post(`/submissions/${id}/grade`),
   gradingStatus: (id: number) => api.get(`/submissions/${id}/grading-status`),
-  confirmScore: (id: number, data: { faculty_score?: number; feedback?: string }) =>
+  confirmScore: (id: number, data: { faculty_score?: number; feedback?: string }) => api.post(`/faculty/submissions/${id}/review`, data), // correct endpoint
+  _confirmScoreOld: (id: number, data: { faculty_score?: number; feedback?: string }) =>
     api.post(`/submissions/${id}/confirm-score`, data),
   getStatus: (id: number) => api.get(`/submissions/${id}/grading-status`),
 };
@@ -256,4 +257,16 @@ export const adminApi = {
   createUser: (data: Partial<User> & { password: string }) => api.post<User>('/admin/users', data),
   updateUser: (id: number, data: Partial<User>) => api.put<User>(`/admin/users/${id}`, data),
   deleteUser: (id: number) => api.delete(`/admin/users/${id}`),
+};
+
+export const rubricApi = {
+  list:         ()                          => api.get('/rubrics'),
+  get:          (id: number)                => api.get(`/rubrics/${id}`),
+  templates:    ()                          => api.get('/rubrics/templates'),
+  create:       (data: any)                 => api.post('/rubrics', data),
+  update:       (id: number, data: any)     => api.put(`/rubrics/${id}`, data),
+  remove:       (id: number)                => api.delete(`/rubrics/${id}`),
+  fromTemplate: (data: any)                 => api.post('/rubrics/from-template', data),
+  saveCriteria: (rubricId: number, criteria: any[]) =>
+    api.post(`/rubrics/${rubricId}/criteria/bulk`, { criteria }),
 };

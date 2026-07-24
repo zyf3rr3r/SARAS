@@ -80,6 +80,7 @@ Route::middleware('auth:api')->group(function () {
         Route::put('rubrics/{id}',           [RubricController::class, 'update']);
         Route::delete('rubrics/{id}',        [RubricController::class, 'destroy']);
         Route::post('rubrics/from-template', [RubricController::class, 'fromTemplate']);
+        Route::post('rubrics/{id}/criteria/bulk', [RubricController::class, 'bulkCriteria']);
     });
 
     // ── Faculty Dashboard ────────────────────────────────────────────────

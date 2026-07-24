@@ -99,8 +99,15 @@ export default function Login() {
               e.preventDefault();
               setIsSubmitting(true);
               try {
-                await login(email, password);
-                navigate(role.to);
+                const loggedInUser = await login(email, password);
+                // Redirect based on the REAL role from the JWT token, not the tab clicked
+                const roleRoutes: Record<string, string> = {
+                  student: "/student",
+                  faculty: "/faculty",
+                  admin: "/admin",
+                };
+                const dest = loggedInUser?.role ? roleRoutes[loggedInUser.role] ?? "/student" : role.to;
+                navigate(dest);
               } catch (err: unknown) {
                 const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Invalid credentials. Please try again.";
                 toast.error(msg);
