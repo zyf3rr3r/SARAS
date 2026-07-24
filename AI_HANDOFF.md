@@ -62,11 +62,11 @@ SARAS/
 │   │   │   │   ├── Dashboard.tsx    # Live submissions, skill scores, radar chart
 │   │   │   │   ├── Submit.tsx       # File upload portal (4 skill tabs, real FormData upload)
 │   │   │   │   ├── Tracking.tsx     # Live 5-second polling of grading pipeline status
-│   │   │   │   ├── Results.tsx      # Final scores, AI feedback, deterministic check evidence
-│   │   │   │   └── ResultsDatabase.tsx  # ⚠️ STILL USES MOCK DATA — needs to be replaced
+│   │   │   │   ├── Results.tsx      # Final scores, AI feedback, deterministic check evidence (all 4 skills)
+│   │   │   │   └── ResultsDatabase.tsx  # ✅ FIXED (B2) — now uses live API, scoped to database skill
 │   │   │   ├── faculty/
 │   │   │   │   ├── Overview.tsx     # Live KPI dashboard + review queue
-│   │   │   │   ├── Review.tsx       # Full submission review: accept AI score or override
+│   │   │   │   ├── Review.tsx       # ✅ FIXED (B7) — full submission review + file download buttons
 │   │   │   │   ├── Rubrics.tsx      # Rubric CRUD with live API, weight validation
 │   │   │   │   └── Analytics.tsx    # Radar + bar charts, CSV export (live API)
 │   │   │   └── admin/
@@ -76,7 +76,9 @@ SARAS/
 │   │   │       └── RoomAssignments.tsx  # Room assignments + CSV upload (live API)
 │   │   ├── App.tsx                  # Routes + ProtectedRoute component
 │   │   └── lib/
-│   │       └── mockData.ts          # ⚠️ Still imported for SMCC_LOGO constant and ResultsDatabase
+│   │       ├── mockData.ts          # ⚠️ Still exists but NO LONGER imported by any page
+│   │       ├── constants.ts         # ✅ NEW — SMCC_LOGO and other shared constants (use this, not mockData)
+│   │       └── utils.ts
 │   ├── public/
 │   │   ├── images/smcc-logo.png     # SMCC logo used on login/register pages
 │   │   └── sample-room-assignments.csv  # Template for CSV upload
@@ -213,6 +215,8 @@ All routes are prefixed with `/api`. Auth routes are public; all others require 
 | POST | `/submissions/{id}/run-ai-assessment` | Run AI assessment only |
 | GET | `/submissions/{id}/ai-assessment` | Get AI assessment result |
 | GET | `/submissions/{id}/grading-status` | Live pipeline status (poll this) |
+| GET | `/submissions/{id}/files` | List uploaded files for a submission |
+| GET | `/submissions/{id}/files/{fileId}` | **Download a specific file (returns blob)** — ⚠️ No `/download` suffix |
 | POST | `/submissions/{id}/confirm-score` | Faculty confirm score (faculty/admin) |
 
 ### Faculty (faculty/admin only)
@@ -220,7 +224,7 @@ All routes are prefixed with `/api`. Auth routes are public; all others require 
 |---|---|---|
 | GET | `/faculty/review-queue` | Submissions with status=provisional or flagged |
 | GET | `/faculty/dashboard` | KPI counts |
-| GET | `/faculty/submissions/{id}/review` | Full submission for review |
+| GET | `/faculty/submissions/{id}/review` | Full submission for review (includes `files` array) |
 | POST | `/faculty/submissions/{id}/review` | Submit confirmed score + feedback |
 | PUT | `/faculty/submissions/{id}/review` | Update review |
 
@@ -303,16 +307,18 @@ All routes are prefixed with `/api`. Auth routes are public; all others require 
 - [x] `Submit.tsx` — real file upload with FormData, exam selector, grading trigger
 - [x] `Dashboard.tsx` (Student) — live submissions list, skill score cards
 - [x] `Tracking.tsx` (Student) — live 5-second polling of pipeline status
-- [x] `Results.tsx` (Student) — live final scores, AI feedback, check evidence accordion
+- [x] `Results.tsx` (Student) — live final scores, AI feedback, check evidence accordion (all 4 skills)
+- [x] `ResultsDatabase.tsx` (Student) — **FIXED (B2)** — now uses live API, scoped to database skill
 - [x] `Overview.tsx` (Faculty) — live KPI cards + review queue table
-- [x] `Review.tsx` (Faculty) — full submission review, accept/override controls
+- [x] `Review.tsx` (Faculty) — **FIXED (B7)** — full submission review + Submitted Files section with download buttons
 - [x] `Rubrics.tsx` (Faculty) — rubric CRUD with live API, weight validation bar
 - [x] `Analytics.tsx` (Faculty) — radar + bar charts, CSV export (live API)
 - [x] `Exams.tsx` (Admin) — exam CRUD + activate/close/delete (live API)
-- [x] `Audit.tsx` (Admin) — live audit log table
+- [x] `Audit.tsx` (Admin) — live audit log table (correct `/admin/audit-logs` URL confirmed)
 - [x] `Users.tsx` (Admin) — user management CRUD with role filter tabs
 - [x] `RoomAssignments.tsx` (Admin) — room assignments + CSV upload + Download Template button
 - [x] `AppShell.tsx` — reads user from AuthContext (not mockData), shows real name/email
+- [x] `constants.ts` — **NEW** — SMCC_LOGO and shared constants, decoupled from mockData
 
 ---
 
@@ -320,20 +326,16 @@ All routes are prefixed with `/api`. Auth routes are public; all others require 
 
 ### Priority 1 — Critical (breaks demo flow)
 
-#### 7.1 `ResultsDatabase.tsx` still uses mock data
-**File:** `client/src/pages/student/ResultsDatabase.tsx`
-**Problem:** This page imports `databaseResult` from `@/lib/mockData` and renders hardcoded data.
-**Fix needed:** Rewrite it exactly like `Results.tsx` — use `submissionsApi.list()` and `gradingApi.getStatus()` to load real data. The page is currently routed at `/student/results-database` but this route is not linked from anywhere visible.
-**Note:** Consider whether this page is even needed separately from `Results.tsx`. `Results.tsx` already handles all 4 skill areas dynamically.
+#### 7.1 ~~`ResultsDatabase.tsx` still uses mock data~~ ✅ FIXED (Session 2)
+**Fixed in commit:** `b10e1cd`
+**What was done:** Full rewrite using `submissionsApi.list()` + `gradingApi.getStatus()`. Removed `databaseResult` import. Page now shows live database skill result with score breakdown, AI feedback, and deterministic checks accordion. Falls back gracefully if no database submission exists yet.
 
-#### 7.2 Audit log endpoint mismatch
-**File:** `client/src/api/services.ts` line ~260
-**Problem:** `adminApi.getAuditLog()` calls `/admin/audit-log` (singular) but the backend route is `/admin/audit-logs` (plural).
-**Fix needed:** Change `api.get('/admin/audit-log')` to `api.get('/admin/audit-logs')` in `services.ts`.
+#### 7.2 ~~Audit log endpoint mismatch~~ ✅ ALREADY FIXED (Session 1)
+**Status:** `adminApi.getAuditLog()` in `services.ts` already calls `/admin/audit-logs` (plural). Confirmed correct. No change needed.
 
 #### 7.3 Password reset email not sent
 **File:** `server-backend/app/Http/Controllers/AuthController.php` — `forgotPassword()` method
-**Problem:** The reset token is only `Log::info()`-ed to the Laravel log file. No email is sent. For a real demo, the user cannot receive the token without checking server logs.
+**Problem:** The reset token is only `Log::info()`-ed to the Laravel log file. No email is sent. The `ForgotPassword.tsx` page already shows a dev note: *"During development, the reset token is printed in the Laravel server log."*
 **Fix needed:** Either:
   - Option A: Install `laravel/mail` with a free SMTP service (Mailtrap for dev, Mailgun/Resend for prod) and send a real email.
   - Option B (simpler for demo): Return the token directly in the API response with a warning message (acceptable for thesis demo, not for production).
@@ -355,10 +357,10 @@ All routes are prefixed with `/api`. Auth routes are public; all others require 
 **Related to 7.5.** If you add queue-based grading, you need to run `php artisan queue:work` in a separate process. The `docker-compose.yml` does not have a queue worker service.
 **Fix needed:** Add a `queue-worker` service to `docker-compose.yml` that runs `php artisan queue:work --sleep=3 --tries=3`.
 
-#### 7.7 File download for faculty review
-**File:** `client/src/pages/faculty/Review.tsx`
-**Problem:** The review page shows the submission details but there is no button to download the original submitted file so the faculty can open it in their own software.
-**Fix needed:** Add a download button that calls `GET /submissions/{id}/files/{fileId}/download`. The backend endpoint already exists in `SubmissionController::downloadFile()`.
+#### 7.7 ~~File download for faculty review~~ ✅ FIXED (Session 2)
+**Fixed in commit:** `b10e1cd`
+**What was done:** Added a "Submitted Files" section to `Review.tsx`. Each file shows its name, type, and size with a Download button. Clicking it fetches `GET /submissions/{id}/files/{fileId}` as a blob and triggers a browser save dialog. Loading state per file prevents double-clicks. The `getReview` endpoint already returns `submission.files` so no extra API call is needed.
+**Important correction:** The handoff doc previously said the URL was `GET /submissions/{id}/files/{fileId}/download` — this was **wrong**. The actual backend route (confirmed in `api.php`) is `GET /submissions/{id}/files/{fileId}` with **no `/download` suffix**.
 
 ### Priority 3 — Polish (nice to have)
 
@@ -372,7 +374,7 @@ All routes are prefixed with `/api`. Auth routes are public; all others require 
 Several pages use fixed-width tables and wide layouts that break on small screens. Key pages to fix:
 - `RoomAssignments.tsx` — the table overflows on mobile
 - `Analytics.tsx` — the charts need responsive containers
-- `Review.tsx` — the side-by-side layout needs to stack on mobile
+- `Review.tsx` — the side-by-side layout needs to stack on mobile (partially improved in Session 2 with `min-w-0` and `truncate` on file names)
 
 #### 7.10 GitHub Actions CI/CD
 No `.github/workflows/` directory exists. A basic CI pipeline should:
@@ -403,15 +405,15 @@ ollama pull qwen2.5-coder
 
 ## 8. Known Bugs
 
-| # | Bug | Location | Severity |
-|---|---|---|---|
-| B1 | `adminApi.getAuditLog()` calls wrong URL (`/admin/audit-log` vs `/admin/audit-logs`) | `services.ts` | Medium |
-| B2 | `ResultsDatabase.tsx` uses hardcoded mock data | `pages/student/ResultsDatabase.tsx` | High |
-| B3 | Password reset token only logged, not emailed | `AuthController::forgotPassword()` | Medium |
-| B4 | Grading pipeline runs synchronously — can timeout on large files | `GradingController::startGrading()` | Medium |
-| B5 | `docker-compose.yml` VITE_API_URL set to `http://localhost:8000/api` — wrong for Docker networking | `docker-compose.yml` line ~frontend env | Low |
-| B6 | No queue worker in Docker Compose | `docker-compose.yml` | Low |
-| B7 | Faculty cannot download original submitted file from Review page | `Review.tsx` | Medium |
+| # | Bug | Location | Severity | Status |
+|---|---|---|---|---|
+| B1 | `adminApi.getAuditLog()` calls wrong URL (`/admin/audit-log` vs `/admin/audit-logs`) | `services.ts` | Medium | ✅ Fixed (Session 1) |
+| B2 | `ResultsDatabase.tsx` uses hardcoded mock data | `pages/student/ResultsDatabase.tsx` | High | ✅ Fixed (Session 2) |
+| B3 | Password reset token only logged, not emailed | `AuthController::forgotPassword()` | Medium | ❌ Open |
+| B4 | Grading pipeline runs synchronously — can timeout on large files | `GradingController::startGrading()` | Medium | ❌ Open |
+| B5 | `docker-compose.yml` VITE_API_URL set to `http://localhost:8000/api` — wrong for Docker networking | `docker-compose.yml` line ~frontend env | Low | ❌ Open |
+| B6 | No queue worker in Docker Compose | `docker-compose.yml` | Low | ❌ Open |
+| B7 | Faculty cannot download original submitted file from Review page | `Review.tsx` | Medium | ✅ Fixed (Session 2) |
 
 ---
 
@@ -479,18 +481,53 @@ If you are an AI agent starting fresh, read these files in order:
 
 ## 12. Recommended Next Session Tasks (In Order)
 
-1. **Fix Bug B1** — Change `getAuditLog()` in `services.ts` from `/admin/audit-log` to `/admin/audit-logs`
-2. **Fix Bug B2** — Rewrite `ResultsDatabase.tsx` to use live API (or delete it if redundant with `Results.tsx`)
-3. **Fix Bug B7** — Add file download button to `Review.tsx` calling `GET /submissions/{id}/files/{fileId}/download`
-4. **Fix Bug B3** — Add email sending to `forgotPassword()` (use Mailtrap for dev)
-5. **Fix Bug B4** — Move grading pipeline to Laravel Queue job (`php artisan make:job GradeSubmission`)
-6. **Fix Bug B6** — Add queue worker service to `docker-compose.yml`
-7. **Fix Bug B5** — Fix Docker Compose frontend `VITE_API_URL` to use internal Docker network URL
-8. **Add Ollama model init** — Add a startup script to pull required models
-9. **Mobile responsiveness** — Fix table overflow on small screens
-10. **GitHub Actions** — Add `.github/workflows/ci.yml`
+1. **Fix Bug B3** — Add email sending to `forgotPassword()` (use Mailtrap for dev; see Section 7.3)
+2. **Fix Bug B4** — Move grading pipeline to Laravel Queue job (`php artisan make:job GradeSubmission`)
+3. **Fix Bug B6** — Add queue worker service to `docker-compose.yml`
+4. **Fix Bug B5** — Fix Docker Compose frontend `VITE_API_URL` to use internal Docker network URL
+5. **Add Ollama model init** — Add a startup script to pull required models (Section 7.12)
+6. **Mobile responsiveness** — Fix table overflow on small screens (Section 7.9)
+7. **GitHub Actions** — Add `.github/workflows/ci.yml` (Section 7.10)
+8. **Swagger UI** — Serve OpenAPI spec at `/api/docs` (Section 7.8)
 
 ---
 
-*Last updated: 2026-07-24 by Manus AI*
+## 13. Session Change Log
+
+### Session 1 — 2026-07-24 (Manus AI)
+- Built the entire system from scratch: Laravel 11 backend, React frontend, Docker Compose stack
+- Completed all 4 high-priority items and 3 medium-priority items
+- Connected all frontend pages to live API (replaced mock data in most pages)
+- Fixed AppShell to read from AuthContext instead of mockData
+- Added OpenAPI 3.0 spec
+- Wrote this AI_HANDOFF.md
+
+### Session 2 — 2026-07-24 (Manus AI)
+**Commit:** `b10e1cd` — *fix: resolve B1/B2/B7*
+
+**Bug B1 (Audit log URL):** Verified already fixed in Session 1. `adminApi.getAuditLog()` in `services.ts` correctly calls `/admin/audit-logs` (plural). No change needed.
+
+**Bug B2 (ResultsDatabase mock data):** Fully rewrote `client/src/pages/student/ResultsDatabase.tsx`.
+- Removed `databaseResult` import from `@/lib/mockData`
+- Now fetches live data: `submissionsApi.list()` to find the database skill submission, then `gradingApi.getStatus()` for full details
+- Shows: score hero card, score breakdown (deterministic/AI/faculty), AI feedback with confidence, deterministic checks accordion
+- Handles all states: loading, error, no submission yet, result found
+- Added "View All Results" link back to `Results.tsx`
+
+**Bug B7 (Faculty file download):** Added "Submitted Files" section to `client/src/pages/faculty/Review.tsx`.
+- Corrected the URL: the actual route is `GET /submissions/{id}/files/{fileId}` — **no `/download` suffix** (the original handoff doc was wrong about this)
+- `getReview` already returns `submission.files` array — no extra API call needed
+- Each file shows: icon, original filename, file type, file size, Download button
+- Download uses blob fetch + `URL.createObjectURL` + anchor click pattern (same as Analytics CSV export)
+- Per-file loading state prevents double-clicks
+- Shows success/error toast after each download
+
+**Bonus — SMCC_LOGO decoupling:**
+- Created `client/src/lib/constants.ts` with `SMCC_LOGO = "/images/smcc-logo.png"`
+- Updated `Login.tsx`, `Register.tsx`, `ForgotPassword.tsx`, `ResetPassword.tsx` to import from `constants.ts` instead of `mockData.ts`
+- `mockData.ts` is now fully decoupled from all production pages (only used for TypeScript type definitions that are no longer imported)
+
+---
+
+*Last updated: 2026-07-24 by Manus AI (Session 2)*
 *Repository: https://github.com/frenzelferrer/SARAS-PROTOYPE*
