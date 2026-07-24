@@ -4,7 +4,7 @@ import { authApi } from "@/api/services";
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 import { Loader2, CheckCircle2, ArrowRight, Eye, EyeOff } from "lucide-react";
-import toast from "react-hot-toast";
+import { toast } from "sonner";
 
 interface StudentInfo {
   student_id: string;

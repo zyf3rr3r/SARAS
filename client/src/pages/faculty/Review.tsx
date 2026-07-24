@@ -3,7 +3,7 @@ import { facultyApi, gradingApi } from "@/api/services";
 import { Link, useLocation } from "wouter";
 import { ChevronRight, Loader2, CheckCircle2 } from "lucide-react";
 import { useState, useEffect } from "react";
-import toast from "react-hot-toast";
+import { toast } from "sonner";
 
 export default function FacultyReview() {
   const [location] = useLocation();

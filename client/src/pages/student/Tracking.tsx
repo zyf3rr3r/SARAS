@@ -4,7 +4,7 @@ import { CheckCircle2, Clock, Loader2, AlertCircle, ChevronRight } from "lucide-
 import { useState, useEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import { Link } from "wouter";
-import toast from "react-hot-toast";
+import { toast } from "sonner";
 
 const PIPELINE_STEPS = [
   { key: "submitted",   label: "File Received",          desc: "File uploaded and queued for processing" },

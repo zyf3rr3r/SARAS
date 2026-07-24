@@ -5,7 +5,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { CheckCircle2, CloudUpload, FileText, Table2, Code2, Database, Info, Loader2, X } from "lucide-react";
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useLocation } from "wouter";
-import toast from "react-hot-toast";
+import { toast } from "sonner";
 
 const SKILL_TABS = [
   { key: "word",        label: "DOCX",     icon: FileText, accept: ".docx",             max: "20 MB", maxBytes: 20971520 },

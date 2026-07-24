@@ -2,7 +2,7 @@ import AppShell from "@/components/saras/AppShell";
 import { examsApi } from "@/api/services";
 import { Plus, Loader2, Pencil, Trash2, PlayCircle, StopCircle } from "lucide-react";
 import { useState, useEffect } from "react";
-import toast from "react-hot-toast";
+import { toast } from "sonner";
 
 function StatusBadge({ status }: { status: string }) {
   const map: Record<string, string> = { active: "bg-[#BFF5D9] text-[#0A6B0A]", draft: "bg-[#F3F4F6] text-[#6B7280]", closed: "bg-[#FEE2E2] text-red-600" };

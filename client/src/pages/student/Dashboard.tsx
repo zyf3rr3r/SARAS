@@ -5,7 +5,7 @@ import { Link } from "wouter";
 import { ChevronRight, FileText, Table2, Code2, Database, Loader2 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar, ResponsiveContainer } from "recharts";
-import toast from "react-hot-toast";
+import { toast } from "sonner";
 
 function SkillIcon({ area, size = 16 }: { area: string; size?: number }) {
   const icons: Record<string, React.ElementType> = { word: FileText, spreadsheet: Table2, programming: Code2, database: Database };

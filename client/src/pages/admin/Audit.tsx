@@ -2,7 +2,7 @@ import AppShell from "@/components/saras/AppShell";
 import { adminApi } from "@/api/services";
 import { Loader2 } from "lucide-react";
 import { useState, useEffect } from "react";
-import toast from "react-hot-toast";
+import { toast } from "sonner";
 
 export default function AdminAudit() {
   const [logs, setLogs] = useState<any[]>([]);

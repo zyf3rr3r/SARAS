@@ -246,17 +246,13 @@ export const adminApi = {
     api.post('/admin/rooms', data),
   updateRoom: (id: number, data: Record<string, unknown>) => api.put(`/admin/rooms/${id}`, data),
   deleteRoom: (id: number) => api.delete(`/admin/rooms/${id}`),
-  getAuditLog: () => api.get('/admin/audit-log'),
-  getUsers: () => api.get('/admin/users'),
-  createUser: (data: Record<string, unknown>) => api.post('/admin/users', data),
-  deleteUser: (id: number) => api.delete(`/admin/users/${id}`),
 
   // Audit logs
-  auditLogs: () => api.get('/admin/audit-logs'),
+  getAuditLog: () => api.get('/admin/audit-log'),
   auditLog: (id: number) => api.get(`/admin/audit-logs/${id}`),
 
   // Users
-  users: () => api.get<User[]>('/admin/users'),
+  getUsers: () => api.get<User[]>('/admin/users'),
   createUser: (data: Partial<User> & { password: string }) => api.post<User>('/admin/users', data),
   updateUser: (id: number, data: Partial<User>) => api.put<User>(`/admin/users/${id}`, data),
   deleteUser: (id: number) => api.delete(`/admin/users/${id}`),
