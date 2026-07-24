@@ -31,7 +31,7 @@ const api: AxiosInstance = axios.create({
     'Content-Type': 'application/json',
     Accept: 'application/json',
   },
-  timeout: 30000,
+  timeout: 10000,
 });
 
 // ── Request interceptor: inject JWT ───────────────────────────────────────

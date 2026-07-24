@@ -38,9 +38,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const { data } = await authApi.me();
         setUser(data);
         setTokenState(storedToken);
-      } catch {
-        removeToken();
-        setTokenState(null);
+      } catch (err: unknown) {
+        // Only clear the token on a definitive 401 Unauthorized.
+        // Ignore network errors, timeouts, and 5xx so a slow php artisan serve
+        // does not log the user out on every page reload.
+        const status = (err as { response?: { status?: number } })?.response?.status;
+        if (status === 401) {
+          removeToken();
+          setTokenState(null);
+        }
       } finally {
         setIsLoading(false);
       }
