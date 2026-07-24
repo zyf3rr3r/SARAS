@@ -8,6 +8,8 @@ interface AuthLayoutProps {
   children: ReactNode;
   brandTitle?: string;
   brandTitleClassName?: string;
+  formPanelClassName?: string;
+  cardClassName?: string;
 }
 
 export default function AuthLayout({
@@ -17,6 +19,8 @@ export default function AuthLayout({
   children,
   brandTitle = "Skill-Based Automated Revalida Assessment System",
   brandTitleClassName = "text-white/92",
+  formPanelClassName = "bg-[linear-gradient(135deg,rgba(8,26,70,0.25),rgba(36,72,168,0.72))]",
+  cardClassName = "",
 }: AuthLayoutProps) {
   const photoStyle: CSSProperties = {
     backgroundImage: `url("${backgroundImage}")`,
@@ -71,9 +75,13 @@ export default function AuthLayout({
           </div>
         </section>
 
-        <section className="saras-auth-form-panel relative flex items-center justify-center bg-[linear-gradient(135deg,rgba(8,26,70,0.25),rgba(36,72,168,0.72))] px-4 pb-8 pt-0 sm:px-6 md:px-7 md:py-7 lg:px-8 lg:py-8 xl:px-11">
+        <section
+          className={`saras-auth-form-panel relative flex items-center justify-center px-4 pb-8 pt-0 sm:px-6 md:px-7 md:py-7 lg:px-8 lg:py-8 xl:px-11 ${formPanelClassName}`}
+        >
           <div className="pointer-events-none absolute right-0 top-0 h-72 w-72 rounded-full bg-blue-300/15 blur-3xl" />
-          <div className="saras-auth-card relative -mt-5 w-full max-w-[650px] rounded-[26px] border border-white/90 bg-white p-6 shadow-[0_24px_70px_rgba(5,20,55,0.24)] sm:p-8 md:mt-0 lg:rounded-[30px] lg:p-10 xl:p-12">
+          <div
+            className={`saras-auth-card relative -mt-5 w-full max-w-[650px] rounded-[26px] border border-white/90 bg-white p-6 shadow-[0_24px_70px_rgba(5,20,55,0.24)] sm:p-8 md:mt-0 lg:rounded-[30px] lg:p-10 xl:p-12 ${cardClassName}`}
+          >
             {children}
           </div>
         </section>
