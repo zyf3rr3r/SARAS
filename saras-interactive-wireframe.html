@@ -1,0 +1,1563 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; style-src 'unsafe-inline' blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; img-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; font-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; media-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; worker-src blob:; connect-src blob: data:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Saras Interactive Wireframe</title>
+<style>:root{color-scheme:light dark;background:light-dark(rgb(255 255 255), rgb(24 24 24))}html,body{margin:0}body{box-sizing:border-box;padding:1rem;background:inherit}iframe{display:block;width:100%;height:calc(100vh - 2rem);margin:0 auto;border:0}</style>
+</head>
+<body>
+<iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="Saras Interactive Wireframe" srcdoc="&lt;!doctype html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;
+&lt;meta name=&quot;referrer&quot; content=&quot;no-referrer&quot;&gt;
+&lt;meta http-equiv=&quot;Content-Security-Policy&quot; content=&quot;default-src &#x27;none&#x27;; script-src &#x27;unsafe-inline&#x27; &#x27;unsafe-eval&#x27; &#x27;wasm-unsafe-eval&#x27; blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; style-src &#x27;unsafe-inline&#x27; blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; img-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; font-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; media-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; worker-src blob:; connect-src blob: data:; frame-src &#x27;none&#x27;; object-src &#x27;none&#x27;; base-uri &#x27;none&#x27;; form-action &#x27;none&#x27;&quot;&gt;
+&lt;title&gt;Saras Interactive Wireframe&lt;/title&gt;
+&lt;style&gt;:root {
+  color-scheme: light dark;
+  background-color: var(
+    --background,
+    var(--color-background-primary, light-dark(rgb(255 255 255), rgb(24 24 24)))
+  ) !important;
+
+  /* Agent-facing contract; keep in sync with SKILL.md. */
+  --background: var(
+    --color-background-primary,
+    light-dark(rgb(255 255 255), rgb(24 24 24))
+  );
+  --foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --card: color-mix(in oklab, var(--foreground) 5%, var(--background));
+  --card-foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --popover: var(
+    --color-background-secondary,
+    light-dark(rgb(255 255 255), rgb(45 45 45))
+  );
+  --popover-foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --primary: var(
+    --color-text-info,
+    light-dark(rgb(51 156 255), rgb(131 195 255))
+  );
+  --primary-foreground: var(
+    --color-text-inverse,
+    light-dark(rgb(255 255 255), rgb(13 13 13))
+  );
+  --secondary: var(
+    --color-background-secondary,
+    light-dark(rgb(255 255 255 / 96%), rgb(54 54 54 / 96%))
+  );
+  --secondary-foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --muted: color-mix(in srgb, var(--foreground) 10%, transparent);
+  --muted-foreground: var(
+    --color-text-secondary,
+    light-dark(rgb(26 28 31 / 49.4%), rgb(255 255 255 / 49.8%))
+  );
+  --accent: var(
+    --color-background-info,
+    light-dark(rgb(229 242 255), rgb(13 39 63))
+  );
+  --accent-foreground: var(
+    --color-text-info,
+    light-dark(rgb(51 156 255), rgb(131 195 255))
+  );
+  --destructive: var(
+    --color-text-warning,
+    light-dark(rgb(226 85 7), rgb(255 133 73))
+  );
+  --border: var(
+    --color-border-secondary,
+    light-dark(rgb(26 28 31 / 8%), rgb(255 255 255 / 8.2%))
+  );
+  --input: var(
+    --color-border-primary,
+    light-dark(
+      rgb(26 28 31 / 11.8%),
+      color-mix(in oklab, rgb(0 0 0) 10%, transparent)
+    )
+  );
+  --ring: var(
+    --color-ring-primary,
+    light-dark(rgb(51 156 255), rgb(131 195 255 / 76%))
+  );
+  --font-size-base: var(--font-text-md-size, 14px);
+  --red: light-dark(rgb(186 38 35), rgb(250 66 62));
+  --green: light-dark(rgb(0 162 64), rgb(64 201 119));
+  --viz-series-1: var(--primary);
+  --viz-series-2: light-dark(rgb(243 136 59), rgb(245 154 86));
+  --viz-series-3: light-dark(rgb(93 201 119), rgb(116 213 139));
+  --viz-series-4: light-dark(rgb(235 119 177), rgb(240 143 192));
+  --viz-series-5: light-dark(rgb(155 121 236), rgb(170 145 239));
+  --viz-series-6: light-dark(rgb(58 185 177), rgb(90 203 194));
+
+  /* Internal implementation variables; not part of the agent contract. */
+  --font-sans: -apple-system, system-ui, &quot;Segoe UI&quot;, sans-serif;
+  --font-mono:
+    ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;,
+    monospace;
+  --font-size-normal: max(11px, var(--font-size-base));
+  --font-size-tooltip: calc(var(--font-size-base) - 1px);
+  --font-size-small: max(11px, calc(var(--font-size-base) - 2px));
+  --font-size-h1: calc(var(--font-size-normal) * 1.7142857143);
+  --font-size-h2: calc(var(--font-size-normal) * 1.4285714286);
+  --font-size-h3: calc(var(--font-size-normal) * 1.2857142857);
+  --font-weight-normal: 430;
+  --font-weight-medium: 500;
+  --line-height-normal: calc(var(--font-size-normal) * 1.5);
+  --line-height-tooltip: calc(var(--font-size-tooltip) * 1.4285714286);
+  --line-height-small: calc(var(--font-size-small) + 4px);
+  --radius: var(--border-radius-lg, 12.5px);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-2xl: calc(var(--radius) * 1.6);
+  --radius-full: 9999px;
+  --shadow-sm: 0 1px 2px -1px rgb(0 0 0 / 8%);
+  --checkmark-image: url(&quot;data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 17 17&#x27;%3E%3Cpath d=&#x27;M12.8961 3.64101C13.1297 3.41418 13.4984 3.37523 13.7779 3.56581C14.0571 3.75635 14.1554 4.11331 14.0299 4.41347L13.9615 4.53847L7.71151 13.7045C7.59411 13.8767 7.4063 13.9877 7.19881 14.0072C6.99136 14.0267 6.78564 13.9533 6.63826 13.806L2.88826 10.056L2.79842 9.9457C2.6192 9.67407 2.64927 9.30496 2.88826 9.06581C3.12738 8.82669 3.49647 8.79676 3.76815 8.97597L3.8785 9.06581L7.03084 12.2182L12.8053 3.74941L12.8961 3.64101Z&#x27;/%3E%3C/svg%3E&quot;);
+
+  /* Legacy aliases; not part of the current agent contract. */
+  --viz-bg: transparent;
+  --viz-panel: var(--card);
+  --viz-border: var(--border);
+  --viz-text: var(--foreground);
+  --viz-muted: var(--muted-foreground);
+  --viz-accent: var(--primary);
+  --viz-accent-text: var(--primary-foreground);
+  --viz-accent-bg: var(--accent);
+  --viz-font-size: var(--font-size-base);
+  --viz-warning: var(--destructive);
+}
+
+:root[data-theme=&quot;light&quot;] {
+  color-scheme: light;
+}
+
+:root[data-theme=&quot;dark&quot;] {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html &gt; body {
+  /* Preserve MCP aliases for older inline renderers without creating :root cycles. */
+  --color-background-primary: var(
+    --background,
+    light-dark(rgb(255 255 255), rgb(24 24 24))
+  );
+  --color-text-primary: var(
+    --foreground,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --color-border-secondary: var(
+    --border,
+    light-dark(rgb(26 28 31 / 8%), rgb(255 255 255 / 8.2%))
+  );
+
+  margin: 0;
+  padding: 5px;
+  color: var(--foreground);
+  background: transparent !important;
+  font-family: var(--font-sans);
+  font-size: var(--font-size-normal);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--line-height-normal);
+}
+
+a {
+  color: color-mix(in srgb, var(--viz-accent) 80%, var(--viz-text) 20%);
+  cursor: pointer;
+  font-weight: var(--font-weight-medium, 500);
+  text-decoration: none;
+  text-underline-offset: 2px;
+}
+
+a:is(:hover, :focus-visible) {
+  text-decoration-line: underline;
+  text-decoration-style: dashed;
+  text-decoration-thickness: 0.5px;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p {
+  margin-block: 0;
+}
+
+h1 {
+  font-size: var(--font-size-h1);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.25;
+}
+
+h2 {
+  font-size: var(--font-size-h2);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.25;
+}
+
+h3,
+h4,
+h5,
+h6 {
+  font-size: var(--font-size-h3);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.3;
+}
+
+b,
+strong,
+th {
+  font-weight: var(--font-weight-medium);
+}
+
+code:not(pre code) {
+  display: inline;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  corner-shape: superellipse(1.5);
+  background: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  word-break: break-word;
+}
+
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--foreground);
+  font: inherit;
+  text-align: start;
+}
+
+.table :is(th, td) {
+  padding-block: 10px;
+  padding-inline: 0 24px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+}
+
+.table-responsive &gt; .table :is(th, td) {
+  overflow-wrap: break-word;
+}
+
+.table :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+.table :is(caption, thead th) {
+  font-weight: 600;
+}
+
+.table thead th {
+  padding-block: 8px;
+  border-bottom-color: color-mix(in srgb, var(--foreground) 16%, transparent);
+}
+
+.table tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+
+.table.table-sm :is(th, td) {
+  padding-block: 6px;
+}
+
+.table.table-sm :is(th, td):not(:last-child) {
+  padding-inline-end: 16px;
+}
+
+.table :is(.text-end, [align=&quot;right&quot;]) {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.table :is(.text-center, [align=&quot;center&quot;]) {
+  text-align: center;
+}
+
+.table .text-nowrap {
+  white-space: nowrap;
+}
+
+#widget {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  background: transparent !important;
+}
+
+.card {
+  min-width: 0;
+  padding: 12px;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  border-radius: var(--radius-2xl);
+  corner-shape: superellipse(1.5);
+  color: var(--card-foreground);
+  background: var(--card);
+}
+
+#widget &gt; :not(.card) {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.tooltip {
+  position: fixed;
+  z-index: 50;
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: min(
+    20rem,
+    var(--tooltip-available-width, calc(100vw - 10px)),
+    calc(100vw - 10px)
+  );
+  max-height: min(
+    var(--tooltip-available-height, calc(100vh - 10px)),
+    calc(100vh - 10px)
+  );
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  corner-shape: superellipse(1.5);
+  color: var(--popover-foreground);
+  background: var(--popover);
+  box-shadow: none;
+  font-size: var(--font-size-tooltip);
+  line-height: var(--line-height-tooltip);
+  overflow-wrap: break-word;
+  white-space: normal;
+  pointer-events: none;
+  user-select: none;
+}
+
+.viz-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(180px, 24%), 1fr));
+  gap: 10px;
+}
+
+.viz-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.viz-stat-value {
+  font-size: var(--font-size-h2);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.25;
+}
+
+.viz-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.viz-badge {
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  color: var(--accent-foreground);
+  background: var(--accent);
+  font-weight: var(--font-weight-medium);
+}
+
+small,
+.text-small,
+.viz-badge {
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
+}
+
+.text-muted {
+  color: var(--muted-foreground);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.viz-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.viz-controls &gt; .form-label {
+  display: grid;
+  min-width: min(100%, 260px);
+  flex: 1 1 280px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin-bottom: 0;
+}
+
+.viz-controls &gt; .form-label &gt; :is(.form-control, .form-range, .form-select) {
+  grid-column: 1 / -1;
+}
+
+.btn,
+.form-check-input,
+.form-control,
+.form-range,
+.form-select {
+  font: inherit;
+}
+
+.btn {
+  appearance: button;
+  display: inline-flex;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0 8px;
+  -webkit-app-region: no-drag;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-lg);
+  corner-shape: superellipse(1.5);
+  color: var(--secondary-foreground);
+  background: var(--secondary);
+  cursor: var(--cursor-interaction, pointer);
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+.btn:is(.btn-block, .viz-tile) {
+  inline-size: 100%;
+}
+
+.btn.viz-tile {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+a.btn {
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.btn:not(:disabled):hover {
+  background: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.btn-primary {
+  border-color: transparent;
+  color: var(--primary-foreground);
+  background: var(--foreground);
+  background-clip: padding-box;
+}
+
+.btn-primary .text-muted {
+  color: color-mix(in srgb, var(--primary-foreground) 50%, transparent);
+}
+
+.btn-primary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--foreground) 80%, transparent);
+  background-clip: padding-box;
+}
+
+.btn-ghost {
+  border-color: transparent;
+  color: var(--muted-foreground);
+  background: transparent;
+}
+
+.btn-ghost:not(:disabled):hover {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+[data-lucide] {
+  stroke-width: 1.6;
+}
+
+.form-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--foreground);
+}
+
+.form-control {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 8px;
+  outline: none;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-lg);
+  corner-shape: superellipse(1.5);
+  color: var(--foreground);
+  background: var(--secondary);
+}
+
+.form-control::placeholder {
+  color: var(--muted-foreground);
+}
+
+.form-control[type=&quot;file&quot;] {
+  padding: 0;
+  overflow: hidden;
+  cursor: var(--cursor-interaction, pointer);
+}
+
+.form-control[type=&quot;file&quot;]::file-selector-button {
+  min-height: 26px;
+  margin-right: 8px;
+  padding: 0 8px;
+  border: 0;
+  border-right: 1px solid var(--input);
+  color: var(--secondary-foreground);
+  background: var(--secondary);
+  cursor: inherit;
+  font: inherit;
+}
+
+.form-control[type=&quot;file&quot;]:not(:disabled):hover::file-selector-button {
+  background: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.form-control-color[type=&quot;color&quot;] {
+  width: 40px;
+  height: 28px;
+  padding: 3px;
+  cursor: var(--cursor-interaction, pointer);
+}
+
+.form-control-color[type=&quot;color&quot;]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.form-control-color[type=&quot;color&quot;]::-webkit-color-swatch {
+  border: 0;
+  border-radius: calc(var(--radius-lg) - 4px);
+  corner-shape: superellipse(1.5);
+}
+
+textarea.form-control {
+  height: auto;
+  min-height: 72px;
+  padding: 8px 10px;
+  resize: vertical;
+}
+
+.form-control:focus-visible {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-control:disabled,
+.form-select:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.form-select {
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  margin: 0;
+  padding: 0 32px 0 8px;
+  outline: none;
+  border: 1px solid var(--input);
+  border-radius: var(--radius-lg);
+  corner-shape: superellipse(1.5);
+  color: var(--foreground);
+  background-color: var(--secondary);
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--muted-foreground) 50%),
+    linear-gradient(135deg, var(--muted-foreground) 50%, transparent 50%);
+  background-position:
+    calc(100% - 14px) 50%,
+    calc(100% - 10px) 50%;
+  background-repeat: no-repeat;
+  background-size: 4px 4px;
+  cursor: var(--cursor-interaction, default);
+}
+
+.form-select:not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.form-select:focus-visible {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-check {
+  display: flex;
+  min-height: 20px;
+  align-items: center;
+  gap: 6px;
+}
+
+.form-check-input {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  margin: 0;
+  border: 1px solid var(--input);
+  color: var(--primary-foreground);
+  background-color: transparent;
+  cursor: var(--cursor-interaction, default);
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    box-shadow 150ms;
+}
+
+.form-check:not(.form-switch) .form-check-input[type=&quot;checkbox&quot;] {
+  border-color: var(--input);
+  border-radius: var(--radius-sm);
+  corner-shape: superellipse(1.5);
+  background-color: var(--secondary);
+  box-shadow: var(--shadow-sm);
+}
+
+.form-check:not(.form-switch)
+  .form-check-input:not(:disabled):not(:checked):hover {
+  background-color: var(--card);
+}
+
+.form-check:not(.form-switch) .form-check-input[type=&quot;checkbox&quot;]:checked {
+  border-color: var(--primary);
+  background-color: var(--primary);
+}
+
+.form-check:not(.form-switch)
+  .form-check-input[type=&quot;checkbox&quot;]:checked::before {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--primary-foreground);
+  content: &quot;&quot;;
+  mask: var(--checkmark-image) center / 12px 12px no-repeat;
+}
+
+.form-check-input[type=&quot;radio&quot;] {
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-full);
+}
+
+.form-check-input[type=&quot;radio&quot;]:checked {
+  border: 2px solid var(--primary);
+  background:
+    radial-gradient(circle, var(--primary-foreground) 0 2.5px, transparent 3px),
+    var(--primary);
+}
+
+.form-check:not(.form-switch) .form-check-input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.form-check:not(.form-switch) .form-check-input:disabled {
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.form-check:not(.form-switch) .form-check-input:disabled + .form-check-label {
+  cursor: not-allowed;
+}
+
+.form-switch .form-check-input:disabled,
+.form-switch .form-check-input:disabled + .form-check-label {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.form-check-label {
+  color: var(--foreground);
+  cursor: var(--cursor-interaction, default);
+}
+
+.form-switch .form-check-input {
+  position: relative;
+  width: 32px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+  box-shadow: none;
+  transition: background-color 200ms cubic-bezier(0, 0, 0.2, 1);
+}
+
+.form-switch .form-check-input::before {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1px solid light-dark(var(--primary-foreground), var(--foreground));
+  border-radius: var(--radius-full);
+  background: light-dark(var(--primary-foreground), var(--foreground));
+  box-shadow: var(--shadow-sm);
+  content: &quot;&quot;;
+  transform: translate(2px, -50%);
+  transition: transform 200ms cubic-bezier(0, 0, 0.2, 1);
+}
+
+.form-switch .form-check-input:checked {
+  background: var(--primary);
+}
+
+.form-switch .form-check-input:checked::before {
+  transform: translate(14px, -50%);
+}
+
+.form-switch .form-check-input:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.form-range {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 28px;
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  outline: none;
+  border: 0;
+  accent-color: var(--primary);
+  background: linear-gradient(
+      color-mix(in srgb, var(--foreground) 7%, transparent),
+      color-mix(in srgb, var(--foreground) 7%, transparent)
+    )
+    center / 100% 2px no-repeat;
+}
+
+.form-range::-webkit-slider-runnable-track {
+  height: 28px;
+  background: transparent;
+}
+
+.form-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: light-dark(var(--primary-foreground), var(--foreground));
+}
+
+.form-range:focus-visible::-webkit-slider-thumb {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-range::-moz-range-track {
+  height: 28px;
+  background: transparent;
+}
+
+.form-range::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: light-dark(var(--primary-foreground), var(--foreground));
+}
+
+.form-range:focus-visible::-moz-range-thumb {
+  border-color: var(--ring);
+  box-shadow: inset 0 0 0 1px var(--ring);
+}
+
+.form-range:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.btn:not(.btn-primary, .viz-tile):is(
+    [aria-pressed=&quot;true&quot;],
+    [aria-selected=&quot;true&quot;],
+    .is-selected
+  ) {
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+  background: var(--primary);
+}
+
+.btn.viz-tile:is([aria-pressed=&quot;true&quot;], [aria-selected=&quot;true&quot;], .is-selected) {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+#widget &gt; svg {
+  width: 100%;
+}
+
+/* Model-authored chart rules can otherwise stretch icons after these styles load. */
+svg.lucide {
+  display: block;
+  width: 16px !important;
+  height: 16px !important;
+  flex: none;
+  margin: 0 !important;
+  stroke-width: 1.6;
+}
+
+.text-warning,
+.text-destructive {
+  color: var(--destructive);
+}
+
+html&gt;body{padding:0}&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;div id=&quot;saras-wireframe&quot;&gt;
+  &lt;style&gt;
+    #saras-wireframe {
+      --saras-bg: light-dark(#ececec, #171717);
+      --saras-surface: light-dark(#f8f8f8, #242424);
+      --saras-surface-2: light-dark(#e4e4e4, #303030);
+      --saras-ink: light-dark(#202020, #f0f0f0);
+      --saras-muted: light-dark(#666666, #b6b6b6);
+      --saras-line: light-dark(#8d8d8d, #777777);
+      --saras-heavy: light-dark(#303030, #d6d6d6);
+      --saras-inverse: light-dark(#f8f8f8, #171717);
+      width: 100%;
+      color: var(--saras-ink);
+      font-family: ui-sans-serif, system-ui, sans-serif;
+      background: transparent;
+    }
+    #saras-wireframe * { box-sizing: border-box; }
+    #saras-wireframe button,
+    #saras-wireframe input,
+    #saras-wireframe select,
+    #saras-wireframe textarea { font: inherit; color: inherit; }
+    #saras-wireframe button { cursor: pointer; }
+    #saras-wireframe .sw-window {
+      overflow: hidden;
+      background: var(--saras-bg);
+      border: 2px solid var(--saras-heavy);
+      border-radius: 16px;
+      min-height: 700px;
+    }
+    #saras-wireframe .sw-app { display: grid; grid-template-columns: 228px minmax(0, 1fr); min-height: 700px; }
+    #saras-wireframe .sw-side { background: var(--saras-heavy); color: var(--saras-inverse); display: flex; flex-direction: column; }
+    #saras-wireframe .sw-brand { padding: 22px 18px; border-bottom: 1px solid color-mix(in srgb, var(--saras-inverse) 28%, transparent); }
+    #saras-wireframe .sw-brand-mark { display: flex; align-items: center; gap: 10px; font-weight: 500; letter-spacing: .06em; }
+    #saras-wireframe .sw-logo { width: 34px; height: 34px; border: 2px solid currentColor; border-radius: 50%; display: grid; place-items: center; }
+    #saras-wireframe .sw-brand small { display: block; margin-top: 5px; opacity: .72; font-size: 11px; }
+    #saras-wireframe .sw-nav { display: grid; gap: 5px; padding: 16px 10px; flex: 1; align-content: start; }
+    #saras-wireframe .sw-nav button { border: 0; background: transparent; color: inherit; text-align: left; padding: 11px 12px; border-radius: 8px; display: flex; align-items: center; gap: 9px; }
+    #saras-wireframe .sw-nav button[aria-current=&quot;page&quot;] { background: color-mix(in srgb, var(--saras-inverse) 18%, transparent); outline: 1px solid color-mix(in srgb, var(--saras-inverse) 50%, transparent); }
+    #saras-wireframe .sw-person { border-top: 1px solid color-mix(in srgb, var(--saras-inverse) 28%, transparent); padding: 15px; font-size: 12px; }
+    #saras-wireframe .sw-main { min-width: 0; display: flex; flex-direction: column; }
+    #saras-wireframe .sw-top { min-height: 66px; background: var(--saras-surface); border-bottom: 1px solid var(--saras-line); padding: 12px 20px; display: flex; align-items: center; gap: 12px; }
+    #saras-wireframe .sw-top-title { font-weight: 500; }
+    #saras-wireframe .sw-rolebox { margin-left: auto; display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+    #saras-wireframe .sw-rolebox span { font-size: 11px; color: var(--saras-muted); }
+    #saras-wireframe .sw-content { padding: 22px; flex: 1; min-width: 0; }
+    #saras-wireframe .sw-footer { padding: 10px 18px; background: var(--saras-surface); border-top: 1px solid var(--saras-line); text-align: center; color: var(--saras-muted); font-size: 11px; }
+    #saras-wireframe .sw-menu { display: none; }
+    #saras-wireframe .sw-control,
+    #saras-wireframe .sw-action,
+    #saras-wireframe .sw-quiet,
+    #saras-wireframe .sw-icon-button { border: 1px solid var(--saras-line); background: var(--saras-surface); border-radius: 7px; padding: 8px 11px; }
+    #saras-wireframe .sw-action { background: var(--saras-heavy); color: var(--saras-inverse); border-color: var(--saras-heavy); font-weight: 500; }
+    #saras-wireframe .sw-quiet { background: transparent; }
+    #saras-wireframe .sw-icon-button { width: 38px; height: 38px; padding: 0; display: inline-grid; place-items: center; }
+    #saras-wireframe .sw-rolebox button[aria-pressed=&quot;true&quot;],
+    #saras-wireframe .sw-tabs button[aria-selected=&quot;true&quot;],
+    #saras-wireframe .sw-filter button[aria-pressed=&quot;true&quot;] { background: var(--saras-heavy); color: var(--saras-inverse); }
+    #saras-wireframe .sw-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 18px; }
+    #saras-wireframe h2, #saras-wireframe h3, #saras-wireframe p { margin-top: 0; }
+    #saras-wireframe h2 { margin-bottom: 5px; font-size: 22px; font-weight: 500; }
+    #saras-wireframe h3 { margin-bottom: 12px; font-size: 15px; font-weight: 500; }
+    #saras-wireframe p { color: var(--saras-muted); }
+    #saras-wireframe .sw-small { font-size: 12px; color: var(--saras-muted); }
+    #saras-wireframe .sw-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    #saras-wireframe .sw-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #saras-wireframe .sw-panel { background: var(--saras-surface); border: 1px solid var(--saras-line); border-radius: 10px; padding: 16px; min-width: 0; }
+    #saras-wireframe .sw-stat { font-size: 28px; font-weight: 500; margin: 5px 0; }
+    #saras-wireframe .sw-stack { display: grid; gap: 14px; }
+    #saras-wireframe .sw-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-bottom: 1px solid var(--saras-line); }
+    #saras-wireframe .sw-row:last-child { border-bottom: 0; }
+    #saras-wireframe .sw-chip { display: inline-flex; align-items: center; padding: 3px 8px; border: 1px solid var(--saras-line); border-radius: 999px; font-size: 11px; white-space: nowrap; }
+    #saras-wireframe .sw-table-wrap { overflow-x: auto; }
+    #saras-wireframe table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 540px; }
+    #saras-wireframe th, #saras-wireframe td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--saras-line); vertical-align: middle; }
+    #saras-wireframe th { color: var(--saras-muted); font-weight: 500; }
+    #saras-wireframe .sw-form { display: grid; gap: 13px; }
+    #saras-wireframe .sw-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    #saras-wireframe label { display: grid; gap: 6px; font-size: 12px; color: var(--saras-muted); }
+    #saras-wireframe input, #saras-wireframe select, #saras-wireframe textarea { width: 100%; background: var(--saras-surface); border: 1px solid var(--saras-line); border-radius: 7px; padding: 9px 10px; }
+    #saras-wireframe textarea { min-height: 82px; resize: vertical; }
+    #saras-wireframe .sw-check { display: flex; align-items: flex-start; gap: 8px; color: var(--saras-ink); }
+    #saras-wireframe .sw-check input { width: auto; margin-top: 3px; }
+    #saras-wireframe .sw-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    #saras-wireframe .sw-tabs, #saras-wireframe .sw-filter { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 14px; }
+    #saras-wireframe .sw-tabs button, #saras-wireframe .sw-filter button { border: 1px solid var(--saras-line); background: transparent; border-radius: 7px; padding: 8px 10px; }
+    #saras-wireframe .sw-dropzone { min-height: 145px; border: 2px dashed var(--saras-line); border-radius: 10px; display: grid; place-items: center; text-align: center; padding: 18px; background: var(--saras-surface); }
+    #saras-wireframe .sw-progress { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin: 18px 0; }
+    #saras-wireframe .sw-step { text-align: center; font-size: 11px; color: var(--saras-muted); }
+    #saras-wireframe .sw-step::before { content: &#x27;&#x27;; display: block; height: 7px; border: 1px solid var(--saras-line); margin-bottom: 7px; }
+    #saras-wireframe .sw-step.done::before { background: var(--saras-heavy); }
+    #saras-wireframe .sw-chart { display: flex; align-items: flex-end; justify-content: space-around; gap: 10px; height: 180px; border-left: 1px solid var(--saras-line); border-bottom: 1px solid var(--saras-line); padding: 10px 10px 0; }
+    #saras-wireframe .sw-bar { flex: 1; max-width: 70px; background: var(--saras-heavy); min-height: 18px; position: relative; }
+    #saras-wireframe .sw-bar span { position: absolute; bottom: -27px; left: 50%; transform: translateX(-50%); font-size: 10px; white-space: nowrap; color: var(--saras-muted); }
+    #saras-wireframe .sw-score { width: 92px; height: 92px; border: 8px solid var(--saras-heavy); border-radius: 50%; display: grid; place-items: center; font-size: 24px; font-weight: 500; }
+    #saras-wireframe .sw-modal-layer { position: absolute; inset: 0; z-index: 8; background: color-mix(in srgb, var(--saras-heavy) 55%, transparent); display: grid; place-items: center; padding: 18px; }
+    #saras-wireframe .sw-modal { width: min(460px, 100%); background: var(--saras-surface); border: 2px solid var(--saras-heavy); border-radius: 12px; padding: 18px; }
+    #saras-wireframe .sw-window { position: relative; }
+    #saras-wireframe .sw-auth { min-height: 700px; display: grid; grid-template-columns: 1fr 1fr; }
+    #saras-wireframe .sw-auth-art { background: var(--saras-heavy); color: var(--saras-inverse); padding: 50px; display: flex; flex-direction: column; justify-content: space-between; }
+    #saras-wireframe .sw-auth-art .sw-logo { width: 62px; height: 62px; }
+    #saras-wireframe .sw-auth-form { background: var(--saras-surface); display: grid; place-items: center; padding: 32px; }
+    #saras-wireframe .sw-auth-box { width: min(420px, 100%); }
+    #saras-wireframe .sw-auth-links { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 15px; }
+    #saras-wireframe .sw-route { font-family: ui-monospace, monospace; font-size: 10px; color: var(--saras-muted); margin-bottom: 8px; }
+    #saras-wireframe .sw-toast { position: absolute; right: 18px; bottom: 18px; z-index: 9; max-width: 320px; padding: 11px 14px; background: var(--saras-heavy); color: var(--saras-inverse); border-radius: 8px; font-size: 12px; }
+    #saras-wireframe .sw-drawer { display: none; }
+    @media (max-width: 736px) {
+      #saras-wireframe .sw-app { grid-template-columns: 1fr; }
+      #saras-wireframe .sw-side { display: none; }
+      #saras-wireframe .sw-menu { display: inline-grid; }
+      #saras-wireframe .sw-top { align-items: flex-start; flex-wrap: wrap; }
+      #saras-wireframe .sw-rolebox { width: 100%; margin-left: 0; }
+      #saras-wireframe .sw-grid, #saras-wireframe .sw-grid.two { grid-template-columns: 1fr; }
+      #saras-wireframe .sw-form-grid { grid-template-columns: 1fr; }
+      #saras-wireframe .sw-content { padding: 16px; }
+      #saras-wireframe .sw-auth { grid-template-columns: 1fr; }
+      #saras-wireframe .sw-auth-art { padding: 25px; min-height: 190px; }
+      #saras-wireframe .sw-auth-form { padding: 24px 16px; }
+      #saras-wireframe .sw-drawer { display: flex; position: absolute; inset: 0 auto 0 0; width: min(280px, 84%); z-index: 7; }
+      #saras-wireframe .sw-heading { align-items: stretch; flex-direction: column; }
+    }
+    @media (max-width: 390px) {
+      #saras-wireframe .sw-content { padding: 13px; }
+      #saras-wireframe .sw-top { padding: 10px 12px; }
+      #saras-wireframe .sw-rolebox button { flex: 1; padding-inline: 5px; }
+      #saras-wireframe .sw-progress { grid-template-columns: 1fr; }
+      #saras-wireframe .sw-step { text-align: left; display: grid; grid-template-columns: 34px 1fr; align-items: center; }
+      #saras-wireframe .sw-step::before { margin: 0 8px 0 0; }
+    }
+  &lt;/style&gt;
+  &lt;div class=&quot;sw-window&quot; aria-label=&quot;Interactive SARAS system wireframe&quot;&gt;
+    &lt;div id=&quot;saras-wireframe-stage&quot;&gt;&lt;/div&gt;
+  &lt;/div&gt;
+  &lt;script&gt;
+    (() =&gt; {
+      const root = document.getElementById(&#x27;saras-wireframe&#x27;);
+      const stage = root.querySelector(&#x27;#saras-wireframe-stage&#x27;);
+      const state = {
+        route: &#x27;/&#x27;, role: &#x27;student&#x27;, mobileNav: false, modal: null, toast: &#x27;&#x27;,
+        registrationStep: 1, skill: &#x27;Word Processing&#x27;, uploaded: false, agreed: false,
+        rubric: &#x27;Word Processing&#x27;, analytics: &#x27;All sections&#x27;, reviewDetail: false,
+        audit: &#x27;All actions&#x27;, userFilter: &#x27;All&#x27;, createdExam: false, roomForm: false
+      };
+
+      const nav = {
+        student: [
+          [&#x27;Dashboard&#x27;, &#x27;/student&#x27;, &#x27;layout-dashboard&#x27;],
+          [&#x27;Submit Output&#x27;, &#x27;/student/submit&#x27;, &#x27;upload&#x27;],
+          [&#x27;Track Submission&#x27;, &#x27;/student/tracking&#x27;, &#x27;list-checks&#x27;],
+          [&#x27;Results &amp; Feedback&#x27;, &#x27;/student/results&#x27;, &#x27;award&#x27;]
+        ],
+        faculty: [
+          [&#x27;Overview&#x27;, &#x27;/faculty&#x27;, &#x27;layout-dashboard&#x27;],
+          [&#x27;Review Queue&#x27;, &#x27;/faculty/review&#x27;, &#x27;clipboard-check&#x27;],
+          [&#x27;Rubric Configuration&#x27;, &#x27;/faculty/rubrics&#x27;, &#x27;sliders-horizontal&#x27;],
+          [&#x27;Analytics&#x27;, &#x27;/faculty/analytics&#x27;, &#x27;bar-chart-3&#x27;]
+        ],
+        admin: [
+          [&#x27;Exam Management&#x27;, &#x27;/admin&#x27;, &#x27;folder-cog&#x27;],
+          [&#x27;Room Assignments&#x27;, &#x27;/admin/room-assignments&#x27;, &#x27;door-open&#x27;],
+          [&#x27;Audit Log&#x27;, &#x27;/admin/audit&#x27;, &#x27;scroll-text&#x27;],
+          [&#x27;User Management&#x27;, &#x27;/admin/users&#x27;, &#x27;users&#x27;]
+        ]
+      };
+
+      const titles = {
+        &#x27;/student&#x27;: &#x27;Dashboard&#x27;, &#x27;/student/submit&#x27;: &#x27;Submission Portal&#x27;, &#x27;/student/tracking&#x27;: &#x27;Submission Tracking&#x27;,
+        &#x27;/student/results&#x27;: &#x27;Results &amp; Feedback&#x27;, &#x27;/student/results-database&#x27;: &#x27;Database Result&#x27;,
+        &#x27;/faculty&#x27;: &#x27;Faculty Overview&#x27;, &#x27;/faculty/review&#x27;: &#x27;Review Queue&#x27;, &#x27;/faculty/rubrics&#x27;: &#x27;Rubric Configuration&#x27;, &#x27;/faculty/analytics&#x27;: &#x27;Analytics&#x27;,
+        &#x27;/admin&#x27;: &#x27;Exam Management&#x27;, &#x27;/admin/room-assignments&#x27;: &#x27;Room Assignments&#x27;, &#x27;/admin/audit&#x27;: &#x27;Audit Log&#x27;, &#x27;/admin/users&#x27;: &#x27;User Management&#x27;
+      };
+
+      const icon = name =&gt; `&lt;i data-lucide=&quot;${name}&quot; aria-hidden=&quot;true&quot;&gt;&lt;/i&gt;`;
+      const chip = text =&gt; `&lt;span class=&quot;sw-chip&quot;&gt;${text}&lt;/span&gt;`;
+      const routeLabel = () =&gt; `&lt;div class=&quot;sw-route&quot;&gt;${state.route}&lt;/div&gt;`;
+      const heading = (title, sub, action = &#x27;&#x27;) =&gt; `${routeLabel()}&lt;div class=&quot;sw-heading&quot;&gt;&lt;div&gt;&lt;h2&gt;${title}&lt;/h2&gt;&lt;p class=&quot;sw-small&quot;&gt;${sub}&lt;/p&gt;&lt;/div&gt;${action}&lt;/div&gt;`;
+
+      function roleName(role) {
+        return role === &#x27;student&#x27; ? &#x27;Frenzel Ferrer&#x27; : role === &#x27;faculty&#x27; ? &#x27;Prof. Rosa Dela Cruz&#x27; : &#x27;System Administrator&#x27;;
+      }
+
+      function sidebar(extra = &#x27;&#x27;) {
+        return `&lt;aside class=&quot;sw-side ${extra}&quot;&gt;
+          &lt;div class=&quot;sw-brand&quot;&gt;&lt;div class=&quot;sw-brand-mark&quot;&gt;&lt;span class=&quot;sw-logo&quot;&gt;S&lt;/span&gt;&lt;span&gt;SARAS&lt;/span&gt;&lt;/div&gt;&lt;small&gt;Skill-Based Automated&lt;br&gt;Revalida Assessment System&lt;/small&gt;&lt;/div&gt;
+          &lt;nav class=&quot;sw-nav&quot; aria-label=&quot;${state.role} navigation&quot;&gt;
+            ${nav[state.role].map(([label, path, ic]) =&gt; `&lt;button data-route=&quot;${path}&quot; aria-current=&quot;${state.route === path || (path !== &#x27;/student&#x27; &amp;&amp; path !== &#x27;/faculty&#x27; &amp;&amp; path !== &#x27;/admin&#x27; &amp;&amp; state.route.startsWith(path)) ? &#x27;page&#x27; : &#x27;false&#x27;}&quot;&gt;${icon(ic)} ${label}&lt;/button&gt;`).join(&#x27;&#x27;)}
+          &lt;/nav&gt;
+          &lt;div class=&quot;sw-person&quot;&gt;&lt;strong&gt;${roleName(state.role)}&lt;/strong&gt;&lt;br&gt;&lt;span&gt;${state.role}&lt;/span&gt;&lt;br&gt;&lt;br&gt;&lt;button class=&quot;sw-quiet&quot; data-route=&quot;/&quot;&gt;Sign out&lt;/button&gt;&lt;/div&gt;
+        &lt;/aside&gt;`;
+      }
+
+      function shell(content) {
+        return `&lt;div class=&quot;sw-app&quot;&gt;
+          ${sidebar()}
+          ${state.mobileNav ? sidebar(&#x27;sw-drawer&#x27;) : &#x27;&#x27;}
+          &lt;section class=&quot;sw-main&quot;&gt;
+            &lt;header class=&quot;sw-top&quot;&gt;
+              &lt;button class=&quot;sw-icon-button sw-menu&quot; data-action=&quot;toggle-menu&quot; aria-label=&quot;Toggle navigation&quot;&gt;${icon(&#x27;menu&#x27;)}&lt;/button&gt;
+              &lt;span class=&quot;sw-top-title&quot;&gt;${titles[state.route] || &#x27;SARAS&#x27;}&lt;/span&gt;
+              &lt;div class=&quot;sw-rolebox&quot; aria-label=&quot;Wireframe role switcher&quot;&gt;&lt;span&gt;Preview role&lt;/span&gt;
+                ${[&#x27;student&#x27;,&#x27;faculty&#x27;,&#x27;admin&#x27;].map(role =&gt; `&lt;button class=&quot;sw-control&quot; data-role=&quot;${role}&quot; aria-pressed=&quot;${state.role === role}&quot;&gt;${role[0].toUpperCase() + role.slice(1)}&lt;/button&gt;`).join(&#x27;&#x27;)}
+              &lt;/div&gt;
+              &lt;button class=&quot;sw-icon-button&quot; aria-label=&quot;Notifications&quot;&gt;${icon(&#x27;bell&#x27;)}&lt;/button&gt;
+            &lt;/header&gt;
+            &lt;main class=&quot;sw-content&quot;&gt;${content}&lt;/main&gt;
+            &lt;footer class=&quot;sw-footer&quot;&gt;SARAS · Saint Michael College of Caraga · CCIS&lt;/footer&gt;
+          &lt;/section&gt;
+        &lt;/div&gt;${modalMarkup()}${state.toast ? `&lt;div class=&quot;sw-toast&quot; role=&quot;status&quot;&gt;${state.toast}&lt;/div&gt;` : &#x27;&#x27;}`;
+      }
+
+      function authPage(kind) {
+        const configs = {
+          &#x27;/&#x27;: [&#x27;Welcome back&#x27;, &#x27;Sign in to continue to SARAS&#x27;],
+          &#x27;/register&#x27;: [&#x27;Create your account&#x27;, &#x27;Register using your SMCC student record&#x27;],
+          &#x27;/forgot-password&#x27;: [&#x27;Forgot password&#x27;, &#x27;Request a secure password reset link&#x27;],
+          &#x27;/reset-password&#x27;: [&#x27;Set new password&#x27;, &#x27;Choose a new password for your account&#x27;]
+        };
+        const [title, sub] = configs[kind];
+        let form = &#x27;&#x27;;
+        if (kind === &#x27;/&#x27;) form = `&lt;div class=&quot;sw-form&quot;&gt;
+          &lt;div class=&quot;sw-tabs&quot; aria-label=&quot;Account role&quot;&gt;${[&#x27;student&#x27;,&#x27;faculty&#x27;,&#x27;admin&#x27;].map(r =&gt; `&lt;button data-role=&quot;${r}&quot; aria-selected=&quot;${state.role === r}&quot;&gt;${r[0].toUpperCase() + r.slice(1)}&lt;/button&gt;`).join(&#x27;&#x27;)}&lt;/div&gt;
+          &lt;label&gt;Email address&lt;input value=&quot;${state.role === &#x27;student&#x27; ? &#x27;fferrer@smccnasipit.edu.ph&#x27; : state.role === &#x27;faculty&#x27; ? &#x27;rdelacruz@smccnasipit.edu.ph&#x27; : &#x27;admin@smccnasipit.edu.ph&#x27;}&quot;&gt;&lt;/label&gt;
+          &lt;label&gt;Password&lt;input type=&quot;password&quot; value=&quot;password&quot;&gt;&lt;/label&gt;
+          &lt;button class=&quot;sw-action&quot; data-action=&quot;login&quot;&gt;Sign in as ${state.role}&lt;/button&gt;
+        &lt;/div&gt;&lt;div class=&quot;sw-auth-links&quot;&gt;&lt;button class=&quot;sw-quiet&quot; data-route=&quot;/forgot-password&quot;&gt;Forgot password?&lt;/button&gt;&lt;button class=&quot;sw-quiet&quot; data-route=&quot;/register&quot;&gt;Create account&lt;/button&gt;&lt;/div&gt;`;
+        if (kind === &#x27;/register&#x27;) form = `&lt;div class=&quot;sw-progress&quot;&gt;&lt;div class=&quot;sw-step ${state.registrationStep &gt;= 1 ? &#x27;done&#x27; : &#x27;&#x27;}&quot;&gt;Find account&lt;/div&gt;&lt;div class=&quot;sw-step ${state.registrationStep &gt;= 2 ? &#x27;done&#x27; : &#x27;&#x27;}&quot;&gt;Verify details&lt;/div&gt;&lt;div class=&quot;sw-step ${state.registrationStep &gt;= 3 ? &#x27;done&#x27; : &#x27;&#x27;}&quot;&gt;Create password&lt;/div&gt;&lt;/div&gt;
+          ${state.registrationStep === 1 ? `&lt;div class=&quot;sw-form&quot;&gt;&lt;label&gt;Student ID&lt;input placeholder=&quot;e.g. 2023-00123&quot;&gt;&lt;/label&gt;&lt;button class=&quot;sw-action&quot; data-action=&quot;register-next&quot;&gt;Find my account&lt;/button&gt;&lt;/div&gt;` : state.registrationStep === 2 ? `&lt;div class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Student record found&lt;/h3&gt;&lt;p&gt;Frenzel R.G. Ferrer&lt;br&gt;BSIT · Fourth Year · Section A&lt;/p&gt;&lt;button class=&quot;sw-action&quot; data-action=&quot;register-next&quot;&gt;This is my account&lt;/button&gt;&lt;/div&gt;` : `&lt;div class=&quot;sw-form&quot;&gt;&lt;label&gt;New password&lt;input type=&quot;password&quot; value=&quot;password&quot;&gt;&lt;/label&gt;&lt;label&gt;Confirm password&lt;input type=&quot;password&quot; value=&quot;password&quot;&gt;&lt;/label&gt;&lt;button class=&quot;sw-action&quot; data-action=&quot;register-complete&quot;&gt;Create account&lt;/button&gt;&lt;/div&gt;`}
+          &lt;div class=&quot;sw-auth-links&quot;&gt;&lt;button class=&quot;sw-quiet&quot; data-route=&quot;/&quot;&gt;Back to sign in&lt;/button&gt;&lt;/div&gt;`;
+        if (kind === &#x27;/forgot-password&#x27;) form = `&lt;div class=&quot;sw-form&quot;&gt;&lt;label&gt;School email&lt;input value=&quot;fferrer@smccnasipit.edu.ph&quot;&gt;&lt;/label&gt;&lt;button class=&quot;sw-action&quot; data-action=&quot;reset-link&quot;&gt;Send reset link&lt;/button&gt;&lt;/div&gt;&lt;div class=&quot;sw-auth-links&quot;&gt;&lt;button class=&quot;sw-quiet&quot; data-route=&quot;/&quot;&gt;Back to sign in&lt;/button&gt;&lt;/div&gt;`;
+        if (kind === &#x27;/reset-password&#x27;) form = `&lt;div class=&quot;sw-form&quot;&gt;&lt;label&gt;New password&lt;input type=&quot;password&quot; value=&quot;newpassword&quot;&gt;&lt;/label&gt;&lt;label&gt;Confirm password&lt;input type=&quot;password&quot; value=&quot;newpassword&quot;&gt;&lt;/label&gt;&lt;button class=&quot;sw-action&quot; data-action=&quot;reset-complete&quot;&gt;Reset password&lt;/button&gt;&lt;/div&gt;`;
+        return `&lt;div class=&quot;sw-auth&quot;&gt;
+          &lt;section class=&quot;sw-auth-art&quot;&gt;&lt;div&gt;&lt;span class=&quot;sw-logo&quot;&gt;S&lt;/span&gt;&lt;h2&gt;SARAS&lt;/h2&gt;&lt;p style=&quot;color:inherit&quot;&gt;A transparent, skill-based assessment journey from submission to faculty-confirmed results.&lt;/p&gt;&lt;/div&gt;&lt;small&gt;Saint Michael College of Caraga · CCIS&lt;/small&gt;&lt;/section&gt;
+          &lt;section class=&quot;sw-auth-form&quot;&gt;&lt;div class=&quot;sw-auth-box&quot;&gt;&lt;div class=&quot;sw-route&quot;&gt;${kind}&lt;/div&gt;&lt;h2&gt;${title}&lt;/h2&gt;&lt;p&gt;${sub}&lt;/p&gt;${form}&lt;/div&gt;&lt;/section&gt;
+        &lt;/div&gt;${state.toast ? `&lt;div class=&quot;sw-toast&quot; role=&quot;status&quot;&gt;${state.toast}&lt;/div&gt;` : &#x27;&#x27;}`;
+      }
+
+      function studentDashboard() {
+        return heading(&#x27;Welcome, Frenzel&#x27;, &#x27;Your active revalida examination and competency progress.&#x27;) + `
+          &lt;div class=&quot;sw-grid&quot;&gt;
+            &lt;section class=&quot;sw-panel&quot;&gt;&lt;span class=&quot;sw-small&quot;&gt;Overall progress&lt;/span&gt;&lt;div class=&quot;sw-stat&quot;&gt;3 / 4&lt;/div&gt;&lt;span class=&quot;sw-chip&quot;&gt;Skills submitted&lt;/span&gt;&lt;/section&gt;
+            &lt;section class=&quot;sw-panel&quot;&gt;&lt;span class=&quot;sw-small&quot;&gt;Provisional average&lt;/span&gt;&lt;div class=&quot;sw-stat&quot;&gt;88%&lt;/div&gt;&lt;span class=&quot;sw-chip&quot;&gt;Faculty review pending&lt;/span&gt;&lt;/section&gt;
+            &lt;section class=&quot;sw-panel&quot;&gt;&lt;span class=&quot;sw-small&quot;&gt;Active exam&lt;/span&gt;&lt;div class=&quot;sw-stat&quot;&gt;1&lt;/div&gt;&lt;span class=&quot;sw-chip&quot;&gt;CCIS Revalida 2026&lt;/span&gt;&lt;/section&gt;
+          &lt;/div&gt;&lt;br&gt;
+          &lt;div class=&quot;sw-grid two&quot;&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Competency Summary&lt;/h3&gt;${[[&#x27;Word Processing&#x27;,&#x27;92%&#x27;],[&#x27;Spreadsheet&#x27;,&#x27;87%&#x27;],[&#x27;Programming&#x27;,&#x27;Submitted&#x27;],[&#x27;Database&#x27;,&#x27;84%&#x27;]].map(x =&gt; `&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;${x[0]}&lt;/span&gt;${chip(x[1])}&lt;/div&gt;`).join(&#x27;&#x27;)}&lt;/section&gt;
+          &lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Recent Submissions&lt;/h3&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Programming&lt;br&gt;&lt;small class=&quot;sw-small&quot;&gt;Aug 4, 9:42 AM&lt;/small&gt;&lt;/span&gt;${chip(&#x27;AI grading&#x27;)}&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Database&lt;br&gt;&lt;small class=&quot;sw-small&quot;&gt;Aug 3, 3:18 PM&lt;/small&gt;&lt;/span&gt;${chip(&#x27;Graded&#x27;)}&lt;/div&gt;&lt;button class=&quot;sw-action&quot; data-route=&quot;/student/submit&quot;&gt;Submit another output&lt;/button&gt;&lt;/section&gt;&lt;/div&gt;`;
+      }
+
+      function submitPage() {
+        const skills = [&#x27;Word Processing&#x27;,&#x27;Spreadsheet&#x27;,&#x27;Programming&#x27;,&#x27;Database&#x27;];
+        return heading(&#x27;Submit Output&#x27;, &#x27;Upload one output for the active CCIS Revalida examination.&#x27;) + `
+          &lt;div class=&quot;sw-tabs&quot; role=&quot;tablist&quot;&gt;${skills.map(s =&gt; `&lt;button data-skill=&quot;${s}&quot; aria-selected=&quot;${state.skill === s}&quot;&gt;${s}&lt;/button&gt;`).join(&#x27;&#x27;)}&lt;/div&gt;
+          &lt;div class=&quot;sw-grid two&quot;&gt;&lt;section class=&quot;sw-stack&quot;&gt;&lt;div class=&quot;sw-dropzone&quot;&gt;&lt;div&gt;${icon(state.uploaded ? &#x27;file-check&#x27; : &#x27;upload&#x27;)}&lt;h3&gt;${state.uploaded ? &#x27;revalida-output.&#x27; + (state.skill === &#x27;Programming&#x27; ? &#x27;zip&#x27; : state.skill === &#x27;Database&#x27; ? &#x27;sql&#x27; : state.skill === &#x27;Spreadsheet&#x27; ? &#x27;xlsx&#x27; : &#x27;docx&#x27;) : &#x27;Drop your file here&#x27;}&lt;/h3&gt;&lt;p class=&quot;sw-small&quot;&gt;${state.uploaded ? &#x27;2.4 MB · ready to submit&#x27; : &#x27;or choose a file from your device&#x27;}&lt;/p&gt;&lt;button class=&quot;sw-control&quot; data-action=&quot;toggle-upload&quot;&gt;${state.uploaded ? &#x27;Remove file&#x27; : &#x27;Choose sample file&#x27;}&lt;/button&gt;&lt;/div&gt;&lt;/div&gt;
+          &lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Academic Integrity Declaration&lt;/h3&gt;&lt;label class=&quot;sw-check&quot;&gt;&lt;input type=&quot;checkbox&quot; data-action=&quot;agreement&quot; ${state.agreed ? &#x27;checked&#x27; : &#x27;&#x27;}&gt;&lt;span&gt;I confirm this output is my own work and may be evaluated by automated checks and faculty.&lt;/span&gt;&lt;/label&gt;&lt;/section&gt;
+          &lt;button class=&quot;sw-action&quot; data-action=&quot;confirm-submit&quot; ${!state.uploaded || !state.agreed ? &#x27;disabled&#x27; : &#x27;&#x27;}&gt;Review submission&lt;/button&gt;&lt;/section&gt;
+          &lt;aside class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Submission Info&lt;/h3&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Exam&lt;/span&gt;&lt;strong&gt;CCIS Revalida 2026&lt;/strong&gt;&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Skill area&lt;/span&gt;&lt;strong&gt;${state.skill}&lt;/strong&gt;&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Attempt&lt;/span&gt;&lt;strong&gt;1 of 1&lt;/strong&gt;&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Deadline&lt;/span&gt;&lt;strong&gt;Aug 8, 5:00 PM&lt;/strong&gt;&lt;/div&gt;&lt;/aside&gt;&lt;/div&gt;`;
+      }
+
+      function trackingPage() {
+        return heading(&#x27;Submission Tracking&#x27;, &#x27;Follow each output through deterministic checks, AI assessment, and faculty confirmation.&#x27;) + `
+          &lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Programming submission&lt;/h3&gt;&lt;div class=&quot;sw-progress&quot;&gt;&lt;div class=&quot;sw-step done&quot;&gt;Submitted&lt;/div&gt;&lt;div class=&quot;sw-step done&quot;&gt;File checked&lt;/div&gt;&lt;div class=&quot;sw-step done&quot;&gt;AI assessed&lt;/div&gt;&lt;div class=&quot;sw-step&quot;&gt;Faculty review&lt;/div&gt;&lt;div class=&quot;sw-step&quot;&gt;Final result&lt;/div&gt;&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Current status&lt;/span&gt;${chip(state.toast.includes(&#x27;submitted&#x27;) ? &#x27;Queued&#x27; : &#x27;Awaiting faculty review&#x27;)}&lt;/div&gt;&lt;/section&gt;&lt;br&gt;
+          &lt;div class=&quot;sw-grid two&quot;&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;All Submissions&lt;/h3&gt;${[[&#x27;Word Processing&#x27;,&#x27;Graded&#x27;],[&#x27;Spreadsheet&#x27;,&#x27;Graded&#x27;],[&#x27;Programming&#x27;,&#x27;Provisional&#x27;],[&#x27;Database&#x27;,&#x27;Graded&#x27;]].map(x =&gt; `&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;${x[0]}&lt;/span&gt;${chip(x[1])}&lt;/div&gt;`).join(&#x27;&#x27;)}&lt;/section&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Submission Details&lt;/h3&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Syntax and structure&lt;/span&gt;${chip(&#x27;Passed&#x27;)}&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Required files&lt;/span&gt;${chip(&#x27;Passed&#x27;)}&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;AI feedback&lt;/span&gt;${chip(&#x27;Available&#x27;)}&lt;/div&gt;&lt;p&gt;Good decomposition and readable code. Review edge-case handling before final faculty confirmation.&lt;/p&gt;&lt;/section&gt;&lt;/div&gt;`;
+      }
+
+      function resultsPage() {
+        return heading(&#x27;My Results&#x27;, &#x27;Faculty-confirmed scores and actionable feedback by skill area.&#x27;) + `
+          &lt;div class=&quot;sw-grid two&quot;&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Overall Performance&lt;/h3&gt;&lt;div style=&quot;display:flex;align-items:center;gap:18px&quot;&gt;&lt;div class=&quot;sw-score&quot;&gt;88&lt;/div&gt;&lt;p&gt;Competent&lt;br&gt;&lt;span class=&quot;sw-small&quot;&gt;3 finalized · 1 pending&lt;/span&gt;&lt;/p&gt;&lt;/div&gt;&lt;/section&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Score breakdown&lt;/h3&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Deterministic checks&lt;/span&gt;&lt;strong&gt;35 / 40&lt;/strong&gt;&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;AI assessment&lt;/span&gt;&lt;strong&gt;36 / 40&lt;/strong&gt;&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Faculty review&lt;/span&gt;&lt;strong&gt;17 / 20&lt;/strong&gt;&lt;/div&gt;&lt;/section&gt;&lt;/div&gt;&lt;br&gt;
+          &lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Skill Results&lt;/h3&gt;${[[&#x27;Word Processing&#x27;,&#x27;92&#x27;,&#x27;Final&#x27;],[&#x27;Spreadsheet&#x27;,&#x27;87&#x27;,&#x27;Final&#x27;],[&#x27;Programming&#x27;,&#x27;—&#x27;,&#x27;Reviewing&#x27;],[&#x27;Database&#x27;,&#x27;84&#x27;,&#x27;Final&#x27;]].map(x =&gt; `&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;&lt;strong&gt;${x[0]}&lt;/strong&gt;&lt;br&gt;&lt;small class=&quot;sw-small&quot;&gt;${x[2]}&lt;/small&gt;&lt;/span&gt;&lt;span class=&quot;sw-actions&quot;&gt;&lt;strong&gt;${x[1]}&lt;/strong&gt;${x[0] === &#x27;Database&#x27; ? `&lt;button class=&quot;sw-control&quot; data-route=&quot;/student/results-database&quot;&gt;View details&lt;/button&gt;` : &#x27;&#x27;}&lt;/span&gt;&lt;/div&gt;`).join(&#x27;&#x27;)}&lt;/section&gt;`;
+      }
+
+      function databaseResult() {
+        return heading(&#x27;Database Result&#x27;, &#x27;Detailed evidence and feedback for your database submission.&#x27;, `&lt;button class=&quot;sw-control&quot; data-route=&quot;/student/results&quot;&gt;Back to results&lt;/button&gt;`) + `
+          &lt;div class=&quot;sw-grid two&quot;&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;div style=&quot;display:flex;align-items:center;gap:18px&quot;&gt;&lt;div class=&quot;sw-score&quot;&gt;84&lt;/div&gt;&lt;div&gt;&lt;h3&gt;Competent&lt;/h3&gt;${chip(&#x27;Final score&#x27;)}&lt;/div&gt;&lt;/div&gt;&lt;/section&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Assessment sources&lt;/h3&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Deterministic&lt;/span&gt;&lt;strong&gt;34 / 40&lt;/strong&gt;&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;AI&lt;/span&gt;&lt;strong&gt;33 / 40&lt;/strong&gt;&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Faculty&lt;/span&gt;&lt;strong&gt;17 / 20&lt;/strong&gt;&lt;/div&gt;&lt;/section&gt;&lt;/div&gt;&lt;br&gt;
+          &lt;div class=&quot;sw-grid two&quot;&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Deterministic Checks&lt;/h3&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Required tables&lt;/span&gt;${chip(&#x27;Passed&#x27;)}&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Primary and foreign keys&lt;/span&gt;${chip(&#x27;Passed&#x27;)}&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Query output&lt;/span&gt;${chip(&#x27;Needs review&#x27;)}&lt;/div&gt;&lt;/section&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Faculty Feedback&lt;/h3&gt;&lt;p&gt;Your schema is normalized and relationships are clear. Revisit the aggregation query so students with no submissions remain visible.&lt;/p&gt;&lt;/section&gt;&lt;/div&gt;`;
+      }
+
+      function facultyOverview() {
+        return heading(&#x27;Faculty Overview&#x27;, &#x27;Monitor examination progress and prioritize submissions needing human review.&#x27;) + `
+          &lt;div class=&quot;sw-grid&quot;&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;span class=&quot;sw-small&quot;&gt;Awaiting review&lt;/span&gt;&lt;div class=&quot;sw-stat&quot;&gt;12&lt;/div&gt;&lt;/section&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;span class=&quot;sw-small&quot;&gt;Reviewed today&lt;/span&gt;&lt;div class=&quot;sw-stat&quot;&gt;8&lt;/div&gt;&lt;/section&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;span class=&quot;sw-small&quot;&gt;Active students&lt;/span&gt;&lt;div class=&quot;sw-stat&quot;&gt;94&lt;/div&gt;&lt;/section&gt;&lt;/div&gt;&lt;br&gt;
+          &lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Review Queue&lt;/h3&gt;${[[&#x27;Frenzel Ferrer&#x27;,&#x27;Programming&#x27;,&#x27;91 provisional&#x27;],[&#x27;Juan Dela Cruz&#x27;,&#x27;Spreadsheet&#x27;,&#x27;78 provisional&#x27;],[&#x27;Maria Reyes&#x27;,&#x27;Database&#x27;,&#x27;86 provisional&#x27;]].map(x =&gt; `&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;&lt;strong&gt;${x[0]}&lt;/strong&gt;&lt;br&gt;&lt;small class=&quot;sw-small&quot;&gt;${x[1]} · ${x[2]}&lt;/small&gt;&lt;/span&gt;&lt;button class=&quot;sw-control&quot; data-action=&quot;open-review&quot;&gt;Review&lt;/button&gt;&lt;/div&gt;`).join(&#x27;&#x27;)}&lt;/section&gt;`;
+      }
+
+      function reviewPage() {
+        if (!state.reviewDetail) return heading(&#x27;Review Queue&#x27;, &#x27;Select a provisional assessment for faculty confirmation.&#x27;) + `&lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Pending Reviews&lt;/h3&gt;&lt;div class=&quot;sw-table-wrap&quot;&gt;&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;Student&lt;/th&gt;&lt;th&gt;Skill&lt;/th&gt;&lt;th&gt;AI score&lt;/th&gt;&lt;th&gt;Submitted&lt;/th&gt;&lt;th&gt;&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;&lt;tbody&gt;${[[&#x27;Frenzel Ferrer&#x27;,&#x27;Programming&#x27;,&#x27;91&#x27;,&#x27;Aug 4&#x27;],[&#x27;Juan Dela Cruz&#x27;,&#x27;Spreadsheet&#x27;,&#x27;78&#x27;,&#x27;Aug 4&#x27;],[&#x27;Maria Reyes&#x27;,&#x27;Database&#x27;,&#x27;86&#x27;,&#x27;Aug 3&#x27;]].map(x =&gt; `&lt;tr&gt;&lt;td&gt;${x[0]}&lt;/td&gt;&lt;td&gt;${x[1]}&lt;/td&gt;&lt;td&gt;${x[2]}&lt;/td&gt;&lt;td&gt;${x[3]}&lt;/td&gt;&lt;td&gt;&lt;button class=&quot;sw-control&quot; data-action=&quot;open-review&quot;&gt;Review&lt;/button&gt;&lt;/td&gt;&lt;/tr&gt;`).join(&#x27;&#x27;)}&lt;/tbody&gt;&lt;/table&gt;&lt;/div&gt;&lt;/section&gt;`;
+        return heading(&#x27;Review Submission&#x27;, &#x27;Compare automated evidence with the student output before recording your decision.&#x27;, `&lt;button class=&quot;sw-control&quot; data-action=&quot;close-review&quot;&gt;Back to queue&lt;/button&gt;`) + `
+          &lt;div class=&quot;sw-grid two&quot;&gt;&lt;div class=&quot;sw-stack&quot;&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;AI Assessment&lt;/h3&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Provisional score&lt;/span&gt;&lt;strong&gt;91 / 100&lt;/strong&gt;&lt;/div&gt;&lt;p&gt;Solution is correct and well organized. Error handling is present but could cover invalid file input.&lt;/p&gt;&lt;/section&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Deterministic Checks&lt;/h3&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Compiles successfully&lt;/span&gt;${chip(&#x27;Passed&#x27;)}&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Required functions&lt;/span&gt;${chip(&#x27;Passed&#x27;)}&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Test cases&lt;/span&gt;${chip(&#x27;8 / 10&#x27;)}&lt;/div&gt;&lt;/section&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Submitted Files&lt;/h3&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;student-solution.zip · 2.4 MB&lt;/span&gt;&lt;button class=&quot;sw-control&quot; data-action=&quot;download&quot;&gt;Download&lt;/button&gt;&lt;/div&gt;&lt;/section&gt;&lt;/div&gt;
+          &lt;aside class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Faculty Decision&lt;/h3&gt;&lt;div class=&quot;sw-form&quot;&gt;&lt;label&gt;Final score&lt;input value=&quot;91&quot; type=&quot;number&quot;&gt;&lt;/label&gt;&lt;label&gt;Feedback&lt;textarea&gt;Good implementation. Add validation for invalid file input.&lt;/textarea&gt;&lt;/label&gt;&lt;button class=&quot;sw-action&quot; data-action=&quot;approve-review&quot;&gt;Confirm final score&lt;/button&gt;&lt;button class=&quot;sw-quiet&quot; data-action=&quot;return-review&quot;&gt;Return for revision&lt;/button&gt;&lt;/div&gt;&lt;br&gt;&lt;h3&gt;Student Info&lt;/h3&gt;&lt;p&gt;Frenzel R.G. Ferrer&lt;br&gt;BSIT 4A · 2023-00123&lt;/p&gt;&lt;/aside&gt;&lt;/div&gt;`;
+      }
+
+      function rubricsPage() {
+        const skills = [&#x27;Word Processing&#x27;,&#x27;Spreadsheet&#x27;,&#x27;Programming&#x27;,&#x27;Database&#x27;];
+        return heading(&#x27;Rubric Configuration&#x27;, &#x27;Define transparent criteria used by automated assessment and faculty review.&#x27;, `&lt;button class=&quot;sw-action&quot; data-action=&quot;save-rubric&quot;&gt;Save rubric&lt;/button&gt;`) + `
+          &lt;div class=&quot;sw-tabs&quot; role=&quot;tablist&quot;&gt;${skills.map(s =&gt; `&lt;button data-rubric=&quot;${s}&quot; aria-selected=&quot;${state.rubric === s}&quot;&gt;${s}&lt;/button&gt;`).join(&#x27;&#x27;)}&lt;/div&gt;
+          &lt;div class=&quot;sw-grid two&quot;&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;${state.rubric} criteria&lt;/h3&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;&lt;strong&gt;Technical correctness&lt;/strong&gt;&lt;br&gt;&lt;small class=&quot;sw-small&quot;&gt;Output meets required functional criteria&lt;/small&gt;&lt;/span&gt;&lt;strong&gt;40%&lt;/strong&gt;&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;&lt;strong&gt;Structure and quality&lt;/strong&gt;&lt;br&gt;&lt;small class=&quot;sw-small&quot;&gt;Uses appropriate organization and conventions&lt;/small&gt;&lt;/span&gt;&lt;strong&gt;35%&lt;/strong&gt;&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;&lt;strong&gt;Presentation&lt;/strong&gt;&lt;br&gt;&lt;small class=&quot;sw-small&quot;&gt;Output is clear and professionally formatted&lt;/small&gt;&lt;/span&gt;&lt;strong&gt;25%&lt;/strong&gt;&lt;/div&gt;&lt;button class=&quot;sw-control&quot; data-action=&quot;add-criterion&quot;&gt;Add criterion&lt;/button&gt;&lt;/section&gt;
+          &lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Rubric Preview — ${state.rubric}&lt;/h3&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Excellent&lt;/span&gt;&lt;strong&gt;90–100&lt;/strong&gt;&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Competent&lt;/span&gt;&lt;strong&gt;75–89&lt;/strong&gt;&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Developing&lt;/span&gt;&lt;strong&gt;60–74&lt;/strong&gt;&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Needs improvement&lt;/span&gt;&lt;strong&gt;Below 60&lt;/strong&gt;&lt;/div&gt;&lt;/section&gt;&lt;/div&gt;`;
+      }
+
+      function analyticsPage() {
+        const sections = [&#x27;All sections&#x27;,&#x27;BSIT 4A&#x27;,&#x27;BSIT 4B&#x27;];
+        const heights = state.analytics === &#x27;BSIT 4B&#x27; ? [68,76,72,81] : state.analytics === &#x27;BSIT 4A&#x27; ? [92,87,84,88] : [82,84,79,86];
+        return heading(&#x27;Analytics&#x27;, &#x27;Compare performance patterns across skill areas and student sections.&#x27;, `&lt;button class=&quot;sw-control&quot; data-action=&quot;export&quot;&gt;Export CSV&lt;/button&gt;`) + `
+          &lt;div class=&quot;sw-filter&quot;&gt;${sections.map(s =&gt; `&lt;button data-analytics=&quot;${s}&quot; aria-pressed=&quot;${state.analytics === s}&quot;&gt;${s}&lt;/button&gt;`).join(&#x27;&#x27;)}&lt;/div&gt;
+          &lt;div class=&quot;sw-grid two&quot;&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Average Score by Skill Area&lt;/h3&gt;&lt;div class=&quot;sw-chart&quot; role=&quot;img&quot; aria-label=&quot;Average scores: Word ${heights[0]}, Spreadsheet ${heights[1]}, Programming ${heights[2]}, Database ${heights[3]}&quot;&gt;${[&#x27;Word&#x27;,&#x27;Sheets&#x27;,&#x27;Code&#x27;,&#x27;Database&#x27;].map((x,i) =&gt; `&lt;div class=&quot;sw-bar&quot; style=&quot;height:${heights[i]}%&quot;&gt;&lt;span&gt;${x}&lt;br&gt;${heights[i]}%&lt;/span&gt;&lt;/div&gt;`).join(&#x27;&#x27;)}&lt;/div&gt;&lt;div style=&quot;height:30px&quot;&gt;&lt;/div&gt;&lt;/section&gt;
+          &lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Section Detail&lt;/h3&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Students assessed&lt;/span&gt;&lt;strong&gt;${state.analytics === &#x27;All sections&#x27; ? 94 : 47}&lt;/strong&gt;&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Completion rate&lt;/span&gt;&lt;strong&gt;${state.analytics === &#x27;BSIT 4B&#x27; ? &#x27;76%&#x27; : &#x27;89%&#x27;}&lt;/strong&gt;&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Highest skill area&lt;/span&gt;&lt;strong&gt;${state.analytics === &#x27;BSIT 4A&#x27; ? &#x27;Word Processing&#x27; : &#x27;Database&#x27;}&lt;/strong&gt;&lt;/div&gt;&lt;div class=&quot;sw-row&quot;&gt;&lt;span&gt;Review backlog&lt;/span&gt;&lt;strong&gt;12&lt;/strong&gt;&lt;/div&gt;&lt;/section&gt;&lt;/div&gt;`;
+      }
+
+      function examsPage() {
+        return heading(&#x27;Exams&#x27;, &#x27;Create and manage revalida examination windows.&#x27;, `&lt;button class=&quot;sw-action&quot; data-action=&quot;new-exam&quot;&gt;${icon(&#x27;plus&#x27;)} New exam&lt;/button&gt;`) + `
+          &lt;section class=&quot;sw-panel&quot;&gt;&lt;div class=&quot;sw-table-wrap&quot;&gt;&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;Exam&lt;/th&gt;&lt;th&gt;Schedule&lt;/th&gt;&lt;th&gt;Skills&lt;/th&gt;&lt;th&gt;Status&lt;/th&gt;&lt;th&gt;Actions&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;&lt;tbody&gt;
+          ${state.createdExam ? `&lt;tr&gt;&lt;td&gt;Midyear Revalida 2026&lt;/td&gt;&lt;td&gt;Aug 20&lt;/td&gt;&lt;td&gt;4&lt;/td&gt;&lt;td&gt;${chip(&#x27;Draft&#x27;)}&lt;/td&gt;&lt;td&gt;&lt;button class=&quot;sw-control&quot; data-action=&quot;activate-exam&quot;&gt;Activate&lt;/button&gt;&lt;/td&gt;&lt;/tr&gt;` : &#x27;&#x27;}
+          &lt;tr&gt;&lt;td&gt;CCIS Revalida 2026&lt;/td&gt;&lt;td&gt;Aug 4–8&lt;/td&gt;&lt;td&gt;4&lt;/td&gt;&lt;td&gt;${chip(&#x27;Active&#x27;)}&lt;/td&gt;&lt;td&gt;&lt;button class=&quot;sw-control&quot; data-action=&quot;close-exam&quot;&gt;Close&lt;/button&gt;&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;td&gt;CCIS Revalida 2025&lt;/td&gt;&lt;td&gt;Jul 7–11&lt;/td&gt;&lt;td&gt;4&lt;/td&gt;&lt;td&gt;${chip(&#x27;Closed&#x27;)}&lt;/td&gt;&lt;td&gt;&lt;button class=&quot;sw-control&quot; data-action=&quot;view-exam&quot;&gt;View&lt;/button&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/tbody&gt;&lt;/table&gt;&lt;/div&gt;&lt;/section&gt;`;
+      }
+
+      function roomsPage() {
+        return heading(&#x27;Room Assignments&#x27;, &#x27;Coordinate students, rooms, schedules, and supervising instructors.&#x27;, `&lt;div class=&quot;sw-actions&quot;&gt;&lt;button class=&quot;sw-control&quot; data-action=&quot;toggle-room&quot;&gt;Add room&lt;/button&gt;&lt;button class=&quot;sw-action&quot; data-action=&quot;assign-room&quot;&gt;Auto-assign&lt;/button&gt;&lt;/div&gt;`) + `
+          ${state.roomForm ? `&lt;section class=&quot;sw-panel&quot;&gt;&lt;h3&gt;Add New Room&lt;/h3&gt;&lt;div class=&quot;sw-form-grid&quot;&gt;&lt;label&gt;Room name&lt;input value=&quot;Lab 4&quot;&gt;&lt;/label&gt;&lt;label&gt;Capacity&lt;input value=&quot;30&quot; type=&quot;number&quot;&gt;&lt;/label&gt;&lt;label&gt;Schedule&lt;input value=&quot;1:00 PM – 4:00 PM&quot;&gt;&lt;/label&gt;&lt;label&gt;Instructor&lt;select&gt;&lt;option&gt;Prof. Rosa Dela Cruz&lt;/option&gt;&lt;/select&gt;&lt;/label&gt;&lt;/div&gt;&lt;br&gt;&lt;button class=&quot;sw-action&quot; data-action=&quot;save-room&quot;&gt;Save room&lt;/button&gt;&lt;/section&gt;&lt;br&gt;` : &#x27;&#x27;}
+          &lt;div class=&quot;sw-form-grid&quot;&gt;&lt;label&gt;Search assignments&lt;input placeholder=&quot;Student ID, name, room, or instructor&quot;&gt;&lt;/label&gt;&lt;label&gt;Room&lt;select&gt;&lt;option&gt;All rooms&lt;/option&gt;&lt;option&gt;Lab 1&lt;/option&gt;&lt;option&gt;Lab 2&lt;/option&gt;&lt;/select&gt;&lt;/label&gt;&lt;/div&gt;&lt;br&gt;
+          &lt;section class=&quot;sw-panel&quot;&gt;&lt;div class=&quot;sw-table-wrap&quot;&gt;&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;Student&lt;/th&gt;&lt;th&gt;Section&lt;/th&gt;&lt;th&gt;Room&lt;/th&gt;&lt;th&gt;Schedule&lt;/th&gt;&lt;th&gt;Instructor&lt;/th&gt;&lt;th&gt;&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;&lt;tbody&gt;${[[&#x27;Frenzel Ferrer&#x27;,&#x27;BSIT 4A&#x27;,&#x27;Lab 1&#x27;,&#x27;8:00–11:00&#x27;,&#x27;Prof. Dela Cruz&#x27;],[&#x27;Juan Dela Cruz&#x27;,&#x27;BSIT 4A&#x27;,&#x27;Lab 1&#x27;,&#x27;8:00–11:00&#x27;,&#x27;Prof. Dela Cruz&#x27;],[&#x27;Maria Reyes&#x27;,&#x27;BSIT 4B&#x27;,&#x27;Lab 2&#x27;,&#x27;1:00–4:00&#x27;,&#x27;Prof. Santos&#x27;]].map(x =&gt; `&lt;tr&gt;${x.map(v =&gt; `&lt;td&gt;${v}&lt;/td&gt;`).join(&#x27;&#x27;)}&lt;td&gt;&lt;button class=&quot;sw-control&quot; data-action=&quot;edit-room&quot;&gt;Edit&lt;/button&gt;&lt;/td&gt;&lt;/tr&gt;`).join(&#x27;&#x27;)}&lt;/tbody&gt;&lt;/table&gt;&lt;/div&gt;&lt;/section&gt;`;
+      }
+
+      function auditPage() {
+        const rows = [[&#x27;User login&#x27;,&#x27;Frenzel Ferrer&#x27;,&#x27;Aug 4, 9:31 AM&#x27;],[&#x27;Submission uploaded&#x27;,&#x27;Frenzel Ferrer&#x27;,&#x27;Aug 4, 9:42 AM&#x27;],[&#x27;Score confirmed&#x27;,&#x27;Prof. Dela Cruz&#x27;,&#x27;Aug 4, 10:15 AM&#x27;],[&#x27;Exam updated&#x27;,&#x27;System Administrator&#x27;,&#x27;Aug 4, 10:28 AM&#x27;]];
+        const filtered = state.audit === &#x27;All actions&#x27; ? rows : rows.filter(r =&gt; r[0] === state.audit);
+        return heading(&#x27;Audit Log&#x27;, &#x27;Trace important system actions for accountability and review.&#x27;) + `&lt;div class=&quot;sw-form-grid&quot;&gt;&lt;label&gt;Action&lt;select data-action=&quot;audit-filter&quot;&gt;&lt;option&gt;All actions&lt;/option&gt;${rows.map(r =&gt; `&lt;option ${state.audit === r[0] ? &#x27;selected&#x27; : &#x27;&#x27;}&gt;${r[0]}&lt;/option&gt;`).join(&#x27;&#x27;)}&lt;/select&gt;&lt;/label&gt;&lt;label&gt;Search&lt;input placeholder=&quot;User, action, or date&quot;&gt;&lt;/label&gt;&lt;/div&gt;&lt;br&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;div class=&quot;sw-table-wrap&quot;&gt;&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;Action&lt;/th&gt;&lt;th&gt;Actor&lt;/th&gt;&lt;th&gt;Time&lt;/th&gt;&lt;th&gt;Reference&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;&lt;tbody&gt;${filtered.map((r,i) =&gt; `&lt;tr&gt;&lt;td&gt;${r[0]}&lt;/td&gt;&lt;td&gt;${r[1]}&lt;/td&gt;&lt;td&gt;${r[2]}&lt;/td&gt;&lt;td&gt;#AUD-${1048+i}&lt;/td&gt;&lt;/tr&gt;`).join(&#x27;&#x27;)}&lt;/tbody&gt;&lt;/table&gt;&lt;/div&gt;&lt;/section&gt;`;
+      }
+
+      function usersPage() {
+        const users = [[&#x27;Frenzel Ferrer&#x27;,&#x27;fferrer@smccnasipit.edu.ph&#x27;,&#x27;Student&#x27;,&#x27;Active&#x27;],[&#x27;Prof. Rosa Dela Cruz&#x27;,&#x27;rdelacruz@smccnasipit.edu.ph&#x27;,&#x27;Faculty&#x27;,&#x27;Active&#x27;],[&#x27;System Administrator&#x27;,&#x27;admin@smccnasipit.edu.ph&#x27;,&#x27;Admin&#x27;,&#x27;Active&#x27;]];
+        const shown = state.userFilter === &#x27;All&#x27; ? users : users.filter(u =&gt; u[2] === state.userFilter);
+        return heading(&#x27;User Management&#x27;, &#x27;Create accounts and maintain role-based access.&#x27;, `&lt;button class=&quot;sw-action&quot; data-action=&quot;new-user&quot;&gt;Add user&lt;/button&gt;`) + `&lt;div class=&quot;sw-filter&quot;&gt;${[&#x27;All&#x27;,&#x27;Student&#x27;,&#x27;Faculty&#x27;,&#x27;Admin&#x27;].map(x =&gt; `&lt;button data-user-filter=&quot;${x}&quot; aria-pressed=&quot;${state.userFilter === x}&quot;&gt;${x}&lt;/button&gt;`).join(&#x27;&#x27;)}&lt;/div&gt;&lt;label&gt;Search users&lt;input placeholder=&quot;Name, email, or role&quot;&gt;&lt;/label&gt;&lt;br&gt;&lt;section class=&quot;sw-panel&quot;&gt;&lt;div class=&quot;sw-table-wrap&quot;&gt;&lt;table&gt;&lt;thead&gt;&lt;tr&gt;&lt;th&gt;Name&lt;/th&gt;&lt;th&gt;Email&lt;/th&gt;&lt;th&gt;Role&lt;/th&gt;&lt;th&gt;Status&lt;/th&gt;&lt;th&gt;&lt;/th&gt;&lt;/tr&gt;&lt;/thead&gt;&lt;tbody&gt;${shown.map(u =&gt; `&lt;tr&gt;&lt;td&gt;${u[0]}&lt;/td&gt;&lt;td&gt;${u[1]}&lt;/td&gt;&lt;td&gt;${u[2]}&lt;/td&gt;&lt;td&gt;${chip(u[3])}&lt;/td&gt;&lt;td&gt;&lt;button class=&quot;sw-control&quot; data-action=&quot;edit-user&quot;&gt;Edit&lt;/button&gt;&lt;/td&gt;&lt;/tr&gt;`).join(&#x27;&#x27;)}&lt;/tbody&gt;&lt;/table&gt;&lt;/div&gt;&lt;/section&gt;`;
+      }
+
+      function modalMarkup() {
+        if (!state.modal) return &#x27;&#x27;;
+        const forms = {
+          submit: `&lt;h3&gt;Confirm Submission&lt;/h3&gt;&lt;p&gt;Submit &lt;strong&gt;${state.skill}&lt;/strong&gt; output for CCIS Revalida 2026? The file cannot be replaced after submission.&lt;/p&gt;&lt;div class=&quot;sw-actions&quot;&gt;&lt;button class=&quot;sw-quiet&quot; data-action=&quot;close-modal&quot;&gt;Cancel&lt;/button&gt;&lt;button class=&quot;sw-action&quot; data-action=&quot;complete-submit&quot;&gt;Confirm submission&lt;/button&gt;&lt;/div&gt;`,
+          exam: `&lt;h3&gt;New Exam&lt;/h3&gt;&lt;div class=&quot;sw-form&quot;&gt;&lt;label&gt;Exam name&lt;input value=&quot;Midyear Revalida 2026&quot;&gt;&lt;/label&gt;&lt;div class=&quot;sw-form-grid&quot;&gt;&lt;label&gt;Start date&lt;input type=&quot;date&quot; value=&quot;2026-08-20&quot;&gt;&lt;/label&gt;&lt;label&gt;End date&lt;input type=&quot;date&quot; value=&quot;2026-08-22&quot;&gt;&lt;/label&gt;&lt;/div&gt;&lt;button class=&quot;sw-action&quot; data-action=&quot;save-exam&quot;&gt;Create draft&lt;/button&gt;&lt;button class=&quot;sw-quiet&quot; data-action=&quot;close-modal&quot;&gt;Cancel&lt;/button&gt;&lt;/div&gt;`,
+          user: `&lt;h3&gt;${state.modal === &#x27;edit-user&#x27; ? &#x27;Edit User&#x27; : &#x27;Add User&#x27;}&lt;/h3&gt;&lt;div class=&quot;sw-form&quot;&gt;&lt;label&gt;Full name&lt;input value=&quot;${state.modal === &#x27;edit-user&#x27; ? &#x27;Frenzel Ferrer&#x27; : &#x27;&#x27;}&quot; placeholder=&quot;e.g. Juan Dela Cruz&quot;&gt;&lt;/label&gt;&lt;label&gt;Email&lt;input value=&quot;${state.modal === &#x27;edit-user&#x27; ? &#x27;fferrer@smccnasipit.edu.ph&#x27; : &#x27;&#x27;}&quot; placeholder=&quot;name@smccnasipit.edu.ph&quot;&gt;&lt;/label&gt;&lt;label&gt;Role&lt;select&gt;&lt;option&gt;Student&lt;/option&gt;&lt;option&gt;Faculty&lt;/option&gt;&lt;option&gt;Admin&lt;/option&gt;&lt;/select&gt;&lt;/label&gt;&lt;button class=&quot;sw-action&quot; data-action=&quot;save-user&quot;&gt;Save user&lt;/button&gt;&lt;button class=&quot;sw-quiet&quot; data-action=&quot;close-modal&quot;&gt;Cancel&lt;/button&gt;&lt;/div&gt;`,
+          room: `&lt;h3&gt;Edit Assignment&lt;/h3&gt;&lt;div class=&quot;sw-form&quot;&gt;&lt;label&gt;Room&lt;select&gt;&lt;option&gt;Lab 1&lt;/option&gt;&lt;option&gt;Lab 2&lt;/option&gt;&lt;/select&gt;&lt;/label&gt;&lt;label&gt;Schedule&lt;select&gt;&lt;option&gt;8:00 AM – 11:00 AM&lt;/option&gt;&lt;option&gt;1:00 PM – 4:00 PM&lt;/option&gt;&lt;/select&gt;&lt;/label&gt;&lt;button class=&quot;sw-action&quot; data-action=&quot;save-assignment&quot;&gt;Save assignment&lt;/button&gt;&lt;button class=&quot;sw-quiet&quot; data-action=&quot;close-modal&quot;&gt;Cancel&lt;/button&gt;&lt;/div&gt;`
+        };
+        const key = state.modal === &#x27;new-exam&#x27; ? &#x27;exam&#x27; : state.modal === &#x27;new-user&#x27; || state.modal === &#x27;edit-user&#x27; ? &#x27;user&#x27; : state.modal === &#x27;edit-room&#x27; ? &#x27;room&#x27; : state.modal;
+        return `&lt;div class=&quot;sw-modal-layer&quot; role=&quot;dialog&quot; aria-modal=&quot;true&quot;&gt;&lt;div class=&quot;sw-modal&quot;&gt;${forms[key] || &#x27;&#x27;}&lt;/div&gt;&lt;/div&gt;`;
+      }
+
+      function currentPage() {
+        if (state.route === &#x27;/student&#x27;) return studentDashboard();
+        if (state.route === &#x27;/student/submit&#x27;) return submitPage();
+        if (state.route === &#x27;/student/tracking&#x27;) return trackingPage();
+        if (state.route === &#x27;/student/results&#x27;) return resultsPage();
+        if (state.route === &#x27;/student/results-database&#x27;) return databaseResult();
+        if (state.route === &#x27;/faculty&#x27;) return facultyOverview();
+        if (state.route === &#x27;/faculty/review&#x27;) return reviewPage();
+        if (state.route === &#x27;/faculty/rubrics&#x27;) return rubricsPage();
+        if (state.route === &#x27;/faculty/analytics&#x27;) return analyticsPage();
+        if (state.route === &#x27;/admin&#x27;) return examsPage();
+        if (state.route === &#x27;/admin/room-assignments&#x27;) return roomsPage();
+        if (state.route === &#x27;/admin/audit&#x27;) return auditPage();
+        if (state.route === &#x27;/admin/users&#x27;) return usersPage();
+        return studentDashboard();
+      }
+
+      function render() {
+        const authRoutes = [&#x27;/&#x27;, &#x27;/register&#x27;, &#x27;/forgot-password&#x27;, &#x27;/reset-password&#x27;];
+        stage.innerHTML = authRoutes.includes(state.route) ? authPage(state.route) : shell(currentPage());
+        if (window.lucide) window.lucide.createIcons({ attrs: { width: 16, height: 16 } });
+      }
+
+      function go(path) {
+        state.route = path;
+        state.mobileNav = false;
+        state.modal = null;
+        state.toast = &#x27;&#x27;;
+        render();
+      }
+
+      root.addEventListener(&#x27;click&#x27;, event =&gt; {
+        const target = event.target.closest(&#x27;button&#x27;);
+        if (!target || !root.contains(target)) return;
+        if (target.dataset.route) return go(target.dataset.route);
+        if (target.dataset.role) {
+          state.role = target.dataset.role;
+          if (state.route !== &#x27;/&#x27;) go(state.role === &#x27;student&#x27; ? &#x27;/student&#x27; : state.role === &#x27;faculty&#x27; ? &#x27;/faculty&#x27; : &#x27;/admin&#x27;);
+          else render();
+          return;
+        }
+        if (target.dataset.skill) { state.skill = target.dataset.skill; state.uploaded = false; state.agreed = false; render(); return; }
+        if (target.dataset.rubric) { state.rubric = target.dataset.rubric; render(); return; }
+        if (target.dataset.analytics) { state.analytics = target.dataset.analytics; render(); return; }
+        if (target.dataset.userFilter) { state.userFilter = target.dataset.userFilter; render(); return; }
+        const action = target.dataset.action;
+        if (action === &#x27;toggle-menu&#x27;) state.mobileNav = !state.mobileNav;
+        if (action === &#x27;login&#x27;) go(state.role === &#x27;student&#x27; ? &#x27;/student&#x27; : state.role === &#x27;faculty&#x27; ? &#x27;/faculty&#x27; : &#x27;/admin&#x27;);
+        if (action === &#x27;register-next&#x27;) state.registrationStep = Math.min(3, state.registrationStep + 1);
+        if (action === &#x27;register-complete&#x27;) { state.toast = &#x27;Account created. You can now sign in.&#x27;; state.route = &#x27;/&#x27;; }
+        if (action === &#x27;reset-link&#x27;) state.toast = &#x27;Reset link sent to your school email.&#x27;;
+        if (action === &#x27;reset-complete&#x27;) { state.toast = &#x27;Password reset. Sign in with your new password.&#x27;; state.route = &#x27;/&#x27;; }
+        if (action === &#x27;toggle-upload&#x27;) state.uploaded = !state.uploaded;
+        if (action === &#x27;confirm-submit&#x27;) state.modal = &#x27;submit&#x27;;
+        if (action === &#x27;complete-submit&#x27;) { state.modal = null; state.toast = &#x27;Programming output submitted and queued for checks.&#x27;; state.route = &#x27;/student/tracking&#x27;; }
+        if (action === &#x27;close-modal&#x27;) state.modal = null;
+        if (action === &#x27;open-review&#x27;) { state.reviewDetail = true; state.route = &#x27;/faculty/review&#x27;; }
+        if (action === &#x27;close-review&#x27;) state.reviewDetail = false;
+        if (action === &#x27;approve-review&#x27;) state.toast = &#x27;Final score confirmed and released to the student.&#x27;;
+        if (action === &#x27;return-review&#x27;) state.toast = &#x27;Submission returned to the student for revision.&#x27;;
+        if (action === &#x27;download&#x27;) state.toast = &#x27;Sample submission download simulated.&#x27;;
+        if (action === &#x27;save-rubric&#x27;) state.toast = `${state.rubric} rubric saved.`;
+        if (action === &#x27;add-criterion&#x27;) state.toast = &#x27;New criterion row added in the production flow.&#x27;;
+        if (action === &#x27;export&#x27;) state.toast = `${state.analytics} analytics export prepared.`;
+        if (action === &#x27;new-exam&#x27;) state.modal = &#x27;new-exam&#x27;;
+        if (action === &#x27;save-exam&#x27;) { state.modal = null; state.createdExam = true; state.toast = &#x27;Draft exam created.&#x27;; }
+        if (action === &#x27;activate-exam&#x27;) state.toast = &#x27;Exam activated.&#x27;;
+        if (action === &#x27;close-exam&#x27;) state.toast = &#x27;Exam closing confirmation simulated.&#x27;;
+        if (action === &#x27;view-exam&#x27;) state.toast = &#x27;Historical exam details opened.&#x27;;
+        if (action === &#x27;toggle-room&#x27;) state.roomForm = !state.roomForm;
+        if (action === &#x27;save-room&#x27;) { state.roomForm = false; state.toast = &#x27;Lab 4 added.&#x27;; }
+        if (action === &#x27;assign-room&#x27;) state.toast = &#x27;Students auto-assigned within room capacity.&#x27;;
+        if (action === &#x27;edit-room&#x27;) state.modal = &#x27;edit-room&#x27;;
+        if (action === &#x27;save-assignment&#x27;) { state.modal = null; state.toast = &#x27;Assignment updated.&#x27;; }
+        if (action === &#x27;new-user&#x27;) state.modal = &#x27;new-user&#x27;;
+        if (action === &#x27;edit-user&#x27;) state.modal = &#x27;edit-user&#x27;;
+        if (action === &#x27;save-user&#x27;) { state.modal = null; state.toast = &#x27;User record saved.&#x27;; }
+        render();
+      });
+
+      root.addEventListener(&#x27;change&#x27;, event =&gt; {
+        if (event.target.dataset.action === &#x27;agreement&#x27;) { state.agreed = event.target.checked; render(); }
+        if (event.target.dataset.action === &#x27;audit-filter&#x27;) { state.audit = event.target.value; render(); }
+      });
+
+      render();
+    })();
+  &lt;/script&gt;
+&lt;/div&gt;
+
+&lt;script src=&quot;https://unpkg.com/@floating-ui/core@1.7.3/dist/floating-ui.core.umd.min.js&quot;&gt;&lt;/script&gt;
+&lt;script src=&quot;https://unpkg.com/@floating-ui/dom@1.7.4/dist/floating-ui.dom.umd.min.js&quot;&gt;&lt;/script&gt;
+&lt;script&gt;
+(() =&gt; {
+  if (window.FloatingUIDOM == null) {
+    return;
+  }
+  const { autoUpdate, computePosition, flip, offset, shift, size } =
+    window.FloatingUIDOM;
+  const tooltipPlacements = new Set([&quot;top&quot;, &quot;right&quot;, &quot;bottom&quot;, &quot;left&quot;]);
+  const tooltipId = `codex-visualization-tooltip-${
+    window.crypto?.randomUUID?.() ?? Date.now().toString(36)
+  }`;
+  const tooltipGap = 5;
+  const hoverDelay = 700;
+  const skipDelay = 300;
+  let activeTrigger = null;
+  let pendingTrigger = null;
+  let tooltip = null;
+  let openTimeout = null;
+  let autoUpdateCleanup = null;
+  let positionRequest = 0;
+  let skipDelayUntil = 0;
+
+  const getTrigger = (target) =&gt;
+    target?.nodeType === Node.ELEMENT_NODE
+      ? target.closest(&quot;[data-tooltip]&quot;)
+      : null;
+  const containsTarget = (trigger, target) =&gt;
+    target?.nodeType != null &amp;&amp; trigger.contains(target);
+  const getContent = (trigger) =&gt;
+    trigger.getAttribute(&quot;data-tooltip&quot;)?.trim() ?? &quot;&quot;;
+  const getPlacement = (trigger) =&gt; {
+    const placement = trigger.getAttribute(&quot;data-tooltip-placement&quot;);
+    return tooltipPlacements.has(placement) ? placement : &quot;top&quot;;
+  };
+  const getTooltip = () =&gt; {
+    if (tooltip == null) {
+      tooltip = document.createElement(&quot;div&quot;);
+      tooltip.id = tooltipId;
+      tooltip.className = &quot;tooltip&quot;;
+      tooltip.setAttribute(&quot;role&quot;, &quot;tooltip&quot;);
+    }
+    return tooltip;
+  };
+  const setDescribedBy = (trigger, described) =&gt; {
+    const ids = new Set(
+      (trigger.getAttribute(&quot;aria-describedby&quot;) ?? &quot;&quot;)
+        .split(/\s+/)
+        .filter(Boolean),
+    );
+    if (described) {
+      ids.add(tooltipId);
+    } else {
+      ids.delete(tooltipId);
+    }
+    if (ids.size === 0) {
+      trigger.removeAttribute(&quot;aria-describedby&quot;);
+    } else {
+      trigger.setAttribute(&quot;aria-describedby&quot;, [...ids].join(&quot; &quot;));
+    }
+  };
+  const clearOpenTimeout = () =&gt; {
+    if (openTimeout != null) {
+      window.clearTimeout(openTimeout);
+      openTimeout = null;
+    }
+    pendingTrigger = null;
+  };
+  const closeTooltip = (activateSkipDelay = true) =&gt; {
+    clearOpenTimeout();
+    positionRequest += 1;
+    autoUpdateCleanup?.();
+    autoUpdateCleanup = null;
+    if (activeTrigger == null) {
+      return;
+    }
+    setDescribedBy(activeTrigger, false);
+    activeTrigger = null;
+    tooltip?.remove();
+    if (activateSkipDelay) {
+      skipDelayUntil = Date.now() + skipDelay;
+    }
+  };
+  const updatePosition = (trigger, floating) =&gt; {
+    const request = ++positionRequest;
+    void computePosition(trigger, floating, {
+      middleware: [
+        offset(tooltipGap),
+        flip({ padding: tooltipGap }),
+        shift({ padding: tooltipGap }),
+        size({
+          padding: tooltipGap,
+          apply({ availableHeight, availableWidth, elements }) {
+            elements.floating.style.setProperty(
+              &quot;--tooltip-available-width&quot;,
+              `${Math.max(0, availableWidth)}px`,
+            );
+            elements.floating.style.setProperty(
+              &quot;--tooltip-available-height&quot;,
+              `${Math.max(0, availableHeight)}px`,
+            );
+          },
+        }),
+      ],
+      placement: getPlacement(trigger),
+      strategy: &quot;fixed&quot;,
+    })
+      .then(({ x, y }) =&gt; {
+        if (activeTrigger !== trigger || request !== positionRequest) {
+          return;
+        }
+        const scale = window.devicePixelRatio || 1;
+        floating.style.transform = `translate(${Math.round(x * scale) / scale}px, ${Math.round(y * scale) / scale}px)`;
+        floating.style.visibility = &quot;visible&quot;;
+      })
+      .catch(() =&gt; {
+        if (activeTrigger === trigger &amp;&amp; request === positionRequest) {
+          closeTooltip(false);
+        }
+      });
+  };
+  const openTooltip = (trigger) =&gt; {
+    const content = getContent(trigger);
+    if (!trigger.isConnected || content.length === 0) {
+      return;
+    }
+    clearOpenTimeout();
+    if (activeTrigger === trigger) {
+      return;
+    }
+    closeTooltip();
+    const floating = getTooltip();
+    floating.textContent = content;
+    floating.style.visibility = &quot;hidden&quot;;
+    floating.style.transform = &quot;translate(0, 0)&quot;;
+    document.body.appendChild(floating);
+    activeTrigger = trigger;
+    setDescribedBy(trigger, true);
+    autoUpdateCleanup = autoUpdate(trigger, floating, () =&gt; {
+      updatePosition(trigger, floating);
+    });
+  };
+  const requestOpen = (trigger, immediate = false) =&gt; {
+    if (
+      getContent(trigger).length === 0 ||
+      activeTrigger === trigger ||
+      pendingTrigger === trigger
+    ) {
+      return;
+    }
+    clearOpenTimeout();
+    pendingTrigger = trigger;
+    const delay =
+      immediate || activeTrigger != null || Date.now() &lt; skipDelayUntil
+        ? 0
+        : hoverDelay;
+    if (delay === 0) {
+      openTooltip(trigger);
+      return;
+    }
+    openTimeout = window.setTimeout(() =&gt; {
+      openTimeout = null;
+      pendingTrigger = null;
+      openTooltip(trigger);
+    }, delay);
+  };
+  const handlePointerOpen = (event) =&gt; {
+    if (event.pointerType === &quot;touch&quot;) {
+      return;
+    }
+    const trigger = getTrigger(event.target);
+    if (trigger == null || containsTarget(trigger, event.relatedTarget)) {
+      return;
+    }
+    requestOpen(trigger);
+  };
+  const handleLeave = (event) =&gt; {
+    const trigger = getTrigger(event.target);
+    if (trigger == null || containsTarget(trigger, event.relatedTarget)) {
+      return;
+    }
+    if (activeTrigger === trigger || pendingTrigger === trigger) {
+      closeTooltip();
+    }
+  };
+  const handleFocusIn = (event) =&gt; {
+    const trigger = getTrigger(event.target);
+    if (trigger?.matches(&quot;:focus-visible&quot;)) {
+      requestOpen(trigger, true);
+    }
+  };
+  const handleKeyDown = (event) =&gt; {
+    if (event.key === &quot;Escape&quot;) {
+      closeTooltip();
+    }
+  };
+  const handleContextMenu = (event) =&gt; {
+    const trigger = getTrigger(event.target);
+    if (activeTrigger === trigger || pendingTrigger === trigger) {
+      closeTooltip();
+    }
+  };
+  const destroy = () =&gt; {
+    closeTooltip(false);
+    document.removeEventListener(&quot;pointerover&quot;, handlePointerOpen);
+    document.removeEventListener(&quot;pointerout&quot;, handleLeave);
+    document.removeEventListener(&quot;focusin&quot;, handleFocusIn);
+    document.removeEventListener(&quot;focusout&quot;, handleLeave);
+    document.removeEventListener(&quot;keydown&quot;, handleKeyDown);
+    document.removeEventListener(&quot;contextmenu&quot;, handleContextMenu);
+    tooltip = null;
+  };
+
+  document.addEventListener(&quot;pointerover&quot;, handlePointerOpen);
+  document.addEventListener(&quot;pointerout&quot;, handleLeave);
+  document.addEventListener(&quot;focusin&quot;, handleFocusIn);
+  document.addEventListener(&quot;focusout&quot;, handleLeave);
+  document.addEventListener(&quot;keydown&quot;, handleKeyDown);
+  document.addEventListener(&quot;contextmenu&quot;, handleContextMenu);
+  window.addEventListener(&quot;pagehide&quot;, destroy, { once: true });
+})();
+&lt;/script&gt;
+&lt;script id=&quot;codex-visualization-lucide&quot; async src=&quot;https://unpkg.com/lucide@1.17.0/dist/umd/lucide.js&quot;&gt;&lt;/script&gt;
+&lt;script&gt;
+(() =&gt; {
+  const initialize = () =&gt; {
+    globalThis.lucide?.createIcons({ attrs: { width: 16, height: 16 } });
+  };
+  if (globalThis.lucide != null) {
+    initialize();
+    return;
+  }
+  document
+    .getElementById(&quot;codex-visualization-lucide&quot;)
+    ?.addEventListener(&quot;load&quot;, initialize, { once: true });
+})();
+&lt;/script&gt;
+
+&lt;/body&gt;
+&lt;/html&gt;
+"></iframe>
+</body>
+</html>
