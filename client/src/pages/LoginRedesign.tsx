@@ -1,7 +1,6 @@
 import AuthLayout from "@/components/auth/AuthLayout";
 import { useAuth } from "@/contexts/AuthContext";
 import {
-  GraduationCap,
   Eye,
   EyeOff,
   Loader2,
@@ -9,44 +8,18 @@ import {
   LockKeyhole,
   Mail,
   ShieldCheck,
-  UserRound,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useLocation } from "wouter";
-
-const roles = [
-  {
-    key: "student",
-    label: "Student",
-    icon: GraduationCap,
-    email: "fferrer@smccnasipit.edu.ph",
-    to: "/student",
-  },
-  {
-    key: "faculty",
-    label: "Faculty",
-    icon: UserRound,
-    email: "rdelacruz@smccnasipit.edu.ph",
-    to: "/faculty",
-  },
-  {
-    key: "admin",
-    label: "Admin",
-    icon: ShieldCheck,
-    email: "admin@smccnasipit.edu.ph",
-    to: "/admin",
-  },
-];
 
 const inputClass =
   "saras-auth-input h-[52px] w-full rounded-xl border border-[var(--saras-input-border)] bg-white pl-11 pr-4 text-sm text-[var(--saras-text)] outline-none transition-[border-color,box-shadow] placeholder:text-slate-400 focus:border-[var(--saras-primary-bright)] focus:ring-4 focus:ring-blue-100";
 
 export default function LoginRedesign() {
   const [, navigate] = useLocation();
-  const { login } = useAuth();
-  const [role, setRole] = useState(roles[0]);
-  const [email, setEmail] = useState(roles[0].email);
+  const { login, logout } = useAuth();
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -63,9 +36,12 @@ export default function LoginRedesign() {
         faculty: "/faculty",
         admin: "/admin",
       };
-      const destination = loggedInUser?.role
-        ? (roleRoutes[loggedInUser.role] ?? "/student")
-        : role.to;
+      const destination = roleRoutes[loggedInUser?.role];
+      if (!destination) {
+        await logout();
+        toast.error("Your account does not have an authorized SARAS role.");
+        return;
+      }
       navigate(destination);
     } catch (error: unknown) {
       const message =
@@ -79,56 +55,34 @@ export default function LoginRedesign() {
 
   return (
     <AuthLayout
-      backgroundImage="/images/smcc-signin-campus.jpg"
-      backgroundPosition="center center"
-      supportingLine="Unified. Transparent. AI-assisted."
+      supportingLine="Secure access for every assigned role."
     >
       <header className="saras-signin-header">
         <p className="text-sm font-bold text-[var(--saras-primary)]">
-          Welcome back!
+          Welcome back
         </p>
         <h2 className="mt-2 text-3xl font-extrabold tracking-[-0.035em] text-[var(--saras-text)] sm:text-4xl">
           Sign in to{" "}
           <span className="text-[var(--saras-primary-bright)]">SARAS</span>
         </h2>
         <p className="mt-2 text-sm text-[var(--saras-muted)] sm:text-base">
-          Use your institutional account.
+          Use your institutional account to continue.
         </p>
       </header>
 
-      <div
-        role="tablist"
-        aria-label="Account role"
-        className="saras-signin-role mt-7 grid grid-cols-3 rounded-xl bg-[#F1F4FA] p-1.5"
-      >
-        {roles.map(option => {
-          const selected = role.key === option.key;
-          return (
-            <button
-              key={option.key}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              onClick={() => {
-                setRole(option);
-                setEmail(option.email);
-              }}
-              className={
-                "flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 text-sm font-semibold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--saras-primary-bright)] focus-visible:ring-offset-2 sm:px-4 " +
-                (selected
-                  ? "saras-primary-gradient text-white shadow-[0_8px_18px_rgba(36,72,168,0.24)]"
-                  : "text-[#5D6980] hover:bg-white hover:text-[var(--saras-text)]")
-              }
-            >
-              {option.label}
-              <option.icon aria-hidden="true" size={17} />
-            </button>
-          );
-        })}
+      <div className="mt-6 flex items-start gap-3 rounded-2xl border border-blue-100 bg-[#F5F8FF] px-4 py-3.5 text-sm text-[#526079]">
+        <ShieldCheck
+          aria-hidden="true"
+          className="mt-0.5 h-5 w-5 shrink-0 text-[var(--saras-primary)]"
+        />
+        <p className="leading-relaxed">
+          Your dashboard is selected automatically from the role assigned to
+          your account.
+        </p>
       </div>
 
       <form
-        className="saras-signin-form mt-7 grid gap-5"
+        className="saras-signin-form mt-6 grid gap-5"
         onSubmit={handleSubmit}
       >
         <div>
@@ -150,6 +104,7 @@ export default function LoginRedesign() {
               autoComplete="email"
               value={email}
               onChange={event => setEmail(event.target.value)}
+              placeholder="yourname@smccnasipit.edu.ph"
               className={inputClass}
               required
             />
@@ -191,19 +146,7 @@ export default function LoginRedesign() {
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-4 text-sm">
-          <label
-            htmlFor="remember-account"
-            className="flex min-h-11 items-center gap-2.5 text-[var(--saras-muted)]"
-          >
-            <input
-              id="remember-account"
-              name="remember"
-              type="checkbox"
-              className="h-[18px] w-[18px] rounded border-[var(--saras-input-border)] accent-[var(--saras-primary)] focus-visible:ring-2 focus-visible:ring-blue-300"
-            />
-            Remember me
-          </label>
+        <div className="flex min-h-11 items-center justify-end text-sm">
           <a
             href="/forgot-password"
             onClick={event => {

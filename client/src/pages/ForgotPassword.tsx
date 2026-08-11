@@ -34,10 +34,7 @@ export default function ForgotPassword() {
 
   return (
     <AuthLayout
-      backgroundImage="/images/smcc-signin-campus.jpg"
-      backgroundPosition="center center"
-      supportingLine="Unified. Transparent. AI-assisted."
-      formPanelClassName="bg-[linear-gradient(135deg,#f8faff_0%,#eef3ff_100%)]"
+      supportingLine="Secure account recovery for institutional users."
       cardClassName="saras-forgot-card"
     >
       <div className="saras-forgot-content text-center">

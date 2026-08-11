@@ -20,7 +20,6 @@ class AuthController extends Controller
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users',
             'password' => 'required|string|min:6',
-            'role' => 'required|string|in:student,faculty,admin'
         ]);
 
         if ($validator->fails()) {
@@ -31,7 +30,8 @@ class AuthController extends Controller
             'name' => $request->name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
-            'role' => $request->role ?? 'student'
+            // Public self-registration must never grant elevated access.
+            'role' => 'student'
         ]);
 
         $token = auth('api')->login($user);

@@ -149,7 +149,6 @@ export const authApi = {
     email: string;
     password: string;
     password_confirmation: string;
-    role: string;
   }) => api.post<AuthResponse>("/auth/register", data),
 
   logout: () => api.post("/auth/logout"),

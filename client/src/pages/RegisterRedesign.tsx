@@ -77,7 +77,6 @@ export default function RegisterRedesign() {
         email: `${studentInfo!.student_id}@smccnasipit.edu.ph`,
         password,
         password_confirmation: confirm,
-        role: "student",
       });
       toast.success("Account created! You can now log in.");
       navigate("/");
@@ -100,14 +99,30 @@ export default function RegisterRedesign() {
 
   return (
     <AuthLayout
-      backgroundImage="/images/smcc-register-campus.jpg"
-      backgroundPosition="center center"
-      supportingLine="Simple. Secure. Seamless."
-      brandTitle="Create your account"
-      brandTitleClassName="text-[#9A8CFF]"
+      supportingLine="Simple registration. Verified student access."
+      brandTitle="Create your SARAS account"
     >
-      <nav aria-label="Registration progress" className="mb-8">
-        <ol className="flex items-center">
+      <nav aria-label="Registration progress" className="mb-7">
+        <div className="sm:hidden">
+          <div className="flex items-center justify-between gap-4">
+            <p className="text-xs font-bold uppercase tracking-[0.12em] text-[var(--saras-primary)]">
+              Step {step} of {registrationSteps.length}
+            </p>
+            <p className="text-xs font-semibold text-[var(--saras-text)]">
+              {registrationSteps[step - 1]}
+            </p>
+          </div>
+          <div className="mt-3 grid grid-cols-3 gap-2" aria-hidden="true">
+            {registrationSteps.map((label, index) => (
+              <span
+                key={label}
+                className={`h-1.5 rounded-full transition-colors ${index < step ? "bg-[var(--saras-primary)]" : "bg-[#DFE6F1]"}`}
+              />
+            ))}
+          </div>
+        </div>
+
+        <ol className="hidden items-center sm:flex">
           {registrationSteps.map((label, index) => {
             const number = index + 1;
             const complete = step > number;

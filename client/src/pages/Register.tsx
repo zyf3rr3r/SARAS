@@ -51,7 +51,6 @@ export default function Register() {
         email: `${studentInfo!.student_id}@smccnasipit.edu.ph`,
         password,
         password_confirmation: confirm,
-        role: "student",
       });
       toast.success("Account created! You can now log in.");
       navigate("/");
