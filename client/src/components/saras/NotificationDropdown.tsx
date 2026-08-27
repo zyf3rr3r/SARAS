@@ -64,10 +64,10 @@ export default function NotificationDropdown({ role }: { role: Role }) {
       <PopoverTrigger asChild>
         <button
           aria-label={unread > 0 ? `Notifications (${unread} unread)` : "Notifications"}
-          className="relative rounded-lg border border-[#E4E7EE] p-2 text-[#667085] transition-transform hover:bg-[#F6F7FB] active:scale-95">
-          <Bell size={16} />
+          className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-[#E4E7EE] bg-white text-[#667085] shadow-sm transition-transform hover:bg-[#F6F7FB] active:scale-95">
+          <Bell size={18} />
           {unread > 0 && (
-            <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#D92D20] px-1 text-[9px] font-bold text-white">
+            <span className="absolute -right-1 -top-1 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-[#D92D20] px-1 text-[10px] font-bold text-white shadow-sm ring-2 ring-white">
               {unread}
             </span>
           )}
@@ -76,7 +76,8 @@ export default function NotificationDropdown({ role }: { role: Role }) {
       <PopoverContent
         align="end"
         sideOffset={8}
-        className="w-[calc(100vw-2rem)] max-w-[360px] rounded-lg border border-[#E4E7EE] bg-white p-0 shadow-lg">
+        collisionPadding={12}
+        className="w-[calc(100vw-1.5rem)] max-w-[360px] rounded-2xl border border-[#E4E7EE] bg-white p-0 shadow-2xl z-50">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#E4E7EE] px-4 py-3">
           <div className="flex items-center gap-2">
