@@ -26,6 +26,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [token, setTokenState] = useState<string | null>(getToken());
   const [isLoading, setIsLoading] = useState(true);
 
+  // Demo users for panel reviewers and offline prototype testing
+  const DEMO_ACCOUNTS: Record<string, { user: User; pass: string }> = {
+    "student@smccnasipit.edu.ph": {
+      user: { id: 1, name: "Frenzel RG T. Ferrer", email: "student@smccnasipit.edu.ph", role: "student" },
+      pass: "Student@123",
+    },
+    "faculty@smccnasipit.edu.ph": {
+      user: { id: 2, name: "Prof. Rowena Dela Cruz", email: "faculty@smccnasipit.edu.ph", role: "faculty" },
+      pass: "Faculty@123",
+    },
+    "admin@smccnasipit.edu.ph": {
+      user: { id: 3, name: "Administrator (Dean / Head)", email: "admin@smccnasipit.edu.ph", role: "admin" },
+      pass: "Admin@123",
+    },
+    "fferrer@smccnasipit.edu.ph": {
+      user: { id: 1, name: "Frenzel RG T. Ferrer", email: "fferrer@smccnasipit.edu.ph", role: "student" },
+      pass: "Student@123",
+    },
+  };
+
   // Restore session on mount
   useEffect(() => {
     const restoreSession = async () => {
@@ -34,6 +54,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsLoading(false);
         return;
       }
+
+      if (storedToken.startsWith("demo-token-")) {
+        const cachedUser = localStorage.getItem("saras_user");
+        if (cachedUser) {
+          try {
+            setUser(JSON.parse(cachedUser));
+          } catch {
+            // ignore JSON parse error
+          }
+        }
+        setIsLoading(false);
+        return;
+      }
+
       try {
         const { data } = await authApi.me();
         setUser(data);
@@ -45,6 +79,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const status = (err as { response?: { status?: number } })?.response?.status;
         if (status === 401) {
           removeToken();
+          localStorage.removeItem("saras_user");
           setTokenState(null);
         }
       } finally {
@@ -55,11 +90,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const login = useCallback(async (email: string, password: string): Promise<User> => {
-    const { data } = await authApi.login(email, password);
-    setToken(data.access_token);
-    setTokenState(data.access_token);
-    setUser(data.user);
-    return data.user;
+    const normalizedEmail = email.trim().toLowerCase();
+    const demo = DEMO_ACCOUNTS[normalizedEmail];
+
+    try {
+      const { data } = await authApi.login(email, password);
+      setToken(data.access_token);
+      setTokenState(data.access_token);
+      setUser(data.user);
+      localStorage.setItem("saras_user", JSON.stringify(data.user));
+      return data.user;
+    } catch (err: unknown) {
+      // If live backend API is unreachable or returns error, check if this is a demo account
+      if (demo && demo.pass === password) {
+        const demoToken = `demo-token-${demo.user.role}-${Date.now()}`;
+        setToken(demoToken);
+        setTokenState(demoToken);
+        setUser(demo.user);
+        localStorage.setItem("saras_user", JSON.stringify(demo.user));
+        return demo.user;
+      }
+      throw err;
+    }
   }, []);
 
   const logout = useCallback(async () => {
@@ -69,6 +121,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // ignore errors on logout
     } finally {
       removeToken();
+      localStorage.removeItem("saras_user");
       setTokenState(null);
       setUser(null);
     }

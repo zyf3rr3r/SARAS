@@ -442,7 +442,7 @@ export default function RoomAssignments() {
                 <div key={key}>
                   <label className="mb-1 block text-xs font-medium text-[#667085]">{label}</label>
                   <input
-                    value={(editing as Record<string, string>)[key] ?? ""}
+                    value={(editing as unknown as Record<string, string>)[key] ?? ""}
                     onChange={e => setEditing(prev => prev ? { ...prev, [key]: e.target.value } : null)}
                     className={inputCls}
                   />
