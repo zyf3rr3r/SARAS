@@ -61,7 +61,10 @@ function SidebarContent({
       {/* Nav */}
       <nav className="flex-1 space-y-1 px-3 py-4">
         {(nav[role] ?? []).map(item => {
-          const active = location === item.path || (item.path !== "/" && location.startsWith(item.path));
+          const isRootRolePath = item.path === "/faculty" || item.path === "/student" || item.path === "/admin";
+          const active = isRootRolePath
+            ? location === item.path
+            : (location === item.path || location.startsWith(item.path + "/") || location.startsWith(item.path + "?"));
           return (
             <Link
               key={item.path}

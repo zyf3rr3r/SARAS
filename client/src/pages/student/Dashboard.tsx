@@ -120,8 +120,8 @@ export default function StudentDashboard() {
 
         <div className="rounded-lg border border-[#E4E7EE] bg-white p-6 shadow-sm">
           <h3 className="text-sm font-semibold text-[#1D2433]">Competency Summary</h3>
-          <div className="mt-2 h-48">
-            <ResponsiveContainer width="100%" height="100%">
+          <div className="mt-2 h-48 w-full min-w-0">
+            <ResponsiveContainer width="100%" height={190} debounce={50}>
               <RadarChart data={radarData} outerRadius="75%">
                 <PolarGrid stroke="#E4E7EE" />
                 <PolarAngleAxis dataKey="area" tick={{ fontSize: 10, fill: "#667085" }} />
