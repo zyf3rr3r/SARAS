@@ -144,13 +144,13 @@ export default function FacultyReview() {
           <div className="border-b border-[#E4E7EE] px-6 py-4">
             <h3 className="text-sm font-semibold text-[#1D2433]">Pending Reviews</h3>
           </div>
-          {queue.length === 0 ? (
+          {(!Array.isArray(queue) || queue.length === 0) ? (
             <div className="px-6 py-8 text-center text-sm text-[#667085]">
               No submissions pending review.
             </div>
           ) : (
             <ul className="divide-y divide-[#E4E7EE]">
-              {queue.map((s: any) => (
+              {(Array.isArray(queue) ? queue : []).map((s: any) => (
                 <li key={s.id} className="flex items-center justify-between px-6 py-4">
                   <div>
                     <div className="font-medium text-[#1D2433]">
@@ -219,7 +219,7 @@ export default function FacultyReview() {
           </div>
 
           {/* Deterministic checks */}
-          {submission?.deterministic_checks?.length > 0 && (
+          {Array.isArray(submission?.deterministic_checks) && submission.deterministic_checks.length > 0 && (
             <div className="rounded-lg border border-[#E4E7EE] bg-white p-6 shadow-sm">
               <h3 className="text-sm font-semibold text-[#1D2433]">Deterministic Checks</h3>
               <ul className="mt-3 space-y-2">
@@ -243,7 +243,7 @@ export default function FacultyReview() {
           )}
 
           {/* ── Submitted Files (Bug B7 fix) ─────────────────────────────── */}
-          {submission?.files && submission.files.length > 0 && (
+          {Array.isArray(submission?.files) && submission.files.length > 0 && (
             <div className="rounded-lg border border-[#E4E7EE] bg-white p-6 shadow-sm">
               <h3 className="text-sm font-semibold text-[#1D2433]">Submitted Files</h3>
               <p className="mt-0.5 text-xs text-[#667085]">
@@ -262,8 +262,8 @@ export default function FacultyReview() {
                         </p>
                         <p className="text-xs text-[#667085]">
                           {file.file_type?.toUpperCase() ?? "FILE"} ·{" "}
-                          {file.file_size
-                            ? `${(file.file_size / 1024).toFixed(1)} KB`
+                          {file.file_size != null && !isNaN(Number(file.file_size))
+                            ? `${(Number(file.file_size) / 1024).toFixed(1)} KB`
                             : "Unknown size"}
                         </p>
                       </div>

@@ -227,13 +227,13 @@ export default function Analytics() {
           <>
             {/* KPI cards */}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <KpiCard label="Total Submissions" value={String(overview.total)} />
-              <KpiCard label="Graded" value={String(overview.graded)} sub={`${gradingRate}% completion rate`} />
-              <KpiCard label="Pending Review" value={String(overview.pending)} />
+              <KpiCard label="Total Submissions" value={String(overview.total ?? 0)} />
+              <KpiCard label="Graded" value={String(overview.graded ?? 0)} sub={`${gradingRate}% completion rate`} />
+              <KpiCard label="Pending Review" value={String(overview.pending ?? 0)} />
               <KpiCard
                 label="Avg Final Score"
-                value={overview.avg_score.toFixed(1)}
-                sub={overview.avg_score >= 85 ? "Above target" : overview.avg_score >= 75 ? "On target" : "Below target"}
+                value={overview.avg_score != null ? Number(overview.avg_score).toFixed(1) : "—"}
+                sub={overview.avg_score != null ? (overview.avg_score >= 85 ? "Above target" : overview.avg_score >= 75 ? "On target" : "Below target") : undefined}
               />
             </div>
 
@@ -249,7 +249,7 @@ export default function Analytics() {
                       <PolarAngleAxis dataKey="skill" tick={{ fontSize: 11, fill: "#667085" }} />
                       <PolarRadiusAxis domain={[0, 100]} tick={{ fontSize: 10, fill: "#667085" }} />
                       <Radar name="Avg Score" dataKey="score" stroke="#2A4AA8" fill="#2A4AA8" fillOpacity={0.25} />
-                      <Tooltip formatter={(v: number) => v.toFixed(1)} />
+                      <Tooltip formatter={(v: any) => (v != null ? Number(v).toFixed(1) : "—")} />
                     </RadarChart>
                   </ResponsiveContainer>
                 </div>
@@ -266,7 +266,7 @@ export default function Analytics() {
                         <CartesianGrid strokeDasharray="3 3" stroke="#E4E7EE" />
                         <XAxis dataKey="section" tick={{ fontSize: 11, fill: "#667085" }} />
                         <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: "#667085" }} />
-                        <Tooltip formatter={(v: number) => v.toFixed(1)} />
+                        <Tooltip formatter={(v: any) => (v != null ? Number(v).toFixed(1) : "—")} />
                         <Bar dataKey="avg_score" name="Avg Score" fill="#2A4AA8" radius={[4, 4, 0, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
@@ -302,18 +302,18 @@ export default function Analytics() {
                         <td className="px-4 py-3.5 font-mono text-[#667085]">{row.count}</td>
                         <td className="px-4 py-3.5">
                           <span className={`font-mono font-bold ${
-                            row.avg_score >= 85 ? "text-[#0A6B0A]" :
-                            row.avg_score >= 75 ? "text-[#2A4AA8]" : "text-[#B45309]"
-                          }`}>{row.avg_score.toFixed(1)}</span>
+                            (row.avg_score ?? 0) >= 85 ? "text-[#0A6B0A]" :
+                            (row.avg_score ?? 0) >= 75 ? "text-[#2A4AA8]" : "text-[#B45309]"
+                          }`}>{row.avg_score != null ? Number(row.avg_score).toFixed(1) : "—"}</span>
                         </td>
                         <td className="px-6 py-3.5">
                           <div className="h-2 w-48 overflow-hidden rounded-full bg-[#E4E7EE]">
                             <div
                               className="h-full rounded-full"
                               style={{
-                                width: `${row.avg_score}%`,
-                                backgroundColor: row.avg_score >= 85 ? "#0A6B0A" :
-                                  row.avg_score >= 75 ? "#2A4AA8" : "#B45309",
+                                width: `${row.avg_score ?? 0}%`,
+                                backgroundColor: (row.avg_score ?? 0) >= 85 ? "#0A6B0A" :
+                                  (row.avg_score ?? 0) >= 75 ? "#2A4AA8" : "#B45309",
                               }}
                             />
                           </div>
@@ -347,7 +347,7 @@ export default function Analytics() {
                         <tr key={row.section} className="hover:bg-[#F6F7FB]">
                           <td className="px-6 py-3.5 font-medium text-[#1D2433]">{row.section}</td>
                           <td className="px-4 py-3.5 font-mono text-[#667085]">{row.count}</td>
-                          <td className="px-4 py-3.5 font-mono font-bold text-[#1D2433]">{row.avg_score.toFixed(1)}</td>
+                          <td className="px-4 py-3.5 font-mono font-bold text-[#1D2433]">{row.avg_score != null ? Number(row.avg_score).toFixed(1) : "—"}</td>
                           <td className="px-6 py-3.5">
                             <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                               row.avg_score >= 85 ? "bg-[#BFF5D9] text-[#0A6B0A]" :

@@ -21,9 +21,10 @@ const SKILL_ICONS: Record<string, React.ReactNode> = {
 };
 
 function ScoreBadge({ score }: { score: number | null }) {
-  if (score === null) return <span className="text-[#667085]">—</span>;
-  const color = score >= 85 ? "text-[#0A6B0A]" : score >= 75 ? "text-[#2A4AA8]" : "text-[#B45309]";
-  return <span className={`font-mono text-2xl font-bold ${color}`}>{score.toFixed(1)}</span>;
+  if (score === null || score === undefined || isNaN(Number(score))) return <span className="text-[#667085]">—</span>;
+  const num = Number(score);
+  const color = num >= 85 ? "text-[#0A6B0A]" : num >= 75 ? "text-[#2A4AA8]" : "text-[#B45309]";
+  return <span className={`font-mono text-2xl font-bold ${color}`}>{num.toFixed(1)}</span>;
 }
 
 function StatusChip({ status }: { status: string }) {
@@ -88,7 +89,7 @@ function SkillResultCard({ sub }: { sub: SubmissionDetail }) {
           <div key={label} className="px-4 py-3 text-center">
             <div className="text-xs text-[#667085]">{label}</div>
             <div className="mt-0.5 font-mono text-lg font-bold text-[#1D2433]">
-              {value != null ? value.toFixed(1) : "—"}
+              {value != null && !isNaN(Number(value)) ? Number(value).toFixed(1) : "—"}
             </div>
           </div>
         ))}
@@ -101,7 +102,9 @@ function SkillResultCard({ sub }: { sub: SubmissionDetail }) {
             <Sparkles size={14} className="text-[#2A4AA8]" />
             <span className="text-xs font-semibold text-[#1D2433]">AI Feedback</span>
             {ai.confidence != null && (
-              <span className="ml-auto text-xs text-[#667085]">Confidence: {(ai.confidence * 100).toFixed(0)}%</span>
+              <span className="ml-auto text-xs text-[#667085]">
+                Confidence: {Number(ai.confidence) > 1 ? Number(ai.confidence).toFixed(0) : (Number(ai.confidence) * 100).toFixed(0)}%
+              </span>
             )}
           </div>
           <blockquote className="border-l-4 border-[#F5D000] bg-[#F6F7FB] px-4 py-3 text-sm leading-relaxed text-[#1D2433] rounded-r-lg">
@@ -290,10 +293,10 @@ export default function Results() {
                   <div className="text-xs text-[#667085]">{c.area}</div>
                   <div className={`mt-1 font-mono text-xl font-bold ${
                     c.score == null ? "text-[#667085]" :
-                    c.score >= 85 ? "text-[#0A6B0A]" :
-                    c.score >= 75 ? "text-[#2A4AA8]" : "text-[#B45309]"
+                    Number(c.score) >= 85 ? "text-[#0A6B0A]" :
+                    Number(c.score) >= 75 ? "text-[#2A4AA8]" : "text-[#B45309]"
                   }`}>
-                    {c.score != null ? c.score.toFixed(1) : "—"}
+                    {c.score != null && !isNaN(Number(c.score)) ? Number(c.score).toFixed(1) : "—"}
                   </div>
                 </div>
               ))}
@@ -309,24 +312,24 @@ export default function Results() {
                       style={{
                         width: c.score != null ? `${c.score}%` : "0%",
                         backgroundColor: c.score == null ? "#E4E7EE" :
-                          c.score >= 85 ? "#0A6B0A" :
-                          c.score >= 75 ? "#2A4AA8" : "#B45309",
+                          Number(c.score) >= 85 ? "#0A6B0A" :
+                          Number(c.score) >= 75 ? "#2A4AA8" : "#B45309",
                       }}
                     />
                   </div>
                   <span className="w-10 text-right font-mono text-sm font-semibold text-[#1D2433]">
-                    {c.score != null ? c.score.toFixed(1) : "—"}
+                    {c.score != null && !isNaN(Number(c.score)) ? Number(c.score).toFixed(1) : "—"}
                   </span>
                 </div>
               ))}
             </div>
-            {overallAvg != null && (
+            {overallAvg != null && !isNaN(Number(overallAvg)) && (
               <div className="mt-4 border-t border-[#E4E7EE] pt-4 flex items-center justify-between">
                 <span className="text-sm font-medium text-[#667085]">Overall Average</span>
                 <span className={`font-mono text-2xl font-bold ${
-                  overallAvg >= 85 ? "text-[#0A6B0A]" :
-                  overallAvg >= 75 ? "text-[#2A4AA8]" : "text-[#B45309]"
-                }`}>{overallAvg.toFixed(1)}</span>
+                  Number(overallAvg) >= 85 ? "text-[#0A6B0A]" :
+                  Number(overallAvg) >= 75 ? "text-[#2A4AA8]" : "text-[#B45309]"
+                }`}>{Number(overallAvg).toFixed(1)}</span>
               </div>
             )}
           </div>
