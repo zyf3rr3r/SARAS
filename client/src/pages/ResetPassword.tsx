@@ -63,32 +63,30 @@ export default function ResetPassword() {
     >
       {!token && (
         <section className="text-center" aria-labelledby="invalid-link-heading">
-          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-red-50 text-red-600 shadow-[0_9px_24px_rgba(220,38,38,0.10)]">
-            <AlertCircle aria-hidden="true" size={38} />
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-50 text-red-600 shadow-sm">
+            <AlertCircle aria-hidden="true" size={28} />
           </div>
-          <p className="mt-5 text-sm font-bold text-red-600">Recovery link issue</p>
           <h2
             id="invalid-link-heading"
-            className="mt-2 text-3xl font-extrabold tracking-[-0.035em] text-[var(--saras-text)]"
+            className="mt-4 text-2xl font-extrabold tracking-tight text-[#1D2433]"
           >
             Invalid reset link
           </h2>
-          <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-[var(--saras-muted)]">
-            This link is missing a reset token or is no longer valid. Request a
-            fresh link to continue securely.
+          <p className="mx-auto mt-2 max-w-sm text-sm text-[#667085]">
+            This link is missing a reset token or is no longer valid. Request a fresh link to continue securely.
           </p>
-          <div className="mt-7 grid gap-3">
+          <div className="mt-6 grid gap-2.5">
             <Link
               href="/forgot-password"
-              className="saras-primary-gradient flex min-h-[52px] items-center justify-center rounded-xl px-5 text-sm font-bold text-white shadow-[0_14px_28px_rgba(36,72,168,0.22)] transition-[transform,filter] hover:-translate-y-0.5 hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--saras-primary-bright)] focus-visible:ring-offset-2"
+              className="flex h-11 items-center justify-center rounded-xl bg-[#2A4AA8] px-5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#1E3576]"
             >
               Request a New Link
             </Link>
             <Link
               href="/"
-              className="flex min-h-11 items-center justify-center gap-2 rounded-xl text-sm font-bold text-[var(--saras-primary)] transition-colors hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--saras-primary-bright)]"
+              className="flex h-10 items-center justify-center gap-2 rounded-xl text-sm font-semibold text-[#2A4AA8] hover:underline"
             >
-              <ArrowLeft aria-hidden="true" size={17} />
+              <ArrowLeft aria-hidden="true" size={16} />
               Back to Sign In
             </Link>
           </div>
@@ -97,19 +95,16 @@ export default function ResetPassword() {
 
       {token && !done && (
         <section aria-labelledby="new-password-heading">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EDF3FF] text-[var(--saras-primary-bright)]">
+          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EEF4FF] text-[#2A4AA8] shadow-sm">
             <LockKeyhole aria-hidden="true" size={26} />
           </div>
-          <p className="mt-5 text-sm font-bold text-[var(--saras-primary)]">
-            Account recovery
-          </p>
           <h2
             id="new-password-heading"
-            className="mt-2 text-3xl font-extrabold tracking-[-0.035em] text-[var(--saras-text)] sm:text-4xl"
+            className="mt-4 text-2xl font-extrabold tracking-tight text-[#1D2433]"
           >
             Set a new password
           </h2>
-          <p className="mt-2 text-sm text-[var(--saras-muted)] sm:text-base">
+          <p className="mt-1.5 text-sm text-[#667085]">
             Choose a secure password for your SARAS account.
           </p>
 
@@ -188,12 +183,12 @@ export default function ResetPassword() {
             <button
               type="submit"
               disabled={loading || !password || !confirm || password !== confirm}
-              className="saras-primary-gradient flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold text-white shadow-[0_14px_28px_rgba(36,72,168,0.25)] transition-[transform,filter,box-shadow] hover:-translate-y-0.5 hover:brightness-105 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#2A4AA8] px-5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#1E3576] active:scale-[0.99] disabled:opacity-50"
             >
               {loading ? (
                 <>
-                  <Loader2 aria-hidden="true" size={18} className="animate-spin" />
-                  Resetting password...
+                  <Loader2 aria-hidden="true" size={16} className="animate-spin" />
+                  <span>Resetting password...</span>
                 </>
               ) : (
                 "Reset Password"

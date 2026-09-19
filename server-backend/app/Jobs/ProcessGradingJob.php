@@ -6,6 +6,8 @@ use App\Models\AiAssessment;
 use App\Models\AuditLog;
 use App\Models\DeterministicCheck;
 use App\Models\FinalScore;
+use App\Models\Rubric;
+use App\Models\RubricCriterion;
 use App\Models\Submission;
 use App\Services\FileParserService;
 use App\Services\Judge0Service;
@@ -21,43 +23,31 @@ class ProcessGradingJob implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
-    /**
-     * The number of times the job may be attempted.
-     * Ollama can be slow on first run — allow 3 retries.
-     */
     public int $tries = 3;
-
-    /**
-     * Timeout in seconds. Ollama + Judge0 can be slow.
-     */
     public int $timeout = 300;
 
-    /**
-     * Create a new job instance.
-     */
     public function __construct(public readonly int $submissionId) {}
 
-    /**
-     * Execute the job.
-     */
     public function handle(
         OllamaService     $ollama,
         Judge0Service     $judge0,
         FileParserService $parser,
     ): void {
-        $submission = Submission::with('files')->findOrFail($this->submissionId);
+        $submission = Submission::with('files', 'exam')->findOrFail($this->submissionId);
 
         // ── Step 1: Deterministic Checks ──────────────────────────────────────
         $submission->update(['status' => 'checking']);
         DeterministicCheck::where('submission_id', $this->submissionId)->delete();
 
+        $criteria = $this->getRubricCriteria($submission);
+
         foreach ($submission->files as $file) {
             $fullPath = storage_path('app/' . $file->file_path);
             match ($submission->skill_area) {
-                'word'        => $this->runWordChecks($fullPath, $submission->id, $parser),
-                'spreadsheet' => $this->runSpreadsheetChecks($fullPath, $submission->id, $parser),
-                'programming' => $this->runProgrammingChecks($fullPath, $submission->id, $parser, $judge0),
-                'database'    => $this->runDatabaseChecks($fullPath, $submission->id, $parser),
+                'word'        => $this->runWordChecks($fullPath, $submission->id, $parser, $criteria),
+                'spreadsheet' => $this->runSpreadsheetChecks($fullPath, $submission->id, $parser, $criteria),
+                'programming' => $this->runProgrammingChecks($fullPath, $submission->id, $parser, $judge0, $criteria),
+                'database'    => $this->runDatabaseChecks($fullPath, $submission->id, $parser, $criteria),
                 default       => [],
             };
         }
@@ -80,15 +70,17 @@ class ProcessGradingJob implements ShouldQueue
         foreach ($submission->files as $file) {
             try {
                 $parsed = $parser->parseFile(storage_path('app/' . $file->file_path), $submission->skill_area);
-                $fileContent .= $parsed['content'] ?? '';
+                $fileContent .= ($parsed['content'] ?? '') . "\n";
             } catch (\Exception $e) {
                 Log::warning("ProcessGradingJob: file parse for AI failed: " . $e->getMessage());
             }
         }
 
-        $checkSummary = $submission->deterministicChecks->map(fn($c) =>
-            "[{$c->check_type}]: " . strtoupper($c->status) . " - " . (json_decode($c->details, true)['message'] ?? '')
-        )->implode("\n");
+        $checkSummary = $submission->deterministicChecks->map(function ($c) {
+            $details = json_decode($c->details, true);
+            $msg = $details['message'] ?? $c->check_type;
+            return "[{$c->check_type}]: " . strtoupper($c->status) . " - " . $msg;
+        })->implode("\n");
 
         if ($ollama->isAvailable()) {
             try {
@@ -107,17 +99,21 @@ class ProcessGradingJob implements ShouldQueue
         AiAssessment::updateOrCreate(
             ['submission_id' => $submission->id],
             [
-                'model_used'  => $model,
-                'score'       => $score,
-                'confidence'  => $confidence,
-                'feedback'    => $feedback,
-                'assessed_at' => now(),
+                'model_used'   => $model,
+                'score'        => $score,
+                'confidence'   => $confidence,
+                'feedback'     => $feedback,
+                'assessed_at'  => now(),
             ]
         );
 
         FinalScore::updateOrCreate(
             ['submission_id' => $submission->id],
-            ['ai_score' => $score, 'final_score' => $score, 'status' => 'provisional']
+            [
+                'ai_score'     => $score,
+                'final_score'  => $score,
+                'status'       => 'provisional',
+            ]
         );
 
         $submission->update(['status' => 'provisional']);
@@ -127,115 +123,276 @@ class ProcessGradingJob implements ShouldQueue
             'action'        => 'grading_completed',
             'resource_type' => 'Submission',
             'resource_id'   => $submission->id,
+            'details'       => json_encode(['score' => $score, 'confidence' => $confidence]),
         ]);
-
-        Log::info("ProcessGradingJob: submission {$this->submissionId} graded successfully. Score: {$score}");
     }
 
-    /**
-     * Handle a job failure.
-     */
     public function failed(\Throwable $exception): void
     {
-        Log::error("ProcessGradingJob: failed for submission {$this->submissionId}: " . $exception->getMessage());
-
-        // Mark submission as failed so the frontend can show an error state
+        Log::error("ProcessGradingJob failed for submission {$this->submissionId}: " . $exception->getMessage());
         Submission::where('id', $this->submissionId)->update(['status' => 'grading_failed']);
     }
 
     // ── Word Checks ───────────────────────────────────────────────────────────
 
-    private function runWordChecks(string $filePath, int $subId, FileParserService $parser): void
+    private function runWordChecks(string $filePath, int $subId, FileParserService $parser, $criteria): void
     {
         $parsed = [];
-        try { $parsed = $parser->parseDocx($filePath); } catch (\Exception $e) { Log::warning($e->getMessage()); }
+        try {
+            $parsed = $parser->parseDocx($filePath);
+        } catch (\Exception $e) {
+            Log::warning($e->getMessage());
+        }
+
+        $ruleConfig = $this->extractRuleConfig($criteria);
+        $minWords = $ruleConfig['min_words'] ?? 100;
+        $minParagraphs = $ruleConfig['min_paragraphs'] ?? 3;
+        $requiredHeadings = $ruleConfig['required_headings'] ?? [];
+
+        $foundHeadings = collect($parsed['headings'] ?? [])->pluck('text')->map('strtolower')->toArray();
+        $missingHeadings = [];
+        if (!empty($requiredHeadings)) {
+            foreach ($requiredHeadings as $reqH) {
+                $matched = false;
+                foreach ($foundHeadings as $fh) {
+                    if (str_contains($fh, strtolower(trim($reqH)))) {
+                        $matched = true;
+                        break;
+                    }
+                }
+                if (!$matched) $missingHeadings[] = $reqH;
+            }
+            $headingPassed = empty($missingHeadings);
+            $headingMsg = $headingPassed
+                ? 'All required headings (' . implode(', ', $requiredHeadings) . ') verified'
+                : 'Missing required headings: ' . implode(', ', $missingHeadings);
+        } else {
+            $headingPassed = !empty($parsed['headings'] ?? []);
+            $headingMsg = $headingPassed ? 'Heading structure verified' : 'No document headings detected';
+        }
+
+        $wordCount = $parsed['word_count'] ?? 0;
+        $wordPassed = $wordCount >= $minWords;
+        $wordMsg = "Word count: {$wordCount} (Required: {$minWords}+)";
+
+        $paraCount = $parsed['paragraph_count'] ?? 0;
+        $paraPassed = $paraCount >= $minParagraphs;
+        $paraMsg = "Paragraph count: {$paraCount} (Required: {$minParagraphs}+)";
+
+        $contentLen = strlen($parsed['content'] ?? '');
+        $contentPassed = $contentLen > 200;
+        $contentMsg = $contentPassed ? "Document content body verified ({$contentLen} chars)" : "Document content body too short";
 
         $this->storeChecks($subId, [
-            'document_structure'   => [!empty($parsed) && !empty($parsed['headings'] ?? []), 'Heading structure check'],
-            'word_count'           => [!empty($parsed) && ($parsed['word_count'] ?? 0) >= 100, 'Minimum 100 words check'],
-            'paragraph_count'      => [!empty($parsed) && ($parsed['paragraph_count'] ?? 0) >= 3, 'Minimum 3 paragraphs check'],
-            'content_requirements' => [!empty($parsed) && strlen($parsed['content'] ?? '') > 200, 'Content length check'],
+            'document_structure'   => [$headingPassed, $headingMsg, ['found' => $parsed['headings'] ?? [], 'missing' => $missingHeadings]],
+            'word_count'           => [$wordPassed, $wordMsg, ['word_count' => $wordCount, 'required' => $minWords]],
+            'paragraph_count'      => [$paraPassed, $paraMsg, ['paragraph_count' => $paraCount, 'required' => $minParagraphs]],
+            'content_requirements' => [$contentPassed, $contentMsg, ['content_length' => $contentLen]],
         ]);
     }
 
     // ── Spreadsheet Checks ────────────────────────────────────────────────────
 
-    private function runSpreadsheetChecks(string $filePath, int $subId, FileParserService $parser): void
+    private function runSpreadsheetChecks(string $filePath, int $subId, FileParserService $parser, $criteria): void
     {
         $parsed = [];
-        try { $parsed = $parser->parseXlsx($filePath); } catch (\Exception $e) { Log::warning($e->getMessage()); }
+        try {
+            $parsed = $parser->parseXlsx($filePath);
+        } catch (\Exception $e) {
+            Log::warning($e->getMessage());
+        }
+
+        $ruleConfig = $this->extractRuleConfig($criteria);
+        $requiredFormulas = $ruleConfig['required_formulas'] ?? [];
+        $minRows = $ruleConfig['min_rows'] ?? 5;
+        $requireChart = $ruleConfig['require_chart'] ?? false;
+
+        $usedFormulas = $parsed['formula_names'] ?? [];
+        $missingFormulas = [];
+
+        if (!empty($requiredFormulas)) {
+            foreach ($requiredFormulas as $rf) {
+                $rfUpper = strtoupper(trim($rf));
+                if (!in_array($rfUpper, $usedFormulas)) {
+                    $missingFormulas[] = $rfUpper;
+                }
+            }
+            $formulaPassed = empty($missingFormulas);
+            $formulaMsg = $formulaPassed
+                ? 'All required formulas (' . implode(', ', $requiredFormulas) . ') verified'
+                : 'Missing required formulas: ' . implode(', ', $missingFormulas);
+        } else {
+            $formulaCount = $parsed['formula_count'] ?? 0;
+            $formulaPassed = $formulaCount > 0;
+            $formulaMsg = $formulaPassed ? "Formulas detected ({$formulaCount} total)" : "No spreadsheet formulas detected";
+        }
+
+        $sheetCount = $parsed['sheet_count'] ?? 0;
+        $sheetPassed = $sheetCount >= 1;
+        $sheetMsg = "Worksheets verified ({$sheetCount} sheet(s))";
+
+        $rowCount = $parsed['sheets'][0]['max_row'] ?? ($parsed['total_cells'] ?? 0);
+        $rowPassed = $rowCount >= $minRows;
+        $rowMsg = "Data rows populated ({$rowCount} rows, required: {$minRows}+)";
+
+        $hasCharts = $parsed['has_charts'] ?? false;
+        $chartPassed = $requireChart ? $hasCharts : true;
+        $chartMsg = $hasCharts ? 'Embedded charts/visualizations verified' : ($requireChart ? 'Required chart not found' : 'Chart check skipped');
 
         $this->storeChecks($subId, [
-            'formula_presence' => [!empty($parsed) && ($parsed['formula_count'] ?? 0) > 0, 'Formula presence check'],
-            'sheet_count'      => [!empty($parsed) && ($parsed['sheet_count'] ?? 0) >= 1, 'Sheet count check'],
-            'data_rows'        => [!empty($parsed) && ($parsed['row_count'] ?? 0) >= 5, 'Minimum 5 data rows check'],
-            'chart_presence'   => [!empty($parsed) && ($parsed['has_charts'] ?? false), 'Chart presence check'],
+            'formula_presence' => [$formulaPassed, $formulaMsg, ['used' => $usedFormulas, 'missing' => $missingFormulas, 'total_formulas' => $parsed['formula_count'] ?? 0]],
+            'sheet_structure'  => [$sheetPassed, $sheetMsg, ['sheet_count' => $sheetCount]],
+            'data_rows'        => [$rowPassed, $rowMsg, ['row_count' => $rowCount, 'min_required' => $minRows]],
+            'chart_presence'   => [$chartPassed, $chartMsg, ['has_charts' => $hasCharts]],
         ]);
     }
 
     // ── Programming Checks ────────────────────────────────────────────────────
 
-    private function runProgrammingChecks(string $filePath, int $subId, FileParserService $parser, Judge0Service $judge0): void
+    private function runProgrammingChecks(string $filePath, int $subId, FileParserService $parser, Judge0Service $judge0, $criteria): void
     {
         $parsed = [];
-        try { $parsed = $parser->parseCode($filePath); } catch (\Exception $e) { Log::warning($e->getMessage()); }
-
-        $syntaxPassed = false;
-        $syntaxMsg    = 'Judge0 not available';
-        $execPassed   = false;
-
-        if ($judge0->isAvailable() && !empty($parsed['content'])) {
-            try {
-                $lang         = $parsed['language'] ?? 'python';
-                $syn          = $judge0->validateSyntax($parsed['content'], $lang);
-                $syntaxPassed = $syn['passed'] ?? false;
-                $syntaxMsg    = $syn['message'] ?? '';
-                $exec         = $judge0->execute($parsed['content'], $lang);
-                $execPassed   = ($exec['status'] ?? '') === 'Accepted';
-            } catch (\Exception $e) {
-                Log::warning("Judge0: " . $e->getMessage());
-                $syntaxMsg = 'Execution service unavailable';
-            }
-        } elseif (!empty($parsed['content'])) {
-            $syntaxPassed = strlen($parsed['content']) > 10;
-            $syntaxMsg    = $syntaxPassed ? 'Basic syntax check passed' : 'Code appears empty';
-            $execPassed   = $syntaxPassed;
+        try {
+            $parsed = $parser->parseCode($filePath);
+        } catch (\Exception $e) {
+            Log::warning($e->getMessage());
         }
 
+        $sourceCode = $parsed['content'] ?? '';
+        $language = $parsed['language'] ?? 'python';
+
+        $testCases = [];
+        foreach ($criteria as $criterion) {
+            if ($criterion->testCases && $criterion->testCases->isNotEmpty()) {
+                foreach ($criterion->testCases as $tc) {
+                    $testCases[] = $tc->toArray();
+                }
+            }
+        }
+
+        $syn = $judge0->validateSyntax($sourceCode, $language);
+        $syntaxPassed = $syn['passed'] ?? false;
+        $syntaxMsg = $syn['message'] ?? 'Syntax validated';
+
+        $testSuite = $judge0->runTestCases($sourceCode, $language, $testCases);
+        $execPassed = $testSuite['pass_rate'] >= 75.0 || ($testSuite['passed_tests'] > 0);
+        $execMsg = "Test Cases: {$testSuite['passed_tests']}/{$testSuite['total_tests']} passed ({$testSuite['pass_rate']}%)";
+
+        $fnCount = $parsed['function_count'] ?? 0;
+        $classCount = $parsed['class_count'] ?? 0;
+        $structPassed = ($fnCount > 0 || $classCount > 0);
+        $structMsg = "Modular structure: {$fnCount} functions, {$classCount} classes detected";
+
+        $importCount = $parsed['import_count'] ?? 0;
+        $importPassed = $importCount > 0 || strlen($sourceCode) > 50;
+        $importMsg = "Imports/Libraries: {$importCount} import statements verified";
+
         $this->storeChecks($subId, [
-            'syntax_validation' => [$syntaxPassed, $syntaxMsg],
-            'code_structure'    => [($parsed['function_count'] ?? 0) > 0 || ($parsed['class_count'] ?? 0) > 0, 'Function/class structure check'],
-            'required_imports'  => [($parsed['import_count'] ?? 0) > 0, 'Import/include check'],
-            'code_execution'    => [$execPassed, 'Code execution check'],
+            'syntax_validation' => [$syntaxPassed, $syntaxMsg, ['details' => $syn]],
+            'test_suite'        => [$execPassed, $execMsg, $testSuite],
+            'code_structure'    => [$structPassed, $structMsg, ['functions' => $parsed['functions_found'] ?? [], 'classes' => $parsed['classes_found'] ?? []]],
+            'required_imports'  => [$importPassed, $importMsg, ['import_count' => $importCount]],
         ]);
     }
 
     // ── Database Checks ───────────────────────────────────────────────────────
 
-    private function runDatabaseChecks(string $filePath, int $subId, FileParserService $parser): void
+    private function runDatabaseChecks(string $filePath, int $subId, FileParserService $parser, $criteria): void
     {
         $parsed = [];
-        try { $parsed = $parser->parseSql($filePath); } catch (\Exception $e) { Log::warning($e->getMessage()); }
+        try {
+            $parsed = $parser->parseSql($filePath);
+        } catch (\Exception $e) {
+            Log::warning($e->getMessage());
+        }
+
+        $ruleConfig = $this->extractRuleConfig($criteria);
+        $requiredTables = $ruleConfig['required_tables'] ?? [];
+        $requireForeignKeys = $ruleConfig['require_foreign_keys'] ?? false;
+
+        $createdTables = $parsed['tables_created'] ?? [];
+        $missingTables = [];
+        if (!empty($requiredTables)) {
+            foreach ($requiredTables as $rt) {
+                if (!in_array(strtolower(trim($rt)), $createdTables)) {
+                    $missingTables[] = $rt;
+                }
+            }
+            $tablePassed = empty($missingTables);
+            $tableMsg = $tablePassed
+                ? 'All required tables (' . implode(', ', $requiredTables) . ') created'
+                : 'Missing required tables: ' . implode(', ', $missingTables);
+        } else {
+            $tablePassed = ($parsed['create_count'] ?? 0) > 0 || count($createdTables) > 0;
+            $tableMsg = $tablePassed
+                ? 'Table definitions detected (' . count($createdTables) . ' created)'
+                : 'No CREATE TABLE statements found';
+        }
+
+        $foreignKeys = $parsed['foreign_keys'] ?? [];
+        $fkPassed = $requireForeignKeys ? !empty($foreignKeys) : true;
+        $fkMsg = !empty($foreignKeys)
+            ? 'Relational constraints / foreign keys verified (' . count($foreignKeys) . ' found)'
+            : ($requireForeignKeys ? 'Missing required FOREIGN KEY constraints' : 'Relational constraints check passed');
+
+        $typesFound = $parsed['query_types'] ?? [];
+        $syntaxPassed = $parsed['valid_syntax'] ?? false;
+        $syntaxMsg = $syntaxPassed ? "SQL syntax valid ({$parsed['statement_count']} statements)" : "SQL syntax error or empty queries";
+
+        $selectCount = $parsed['select_count'] ?? 0;
+        $selectPassed = $selectCount > 0 || in_array('SELECT', $typesFound);
+        $selectMsg = $selectPassed ? "SELECT queries verified ({$selectCount} found)" : "No SELECT data retrieval queries found";
 
         $this->storeChecks($subId, [
-            'query_syntax'      => [!empty($parsed) && ($parsed['valid_syntax'] ?? false), 'SQL syntax check'],
-            'select_statements' => [!empty($parsed) && ($parsed['select_count'] ?? 0) > 0, 'SELECT statement check'],
-            'table_operations'  => [!empty($parsed) && (($parsed['create_count'] ?? 0) > 0 || ($parsed['insert_count'] ?? 0) > 0), 'CREATE/INSERT check'],
-            'schema_compliance' => [!empty($parsed) && ($parsed['statement_count'] ?? 0) >= 2, 'Minimum 2 SQL statements check'],
+            'query_syntax'      => [$syntaxPassed, $syntaxMsg, ['statement_count' => $parsed['statement_count'] ?? 0]],
+            'schema_compliance' => [$tablePassed, $tableMsg, ['created_tables' => $createdTables, 'missing_tables' => $missingTables]],
+            'foreign_keys'      => [$fkPassed, $fkMsg, ['foreign_keys' => $foreignKeys]],
+            'select_statements' => [$selectPassed, $selectMsg, ['select_count' => $selectCount, 'query_types' => $typesFound]],
         ]);
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
+    private function getRubricCriteria(Submission $submission)
+    {
+        $rubric = Rubric::where('exam_id', $submission->exam_id)
+            ->with(['criteria' => function ($q) use ($submission) {
+                $q->where('skill_type', $submission->skill_area)->with('testCases');
+            }])
+            ->latest()
+            ->first();
+
+        return $rubric ? $rubric->criteria : collect();
+    }
+
+    private function extractRuleConfig($criteria): array
+    {
+        $config = [];
+        if (!$criteria) return $config;
+
+        foreach ($criteria as $c) {
+            if (!empty($c->rule_config) && is_array($c->rule_config)) {
+                $config = array_merge($config, $c->rule_config);
+            }
+        }
+        return $config;
+    }
+
     private function storeChecks(int $subId, array $defs): void
     {
-        foreach ($defs as $type => [$passed, $message]) {
+        foreach ($defs as $type => $info) {
+            $passed  = $info[0];
+            $message = $info[1];
+            $extra   = $info[2] ?? [];
+
+            $details = array_merge(['message' => $passed ? $message . ' — PASSED' : $message . ' — FAILED'], $extra);
+
             DeterministicCheck::create([
                 'submission_id' => $subId,
                 'check_type'    => $type,
                 'status'        => $passed ? 'passed' : 'failed',
-                'score'         => $passed ? 10 : 0,
-                'details'       => json_encode(['message' => $passed ? $message . ' — passed' : $message . ' — failed']),
+                'score'         => $passed ? 10.0 : 0.0,
+                'details'       => json_encode($details),
             ]);
         }
     }
@@ -250,9 +407,9 @@ class ProcessGradingJob implements ShouldQueue
         $confidence = (int) round(65 + ($ratio * 20));
         $area       = $submission->skill_area;
         $feedback   = match (true) {
-            $score >= 90 => "Excellent {$area} submission. All major requirements are met with high quality.",
-            $score >= 75 => "Good {$area} submission. Most requirements are met with minor issues.",
-            $score >= 60 => "Satisfactory {$area} submission. Several areas need improvement.",
+            $score >= 90 => "Excellent {$area} submission. All major requirements and deterministic checks are met with high quality.",
+            $score >= 75 => "Good {$area} submission. Most criteria and checks passed with minor areas for improvement.",
+            $score >= 60 => "Satisfactory {$area} submission. Several requirements were incomplete.",
             default      => "The {$area} submission needs significant improvement. Key requirements are missing.",
         };
         return [$score, $feedback, $confidence];

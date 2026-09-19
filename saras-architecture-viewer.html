@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SARAS System Architecture — Research Paper Figure</title>
+  <style>
+    :root {
+      --primary: #1E3576;
+      --primary-accent: #2A4AA8;
+      --bg: #F8FAFC;
+      --text: #0F172A;
+      --text-muted: #64748B;
+      --border: #CBD5E1;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 24px;
+    }
+    .container {
+      max-width: 1640px;
+      margin: 0 auto;
+    }
+    header {
+      background: white;
+      padding: 20px 28px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+      margin-bottom: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+    }
+    .title-area h1 {
+      font-size: 1.4rem;
+      font-weight: 700;
+      color: var(--primary);
+      margin-bottom: 4px;
+    }
+    .title-area p {
+      font-size: 0.9rem;
+      color: var(--text-muted);
+    }
+    .action-group {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    button, a.btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background-color: var(--primary);
+      color: white;
+      text-decoration: none;
+      border: none;
+      padding: 10px 18px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+    button:hover, a.btn:hover {
+      background-color: var(--primary-accent);
+      transform: translateY(-1px);
+    }
+    button.secondary, a.btn.secondary {
+      background-color: white;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    button.secondary:hover, a.btn.secondary:hover {
+      background-color: #F1F5F9;
+      border-color: #94A3B8;
+    }
+    .viewport-card {
+      background: white;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      box-shadow: 0 10px 15px -3px rgba(0,0,0,0.08);
+      overflow: hidden;
+      margin-bottom: 24px;
+    }
+    .viewport-controls {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 20px;
+      background: #F1F5F9;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.85rem;
+    }
+    .zoom-btn-group {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+    .zoom-btn-group button {
+      padding: 4px 10px;
+      font-size: 0.8rem;
+    }
+    .preview-container {
+      overflow: auto;
+      padding: 24px;
+      background: #FFFFFF;
+      min-height: 600px;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+    }
+    .preview-container img {
+      max-width: 100%;
+      height: auto;
+      display: block;
+      border: 1px solid #E2E8F0;
+      box-shadow: 0 4px 6px -1px rgba(0,0,0,0.05);
+      border-radius: 6px;
+    }
+    .paper-section {
+      background: white;
+      padding: 24px 28px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+    .paper-section h2 {
+      font-size: 1.15rem;
+      color: var(--primary);
+      margin-bottom: 12px;
+    }
+    .caption-box {
+      background: #F8FAFC;
+      border-left: 4px solid var(--primary);
+      padding: 14px 18px;
+      border-radius: 4px;
+      font-size: 0.92rem;
+      line-height: 1.6;
+      margin-bottom: 16px;
+    }
+    pre {
+      background: #0F172A;
+      color: #F8FAFC;
+      padding: 14px 18px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      overflow-x: auto;
+      font-family: "Consolas", "Monaco", "Courier New", monospace;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title-area">
+        <h1>SARAS System Architecture (Figure 2.3)</h1>
+        <p>Publication-Ready High-Resolution PNG &amp; SVG for Academic Research Papers (Saint Michael College of Caraga — CCIS)</p>
+      </div>
+      <div class="action-group">
+        <a href="saras-system-architecture.png" download="saras-system-architecture.png" class="btn">🖼️ Download High-Res PNG</a>
+        <a href="saras-system-architecture.svg" download="saras-system-architecture.svg" class="btn secondary">⬇️ Download Vector SVG</a>
+        <button id="copyLatexBtn" class="secondary">📋 Copy LaTeX Code</button>
+      </div>
+    </header>
+
+    <div class="viewport-card">
+      <div class="viewport-controls">
+        <span><strong>High-Resolution PNG Render Preview</strong> (Ready for LaTeX, Word &amp; Print)</span>
+        <div class="zoom-btn-group">
+          <span>File: <code>saras-system-architecture.png</code></span>
+        </div>
+      </div>
+      <div class="preview-container">
+        <img src="saras-system-architecture.png" alt="SARAS System Architecture" id="archImg" />
+      </div>
+    </div>
+
+    <div class="paper-section">
+      <h2>📄 Research Paper Section 2.3 &amp; Figure Caption</h2>
+      <div class="caption-box">
+        <strong>Figure 2.3. SARAS System Architecture — Skill-Based Automated Revalida Assessment System.</strong><br>
+        The diagram illustrates the end-to-end operational pipeline of SARAS: student examinees, instructors, and administrators interact with the React/Vite/TypeScript Web Application over secure HTTPS. API requests are routed to the Laravel 11 Backend Server, which coordinates file validation, submission tracking, and relational data operations with the Database and File Storage (.docx, .xlsx, .sql, .py, .java, .c). The Evaluation Service serves as the core assessment engine, executing file processing, rubric mapping, score aggregation, and qualitative feedback generation in conjunction with the external AI/LLM Inference Service. Synthesized assessment deliverables are committed back through the Backend to the Database and surfaced to examinees and faculty via dedicated Student and Instructor/Admin Dashboards.
+      </div>
+    </div>
+
+    <div class="paper-section">
+      <h2>📑 LaTeX Embedding Code (IEEE / ACM / Springer Format)</h2>
+      <pre><code>\\begin{figure*}[htbp]
+  \\centering
+  \\includegraphics[width=\\textwidth]{figures/saras-system-architecture.png}
+  \\caption{System architecture and operational workflow of the Skill-Based Automated Revalida Assessment System (SARAS). Student examinees submit practical assessment outputs (.docx, .xlsx, .sql, .py, .java, .c) via the React web application to the Laravel 11 backend server. The Evaluation Service orchestrates file processing and rubric mapping in conjunction with an AI/LLM evaluation service to generate objective scores and qualitative feedback, which are persisted in the database and surfaced via dedicated examinee and faculty dashboards.}
+  \\label{fig:saras_architecture}
+\\end{figure*}</code></pre>
+    </div>
+  </div>
+
+  <script>
+    document.getElementById('copyLatexBtn').addEventListener('click', () => {
+      const code = `\\\\begin{figure*}[htbp]
+  \\\\centering
+  \\\\includegraphics[width=\\\\textwidth]{figures/saras-system-architecture.png}
+  \\\\caption{System architecture and operational workflow of the Skill-Based Automated Revalida Assessment System (SARAS). Student examinees submit practical assessment outputs (.docx, .xlsx, .sql, .py, .java, .c) via the React web application to the Laravel 11 backend server. The Evaluation Service orchestrates file processing and rubric mapping in conjunction with an AI/LLM evaluation service to generate objective scores and qualitative feedback, which are persisted in the database and surfaced via dedicated examinee and faculty dashboards.}
+  \\\\label{fig:saras_architecture}
+\\\\end{figure*}`;
+      navigator.clipboard.writeText(code).then(() => {
+        const btn = document.getElementById('copyLatexBtn');
+        const oldText = btn.textContent;
+        btn.textContent = '✅ Copied to Clipboard!';
+        setTimeout(() => { btn.textContent = oldText; }, 2500);
+      });
+    });
+  </script>
+</body>
+</html>

@@ -40,40 +40,32 @@ export default function ForgotPassword() {
       <div className="saras-forgot-content text-center">
         {!sent ? (
           <>
-            <div className="saras-forgot-icon relative mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-[#EDF3FF] text-[var(--saras-primary-bright)] shadow-[0_9px_24px_rgba(35,79,213,0.12)]">
-              <Mail aria-hidden="true" size={34} strokeWidth={2} />
-              <span className="absolute bottom-[21px] right-[19px] flex h-5 w-5 items-center justify-center rounded-md bg-[#EDF3FF]">
-                <LockKeyhole aria-hidden="true" size={15} strokeWidth={2.5} />
-              </span>
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#EEF4FF] text-[#2A4AA8] shadow-sm">
+              <Mail aria-hidden="true" size={26} />
             </div>
 
-            <p className="mt-5 text-sm font-bold text-[var(--saras-primary-bright)] sm:text-base">
-              Account recovery
-            </p>
-            <h2 className="mt-2 text-3xl font-extrabold tracking-[-0.035em] text-[var(--saras-text)] sm:text-4xl">
+            <h2 className="mt-4 text-2xl font-extrabold tracking-tight text-[#1D2433] sm:text-3xl">
               Forgot your password?
             </h2>
-            <div className="mx-auto mt-5 h-1 w-10 rounded-full bg-[var(--saras-yellow)]" />
-            <p className="saras-forgot-description mx-auto mt-5 max-w-md text-sm leading-relaxed text-[var(--saras-muted)] sm:text-base">
-              Enter your institutional email and we&apos;ll send you a reset
-              link.
+            <p className="mx-auto mt-2 max-w-sm text-sm text-[#667085]">
+              Enter your institutional email and we will send you a password reset link.
             </p>
 
             <form
               onSubmit={handleSubmit}
-              className="saras-forgot-form mt-8 grid gap-5 text-left"
+              className="saras-forgot-form mt-6 grid gap-4 text-left"
             >
               <div>
                 <label
                   htmlFor="recovery-email"
-                  className="mb-2 block text-sm font-semibold text-[var(--saras-text)]"
+                  className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#475569]"
                 >
                   Institutional Email
                 </label>
                 <div className="relative">
                   <Mail
                     aria-hidden="true"
-                    className="absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#7C8AA5]"
+                    className="absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#94A3B8]"
                   />
                   <input
                     id="recovery-email"
@@ -84,7 +76,7 @@ export default function ForgotPassword() {
                     onChange={event => setEmail(event.target.value)}
                     required
                     placeholder="yourname@smccnasipit.edu.ph"
-                    className="saras-auth-input h-[52px] w-full rounded-xl border border-[var(--saras-input-border)] bg-white pl-11 pr-4 text-sm text-[var(--saras-text)] outline-none transition-[border-color,box-shadow] placeholder:text-slate-400 focus:border-[var(--saras-primary-bright)] focus:ring-4 focus:ring-blue-100"
+                    className="h-11 w-full rounded-xl border border-[#E4E7EE] bg-white pl-10 pr-4 text-sm text-[#1D2433] outline-none transition-all placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20"
                   />
                 </div>
               </div>
@@ -92,25 +84,21 @@ export default function ForgotPassword() {
               <button
                 type="submit"
                 disabled={loading}
-                className="saras-primary-gradient group relative flex min-h-[54px] w-full items-center justify-center rounded-xl px-12 text-sm font-bold text-white shadow-[0_14px_28px_rgba(36,72,168,0.25)] transition-[transform,filter,box-shadow] hover:-translate-y-0.5 hover:brightness-105 hover:shadow-[0_18px_34px_rgba(36,72,168,0.30)] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-55 disabled:shadow-none"
+                className="mt-2 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#2A4AA8] px-6 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#1E3576] active:scale-[0.99] disabled:opacity-50"
               >
                 {loading ? (
                   <>
                     <Loader2
                       aria-hidden="true"
-                      size={18}
+                      size={16}
                       className="animate-spin"
                     />
-                    <span className="ml-2">Sending...</span>
+                    <span>Sending...</span>
                   </>
                 ) : (
                   <>
-                    Send Reset Link
-                    <Send
-                      aria-hidden="true"
-                      size={18}
-                      className="absolute right-5 transition-transform group-hover:translate-x-0.5"
-                    />
+                    <span>Send Reset Link</span>
+                    <Send aria-hidden="true" size={16} />
                   </>
                 )}
               </button>

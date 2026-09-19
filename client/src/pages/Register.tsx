@@ -1,5 +1,5 @@
 /** 2-step student registration: Step 1 = Student ID lookup, Step 2 = set password */
-import { SMCC_LOGO } from "@/lib/constants";
+import { SARAS_MARK } from "@/lib/constants";
 import { authApi } from "@/api/services";
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
@@ -43,19 +43,20 @@ export default function Register() {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     if (password !== confirm) { toast.error("Passwords do not match."); return; }
-    if (password.length < 6) { toast.error("Password must be at least 6 characters."); return; }
+    if (password.length < 8) { toast.error("Password must be at least 8 characters."); return; }
     setLoading(true);
     try {
       await authApi.register({
+        student_id: studentInfo!.student_id,
         name: studentInfo!.student_name,
         email: `${studentInfo!.student_id}@smccnasipit.edu.ph`,
         password,
         password_confirmation: confirm,
       });
-      toast.success("Account created! You can now log in.");
+      toast.success("Account created successfully! Please sign in.");
       navigate("/");
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
+      const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error
         ?? "Registration failed. Please try again.";
       toast.error(msg);
     } finally { setLoading(false); }
@@ -66,10 +67,10 @@ export default function Register() {
       {/* Left panel */}
       <div className="hidden lg:flex lg:w-1/2 flex-col justify-between bg-[#1E3576] p-12 text-white">
         <div className="flex items-center gap-3">
-          <img src={SMCC_LOGO} alt="SMCC" className="h-12 w-12 rounded-full" />
+          <img src={SARAS_MARK} alt="SARAS" className="h-12 w-12 rounded-xl bg-white p-1 shadow-xs object-contain" />
           <div>
-            <div className="text-sm font-semibold">Saint Michael College of Caraga · CCIS</div>
-            <div className="text-xs text-white/60">Nasipit, Agusan del Norte</div>
+            <div className="text-sm font-semibold">SARAS Assessment Portal</div>
+            <div className="text-xs text-white/60">Skill-Based Automated Revalida System</div>
           </div>
         </div>
         <div>
@@ -109,7 +110,7 @@ export default function Register() {
                   />
                 </div>
                 <button type="submit" disabled={loading || !studentId.trim()}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg border-b-4 border-[#F5D000] bg-[#2A4AA8] py-3 text-sm font-semibold text-white hover:bg-[#1E3576] disabled:opacity-50">
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#2A4AA8] py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#1E3576] transition-colors disabled:opacity-50">
                   {loading ? <Loader2 size={16} className="animate-spin" /> : <><span>Look Up Student ID</span><ArrowRight size={16} /></>}
                 </button>
               </form>
@@ -151,7 +152,7 @@ export default function Register() {
                     placeholder="Re-enter your password" className="mt-1 w-full rounded-lg border border-[#E4E7EE] px-4 py-3 text-sm focus:border-[#2A4AA8] focus:outline-none" required />
                 </div>
                 <button type="submit" disabled={loading || !password || !confirm}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg border-b-4 border-[#F5D000] bg-[#2A4AA8] py-3 text-sm font-semibold text-white hover:bg-[#1E3576] disabled:opacity-50">
+                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#2A4AA8] py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#1E3576] transition-colors disabled:opacity-50">
                   {loading ? <Loader2 size={16} className="animate-spin" /> : "Create Account"}
                 </button>
                 <button type="button" onClick={() => { setStep(1); setStudentInfo(null); }} className="w-full text-center text-xs text-[#667085] hover:text-[#2A4AA8]">← Back to Student ID lookup</button>

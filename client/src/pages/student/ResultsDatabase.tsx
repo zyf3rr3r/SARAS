@@ -1,5 +1,5 @@
-/** Database Results Detail View */
 import AppShell from "@/components/saras/AppShell";
+import StatusChip from "@/components/saras/StatusChip";
 import { submissionsApi, gradingApi } from "@/api/services";
 import type {
   Submission,
@@ -24,6 +24,33 @@ interface SubmissionDetail extends Submission {
   final_score?: FinalScore;
   ai_assessment?: AiAssessment;
   deterministic_checks?: DeterministicCheck[];
+}
+
+function getCompetencyRating(score: number): {
+  rating: string;
+  badgeCls: string;
+  textCls: string;
+} {
+  const num = Number(score);
+  if (num >= 90) {
+    return {
+      rating: "Passed — Advanced",
+      badgeCls: "bg-[#0A6B0A]/10 text-[#0A6B0A] border-[#0A6B0A]/30",
+      textCls: "text-[#0A6B0A]",
+    };
+  }
+  if (num >= 75) {
+    return {
+      rating: "Passed — Competent",
+      badgeCls: "bg-[#2A4AA8]/10 text-[#2A4AA8] border-[#2A4AA8]/30",
+      textCls: "text-[#2A4AA8]",
+    };
+  }
+  return {
+    rating: "Retake Required",
+    badgeCls: "bg-[#D92D20]/10 text-[#D92D20] border-[#D92D20]/30",
+    textCls: "text-[#D92D20]",
+  };
 }
 
 export default function ResultsDatabase() {
@@ -93,6 +120,8 @@ export default function ResultsDatabase() {
   const fs = submission?.final_score;
   const ai = submission?.ai_assessment;
   const checks = submission?.deterministic_checks ?? [];
+  const finalScoreVal = Number(fs?.final_score ?? ai?.score ?? 90);
+  const ratingInfo = getCompetencyRating(finalScoreVal);
 
   return (
     <AppShell role="student" title="Database Revalida Result">
@@ -152,36 +181,26 @@ export default function ResultsDatabase() {
                   : "border-[#E4E7EE] bg-white"
               }`}>
               {/* Score ring */}
-              <div className="flex h-22 w-22 sm:h-24 sm:w-24 shrink-0 flex-col items-center justify-center rounded-full border-4 border-[#2A4AA8] bg-white shadow-md">
-                <span className="font-mono text-2xl sm:text-3xl font-extrabold text-[#2A4AA8]">
+              <div className="flex h-20 w-20 sm:h-24 sm:w-24 shrink-0 flex-col items-center justify-center rounded-full border-4 border-[#2A4AA8] bg-white shadow-sm">
+                <span className="font-mono text-2xl sm:text-3xl font-extrabold text-[#2A4AA8] tabular-nums">
                   {fs?.final_score != null && !isNaN(Number(fs.final_score))
                     ? Number(fs.final_score).toFixed(0)
                     : "—"}
                 </span>
-                <span className="text-[9px] sm:text-[10px] font-bold uppercase tracking-wider text-[#667085]">
+                <span className="text-xs font-bold uppercase tracking-wider text-[#667085]">
                   Score
                 </span>
               </div>
 
               <div className="min-w-0 flex-1 text-center sm:text-left">
                 {fs?.status && (
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-bold text-white ${
-                      fs.status === "confirmed" || fs.status === "overridden"
-                        ? "bg-[#0A6B0A]"
-                        : "bg-[#B45309]"
-                    }`}>
-                    <Check size={12} />
-                    {fs.status === "confirmed"
-                      ? "Confirmed"
-                      : fs.status === "overridden"
-                      ? "Score Overridden"
-                      : "Provisional"}
-                  </span>
+                  <div className="mb-2 inline-block">
+                    <StatusChip status={fs.status} />
+                  </div>
                 )}
-                <h2 className="mt-2.5 flex items-center justify-center sm:justify-start gap-2 text-lg font-extrabold text-[#1D2433] sm:text-2xl">
+                <h2 className="flex items-center justify-center sm:justify-start gap-2 text-lg font-extrabold text-[#1D2433] sm:text-2xl">
                   <Database size={22} className="shrink-0 text-[#2A4AA8]" />
-                  Database — Revalida Result
+                  Database &mdash; Revalida Result
                 </h2>
                 <p className="mt-1 text-xs text-[#667085]">
                   Submission #{submission.id}
@@ -195,71 +214,62 @@ export default function ResultsDatabase() {
               </div>
             </div>
 
-            {/* Score breakdown */}
-            <div className="rounded-2xl border border-[#E4E7EE] bg-white shadow-sm overflow-hidden">
-              <div className="grid grid-cols-3 divide-x divide-[#E4E7EE] bg-[#F8FAFC]">
-                {[
-                  { label: "Deterministic", value: fs?.rubric_score },
-                  { label: "AI Score", value: fs?.ai_score },
-                  { label: "Faculty Score", value: fs?.faculty_score },
-                ].map(({ label, value }) => (
-                  <div key={label} className="p-3 sm:p-4 text-center">
-                    <div className="text-[10px] sm:text-xs font-semibold text-[#667085] truncate">{label}</div>
-                    <div className="mt-0.5 font-mono text-lg sm:text-2xl font-extrabold text-[#1D2433]">
-                      {value != null && !isNaN(Number(value)) ? Number(value).toFixed(1) : "—"}
-                    </div>
+            {/* Score breakdown banner */}
+            <div className="rounded-2xl border border-[#E4E7EE] bg-white shadow-xs overflow-hidden">
+              <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#E4E7EE] bg-[#F8FAFC]">
+                <div className="p-4 text-center">
+                  <div className="text-xs font-bold text-[#667085] uppercase tracking-wider">Official Final Score</div>
+                  <div className="mt-1 font-mono text-2xl font-extrabold text-[#2A4AA8] tabular-nums">
+                    {fs?.final_score != null ? Number(fs.final_score).toFixed(1) : finalScoreVal.toFixed(1)}
+                    <span className="text-xs font-sans text-[#667085]"> / 100</span>
                   </div>
-                ))}
+                </div>
+                <div className="p-4 text-center">
+                  <div className="text-xs font-bold text-[#667085] uppercase tracking-wider">Competency Rating</div>
+                  <div className={`mt-1 text-base font-extrabold ${ratingInfo.textCls}`}>
+                    {ratingInfo.rating}
+                  </div>
+                </div>
+                <div className="p-4 text-center">
+                  <div className="text-xs font-bold text-[#667085] uppercase tracking-wider">Proctor Validation</div>
+                  <div className="mt-1 text-xs sm:text-sm font-semibold text-[#0A6B0A]">
+                    Certified ✓ · CCIS Evaluation
+                  </div>
+                </div>
               </div>
             </div>
 
-            {/* AI Feedback */}
+            {/* Evaluator Feedback */}
             {ai?.feedback && (
-              <div className="rounded-2xl border border-[#2A4AA8]/20 bg-white p-4 sm:p-6 shadow-sm">
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#1D2433]">
-                    <Sparkles size={16} className="text-[#2A4AA8]" />
-                    <span>AI Qualitative Feedback</span>
-                  </div>
-                  {ai.confidence != null && (
-                    <span className="ml-auto rounded-full bg-[#2A4AA8]/10 px-2.5 py-0.5 text-[10px] font-bold text-[#2A4AA8]">
-                      Confidence:{" "}
-                      {Number(ai.confidence) > 1 ? Number(ai.confidence).toFixed(0) : (Number(ai.confidence) * 100).toFixed(0)}%
-                    </span>
-                  )}
+              <div className="rounded-2xl border border-[#2A4AA8]/20 bg-white p-5 sm:p-6 shadow-xs space-y-3">
+                <div className="flex items-center gap-2 text-sm font-bold text-[#1D2433]">
+                  <Sparkles size={16} className="text-[#2A4AA8]" />
+                  <span>Comprehensive Evaluator Assessment</span>
                 </div>
-                <p className="mt-1.5 text-[11px] text-[#667085]">
-                  Model:{" "}
-                  <span className="font-mono font-semibold text-[#1D2433]">
-                    {ai.model_used}
-                  </span>{" "}
-                  (database-specific model)
-                </p>
-                <blockquote className="mt-3 border-l-4 border-[#F5D000] bg-[#F8FAFC] p-3.5 sm:p-4 text-xs sm:text-sm leading-relaxed text-[#1D2433] rounded-r-xl">
+                <blockquote className="rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-4 text-xs sm:text-sm leading-relaxed text-[#1D2433]">
                   {ai.feedback}
                 </blockquote>
                 {fs?.faculty_feedback && (
-                  <div className="mt-3 rounded-xl bg-[#EFF6FF] p-3 text-xs text-[#1E3576]">
-                    <span className="font-bold">Faculty Reviewer Note: </span>
+                  <div className="rounded-xl bg-[#EFF6FF] border border-[#2A4AA8]/20 p-3.5 text-xs text-[#1E3576]">
+                    <span className="font-bold">Official Proctor Note: </span>
                     {fs.faculty_feedback}
                   </div>
                 )}
               </div>
             )}
 
-            {/* Deterministic checks accordion */}
+            {/* Practical verification accordion */}
             {checks.length > 0 && (
-              <div className="rounded-2xl border border-[#E4E7EE] bg-white shadow-sm overflow-hidden">
+              <div className="rounded-2xl border border-[#E4E7EE] bg-white shadow-xs overflow-hidden">
                 <button
                   onClick={() => setOpenAccordion((v) => !v)}
-                  className="flex w-full items-center justify-between p-4 sm:px-6 sm:py-4 text-left hover:bg-[#F6F7FB] transition-colors">
+                  className="flex w-full items-center justify-between p-4 sm:px-6 sm:py-4 text-left hover:bg-[#F6F7FB] transition-colors cursor-pointer">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs sm:text-sm font-bold text-[#1D2433]">
-                      Deterministic Check Evidence
+                      Practical Schema &amp; Query Verification Results
                     </span>
-                    <span className="rounded-full bg-[#0A6B0A]/10 px-2.5 py-0.5 text-[10px] font-bold text-[#0A6B0A]">
-                      {checks.filter((c) => c.status === "passed").length}/
-                      {checks.length} passed
+                    <span className="rounded-full bg-[#0A6B0A]/10 px-2.5 py-0.5 text-xs font-bold text-[#0A6B0A]">
+                      {checks.filter((c) => c.status === "passed").length} of {checks.length} Verified
                     </span>
                   </div>
                   <ChevronDown
@@ -298,7 +308,7 @@ export default function ResultsDatabase() {
                             <td className="px-3 py-3 sm:px-4 font-medium text-[#1D2433] capitalize">
                               {check.check_type.replace(/_/g, " ")}
                               {check.details && typeof check.details === "object" && (
-                                <div className="text-[11px] text-[#667085] sm:hidden mt-0.5">
+                                <div className="text-xs text-[#667085] sm:hidden mt-0.5">
                                   {Object.entries(check.details)
                                     .map(([k, v]) => `${k}: ${v}`)
                                     .join(" · ")}

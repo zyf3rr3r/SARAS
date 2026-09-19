@@ -136,22 +136,22 @@ export default function RegisterRedesign() {
                   <div
                     aria-current={active ? "step" : undefined}
                     className={
-                      "flex h-9 w-9 items-center justify-center rounded-full text-sm font-bold transition-all sm:h-10 sm:w-10 " +
+                      "flex h-9 w-9 items-center justify-center rounded-full text-xs font-bold transition-all " +
                       (complete || active
-                        ? "saras-primary-gradient text-white shadow-[0_7px_16px_rgba(36,72,168,0.22)]"
-                        : "bg-[#EDF1F7] text-[#8B97AB]")
+                        ? "bg-[#2A4AA8] text-white shadow-sm"
+                        : "bg-[#F1F5F9] text-[#64748B]")
                     }
                   >
-                    {complete ? <Check aria-hidden="true" size={17} /> : number}
+                    {complete ? <Check aria-hidden="true" size={15} /> : number}
                   </div>
                   <span
                     className={
-                      "max-w-[76px] text-[10px] font-semibold leading-tight sm:max-w-none sm:text-xs " +
+                      "max-w-[80px] text-xs font-semibold leading-tight sm:max-w-none " +
                       (active
-                        ? "text-[var(--saras-primary)]"
+                        ? "text-[#2A4AA8]"
                         : complete
-                          ? "text-[#44516A]"
-                          : "text-[#98A2B3]")
+                          ? "text-[#1D2433]"
+                          : "text-[#94A3B8]")
                     }
                   >
                     {label}
@@ -163,7 +163,7 @@ export default function RegisterRedesign() {
                     className="mx-2 min-w-3 flex-1 sm:mx-3"
                   >
                     <span
-                      className={`block h-px w-full ${step > number ? "bg-[var(--saras-primary)]" : "bg-[#DCE3F0]"}`}
+                      className={`block h-px w-full ${step > number ? "bg-[#2A4AA8]" : "bg-[#E2E8F0]"}`}
                     />
                   </span>
                 )}
@@ -172,7 +172,6 @@ export default function RegisterRedesign() {
           })}
         </ol>
       </nav>
-      <div className="mb-5 h-[3px] w-10 rounded-full bg-[var(--saras-yellow)]" />
 
       {step === 1 && (
         <section aria-labelledby="find-account-heading">
@@ -218,25 +217,21 @@ export default function RegisterRedesign() {
             <button
               type="submit"
               disabled={loading || !studentId.trim()}
-              className="group flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl saras-primary-gradient px-5 text-sm font-bold text-white shadow-[0_14px_28px_rgba(36,72,168,0.25)] transition-[transform,filter,box-shadow] hover:-translate-y-0.5 hover:brightness-105 hover:shadow-[0_18px_34px_rgba(36,72,168,0.30)] active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#2A4AA8] px-5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#1E3576] active:scale-[0.99] disabled:opacity-50"
             >
               {loading ? (
                 <>
                   <Loader2
                     aria-hidden="true"
-                    size={18}
+                    size={16}
                     className="animate-spin"
                   />
-                  Looking up...
+                  <span>Looking up...</span>
                 </>
               ) : (
                 <>
-                  Look Up Student ID
-                  <ArrowRight
-                    aria-hidden="true"
-                    size={18}
-                    className="transition-transform group-hover:translate-x-0.5"
-                  />
+                  <span>Look Up Student ID</span>
+                  <ArrowRight aria-hidden="true" size={16} />
                 </>
               )}
             </button>
@@ -297,22 +292,18 @@ export default function RegisterRedesign() {
             <button
               type="button"
               onClick={resetLookup}
-              className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl border border-[var(--saras-input-border)] bg-white px-4 text-sm font-bold text-[#526079] transition-colors hover:border-blue-200 hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--saras-primary-bright)]"
+              className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl border border-[#E4E7EE] bg-white px-4 text-sm font-semibold text-[#667085] transition-colors hover:bg-[#F8FAFC] hover:text-[#1D2433]"
             >
-              <ArrowLeft aria-hidden="true" size={17} />
+              <ArrowLeft aria-hidden="true" size={16} />
               Not my account
             </button>
             <button
               type="button"
               onClick={() => setStep(3)}
-              className="group flex min-h-12 flex-[1.35] items-center justify-center gap-2 rounded-xl saras-primary-gradient px-4 text-sm font-bold text-white shadow-[0_12px_24px_rgba(36,72,168,0.22)] transition-transform hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--saras-primary-bright)] focus-visible:ring-offset-2"
+              className="flex h-11 flex-[1.35] items-center justify-center gap-2 rounded-xl bg-[#2A4AA8] px-4 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#1E3576] active:scale-[0.99]"
             >
-              Continue
-              <ArrowRight
-                aria-hidden="true"
-                size={17}
-                className="transition-transform group-hover:translate-x-0.5"
-              />
+              <span>Continue</span>
+              <ArrowRight aria-hidden="true" size={16} />
             </button>
           </div>
         </section>
@@ -320,12 +311,9 @@ export default function RegisterRedesign() {
 
       {step === 3 && studentInfo && (
         <section aria-labelledby="create-account-heading">
-          <p className="text-sm font-bold text-[var(--saras-primary)]">
-            Final step
-          </p>
           <h2
             id="create-account-heading"
-            className="mt-2 text-3xl font-extrabold tracking-[-0.035em] text-[var(--saras-text)]"
+            className="text-2xl font-extrabold tracking-tight text-[#1D2433]"
           >
             Create your account
           </h2>
@@ -400,16 +388,16 @@ export default function RegisterRedesign() {
             <button
               type="submit"
               disabled={loading || !password || !confirm}
-              className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-xl saras-primary-gradient px-5 text-sm font-bold text-white shadow-[0_14px_28px_rgba(36,72,168,0.25)] transition-[transform,filter,box-shadow] hover:-translate-y-0.5 hover:brightness-105 active:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#2A4AA8] px-5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#1E3576] active:scale-[0.99] disabled:opacity-50"
             >
               {loading ? (
                 <>
                   <Loader2
                     aria-hidden="true"
-                    size={18}
+                    size={16}
                     className="animate-spin"
                   />
-                  Creating account...
+                  <span>Creating account...</span>
                 </>
               ) : (
                 "Create Account"

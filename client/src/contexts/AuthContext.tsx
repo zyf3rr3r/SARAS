@@ -27,22 +27,30 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isLoading, setIsLoading] = useState(true);
 
   // Demo users for panel reviewers and offline prototype testing
-  const DEMO_ACCOUNTS: Record<string, { user: User; pass: string }> = {
+  const DEMO_ACCOUNTS: Record<string, { user: User; passwords: string[] }> = {
     "student@smccnasipit.edu.ph": {
       user: { id: 1, name: "Frenzel RG T. Ferrer", email: "student@smccnasipit.edu.ph", role: "student" },
-      pass: "Student@123",
+      passwords: ["student123", "Student@123"],
+    },
+    "proctor@smccnasipit.edu.ph": {
+      user: { id: 2, name: "Prof. Rowena Dela Cruz (Proctor)", email: "proctor@smccnasipit.edu.ph", role: "faculty" },
+      passwords: ["proctor123", "Proctor@123", "faculty123"],
     },
     "faculty@smccnasipit.edu.ph": {
-      user: { id: 2, name: "Prof. Rowena Dela Cruz", email: "faculty@smccnasipit.edu.ph", role: "faculty" },
-      pass: "Faculty@123",
+      user: { id: 2, name: "Prof. Rowena Dela Cruz (Proctor)", email: "faculty@smccnasipit.edu.ph", role: "faculty" },
+      passwords: ["faculty123", "Faculty@123", "proctor123"],
     },
     "admin@smccnasipit.edu.ph": {
-      user: { id: 3, name: "Administrator (Dean / Head)", email: "admin@smccnasipit.edu.ph", role: "admin" },
-      pass: "Admin@123",
+      user: { id: 3, name: "SARAS Administrator", email: "admin@smccnasipit.edu.ph", role: "admin" },
+      passwords: ["admin123", "Admin@123"],
     },
     "fferrer@smccnasipit.edu.ph": {
       user: { id: 1, name: "Frenzel RG T. Ferrer", email: "fferrer@smccnasipit.edu.ph", role: "student" },
-      pass: "Student@123",
+      passwords: ["student123", "Student@123"],
+    },
+    "rdelacruz@smccnasipit.edu.ph": {
+      user: { id: 2, name: "Prof. Rowena Dela Cruz", email: "rdelacruz@smccnasipit.edu.ph", role: "faculty" },
+      passwords: ["faculty123", "Faculty@123"],
     },
   };
 
@@ -102,7 +110,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return data.user;
     } catch (err: unknown) {
       // If live backend API is unreachable or returns error, check if this is a demo account
-      if (demo && demo.pass === password) {
+      if (demo && demo.passwords.includes(password)) {
         const demoToken = `demo-token-${demo.user.role}-${Date.now()}`;
         setToken(demoToken);
         setTokenState(demoToken);

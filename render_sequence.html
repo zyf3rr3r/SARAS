@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: #FFFFFF;
+      width: 1160px;
+      height: 1160px;
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 1160" width="1160" height="1160" style="background:#FFFFFF; font-family: 'Segoe UI', Arial, -apple-system, BlinkMacSystemFont, Roboto, sans-serif;">
+  <defs>
+    <!-- Arrow Markers -->
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#1E293B" />
+    </marker>
+    <marker id="arr-open" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 2 L 8 5 L 1 8" fill="none" stroke="#1E293B" stroke-width="1.4" />
+    </marker>
+  </defs>
+
+  <!-- ===================================================================== -->
+  <!-- TOP HEADER (ACADEMIC CHAPTER SECTION TITLE)                           -->
+  <!-- ===================================================================== -->
+  <text x="65" y="44" fill="#000000" font-size="22" font-weight="800" letter-spacing="-0.3">2.7 Sequence Diagram</text>
+
+  <!-- ===================================================================== -->
+  <!-- LIFELINE HEADERS & ICONS                                              -->
+  <!-- ===================================================================== -->
+
+  <!-- Lifeline 1: User / Student (Stick Figure) -->
+  <g id="actor-user" transform="translate(90, 85)">
+    <!-- Stick Figure -->
+    <circle cx="0" cy="18" r="7.5" fill="#FFFFFF" stroke="#0F172A" stroke-width="1.5" />
+    <path d="M 0 25.5 L 0 45" stroke="#0F172A" stroke-width="1.5" />
+    <path d="M -13 33 L 13 33" stroke="#0F172A" stroke-width="1.5" />
+    <path d="M 0 45 L -10 60" stroke="#0F172A" stroke-width="1.5" />
+    <path d="M 0 45 L 10 60" stroke="#0F172A" stroke-width="1.5" />
+    <text x="0" y="73" text-anchor="middle" fill="#0F172A" font-size="11" font-weight="700">User</text>
+  </g>
+
+  <!-- Lifeline 2: SARAS Web App -->
+  <g id="box-webapp" transform="translate(222, 115)">
+    <rect x="0" y="0" width="96" height="42" rx="7" fill="#DCEBFC" stroke="#5B9BD5" stroke-width="1.2" />
+    <text x="48" y="18" text-anchor="middle" fill="#0F172A" font-size="10.5" font-weight="700">SARAS</text>
+    <text x="48" y="31" text-anchor="middle" fill="#0F172A" font-size="10.5" font-weight="700">Web App</text>
+  </g>
+
+  <!-- Lifeline 3: Auth / Profile Module -->
+  <g id="box-auth" transform="translate(377, 115)">
+    <rect x="0" y="0" width="105" height="42" rx="7" fill="#DCEBFC" stroke="#5B9BD5" stroke-width="1.2" />
+    <text x="52" y="18" text-anchor="middle" fill="#0F172A" font-size="10" font-weight="700">Auth / Profile</text>
+    <text x="52" y="31" text-anchor="middle" fill="#0F172A" font-size="10" font-weight="700">Module</text>
+  </g>
+
+  <!-- Lifeline 4: Request Module -->
+  <g id="box-request" transform="translate(537, 115)">
+    <rect x="0" y="0" width="105" height="42" rx="7" fill="#DCEBFC" stroke="#5B9BD5" stroke-width="1.2" />
+    <text x="52" y="18" text-anchor="middle" fill="#0F172A" font-size="10" font-weight="700">Request</text>
+    <text x="52" y="31" text-anchor="middle" fill="#0F172A" font-size="10" font-weight="700">Module</text>
+  </g>
+
+  <!-- Lifeline 5: Request-Specific Module (Skill Evaluator) -->
+  <g id="box-req-specific" transform="translate(692, 115)">
+    <rect x="0" y="0" width="112" height="42" rx="7" fill="#DCEBFC" stroke="#5B9BD5" stroke-width="1.2" />
+    <text x="56" y="18" text-anchor="middle" fill="#0F172A" font-size="9.5" font-weight="700">Request-Specific</text>
+    <text x="56" y="31" text-anchor="middle" fill="#0F172A" font-size="9.5" font-weight="700">Module</text>
+  </g>
+
+  <!-- Lifeline 6: Notification Module -->
+  <g id="box-notification" transform="translate(850, 115)">
+    <rect x="0" y="0" width="100" height="42" rx="7" fill="#DCEBFC" stroke="#5B9BD5" stroke-width="1.2" />
+    <text x="50" y="18" text-anchor="middle" fill="#0F172A" font-size="10" font-weight="700">Notification</text>
+    <text x="50" y="31" text-anchor="middle" fill="#0F172A" font-size="10" font-weight="700">Module</text>
+  </g>
+
+  <!-- Lifeline 7: Database (Cylinder) -->
+  <g id="box-database" transform="translate(1015, 107)">
+    <!-- Cylinder Top Ellipse -->
+    <ellipse cx="30" cy="9" rx="27" ry="8" fill="#DCEBFC" stroke="#5B9BD5" stroke-width="1.2" />
+    <!-- Cylinder Body -->
+    <path d="M 3 9 L 3 40 A 27 8 0 0 0 57 40 L 57 9" fill="#DCEBFC" stroke="#5B9BD5" stroke-width="1.2" />
+    <!-- Bottom line curve -->
+    <path d="M 3 40 A 27 8 0 0 0 57 40" fill="none" stroke="#5B9BD5" stroke-width="1.2" />
+    <text x="30" y="60" text-anchor="middle" fill="#0F172A" font-size="11" font-weight="700">Database</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- VERTICAL LIFELINES (DASHED LINES)                                     -->
+  <!-- ===================================================================== -->
+  <!-- Lifelines: x = 90, 270, 430, 590, 748, 900, 1045 -->
+  <line x1="90" y1="168" x2="90" y2="1050" stroke="#64748B" stroke-width="1" stroke-dasharray="4,4" />
+  <line x1="270" y1="157" x2="270" y2="1050" stroke="#64748B" stroke-width="1" stroke-dasharray="4,4" />
+  <line x1="430" y1="157" x2="430" y2="1050" stroke="#64748B" stroke-width="1" stroke-dasharray="4,4" />
+  <line x1="590" y1="157" x2="590" y2="1050" stroke="#64748B" stroke-width="1" stroke-dasharray="4,4" />
+  <line x1="748" y1="157" x2="748" y2="1050" stroke="#64748B" stroke-width="1" stroke-dasharray="4,4" />
+  <line x1="900" y1="157" x2="900" y2="1050" stroke="#64748B" stroke-width="1" stroke-dasharray="4,4" />
+  <line x1="1045" y1="168" x2="1045" y2="1050" stroke="#64748B" stroke-width="1" stroke-dasharray="4,4" />
+
+  <!-- ===================================================================== -->
+  <!-- ACTIVATION BARS                                                       -->
+  <!-- ===================================================================== -->
+  <!-- User activation bar -->
+  <rect x="85" y="188" width="10" height="825" fill="#F8FAFC" stroke="#64748B" stroke-width="1" />
+  <!-- Web App activation bar 1 -->
+  <rect x="265" y="196" width="10" height="70" fill="#FFFFFF" stroke="#64748B" stroke-width="1" />
+  <!-- Auth Module activation bar 1 -->
+  <rect x="425" y="246" width="10" height="75" fill="#FFFFFF" stroke="#64748B" stroke-width="1" />
+  <!-- Web App activation bar 2 (Request flow) -->
+  <rect x="265" y="525" width="10" height="425" fill="#FFFFFF" stroke="#64748B" stroke-width="1" />
+  <!-- Request Module activation bar -->
+  <rect x="585" y="542" width="10" height="350" fill="#FFFFFF" stroke="#64748B" stroke-width="1" />
+  <!-- Notification Module activation bar -->
+  <rect x="895" y="878" width="10" height="85" fill="#FFFFFF" stroke="#64748B" stroke-width="1" />
+
+  <!-- ===================================================================== -->
+  <!-- 1. INITIAL AUTHENTICATION & LOGIN                                     -->
+  <!-- ===================================================================== -->
+  <!-- 1. Open system -->
+  <line x1="95" y1="202" x2="265" y2="202" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="105" y="196" fill="#1E293B" font-size="8.8" font-weight="600">1. Open system</text>
+
+  <!-- 2. Register or log in (email & password) -->
+  <line x1="95" y1="234" x2="265" y2="234" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="105" y="227" fill="#1E293B" font-size="8.6" font-weight="600">2. Register or log in</text>
+  <text x="117" y="238" fill="#475569" font-size="7.8">(email &amp; password)</text>
+
+  <!-- 3. Send credentials (email & password) -->
+  <line x1="275" y1="250" x2="425" y2="250" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="290" y="244" fill="#1E293B" font-size="8.6" font-weight="600">3. Send credentials</text>
+  <text x="290" y="254" fill="#475569" font-size="7.8">(email &amp; password)</text>
+
+  <!-- 4. Validate or store account -->
+  <line x1="435" y1="268" x2="1045" y2="268" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="455" y="262" fill="#1E293B" font-size="8.6" font-weight="600">4. Validate or store account</text>
+
+  <!-- Yellow DB Note: users table -->
+  <g id="note-users" transform="translate(995, 258)">
+    <rect x="0" y="0" width="70" height="18" fill="#FFF9DB" stroke="#D79B00" stroke-width="0.8" />
+    <text x="35" y="12" text-anchor="middle" fill="#7B341E" font-size="7.6" font-weight="600">users table</text>
+  </g>
+
+  <!-- Return: Validation / account stored -->
+  <line x1="1045" y1="298" x2="435" y2="298" stroke="#1E293B" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-open)" />
+  <text x="475" y="293" fill="#334155" font-size="8.4">Validation / account stored</text>
+
+  <!-- ===================================================================== -->
+  <!-- OPT FRAME: PROFILE MANAGEMENT                                         -->
+  <!-- ===================================================================== -->
+  <!-- Outer opt container -->
+  <rect x="55" y="318" width="1025" height="178" fill="none" stroke="#94A3B8" stroke-width="1" />
+
+  <!-- opt Tag badge -->
+  <rect x="55" y="318" width="36" height="20" fill="#E2E8F0" stroke="#94A3B8" stroke-width="1" />
+  <text x="73" y="332" text-anchor="middle" fill="#0F172A" font-size="9" font-weight="800">opt</text>
+  <text x="100" y="332" fill="#0F172A" font-size="9.5" font-weight="700">Profile Management</text>
+
+  <!-- a. Update profile details -->
+  <line x1="95" y1="354" x2="425" y2="354" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="105" y="348" fill="#1E293B" font-size="8.4" font-weight="600">a. Update profile details</text>
+  <!-- Store update -->
+  <line x1="435" y1="354" x2="1045" y2="354" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="455" y="348" fill="#334155" font-size="8.2">Update stored</text>
+
+  <!-- b. Manage secondary email -->
+  <line x1="95" y1="388" x2="425" y2="388" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="105" y="382" fill="#1E293B" font-size="8.4" font-weight="600">b. Manage secondary email</text>
+  <!-- Store / update secondary email -->
+  <line x1="435" y1="388" x2="1045" y2="388" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="455" y="382" fill="#334155" font-size="8.2">Store / update secondary email &amp; verification</text>
+  <!-- Yellow DB Note: user_secondary_emails -->
+  <g id="note-sec-email" transform="translate(930, 372)">
+    <rect x="0" y="0" width="135" height="24" fill="#FFF9DB" stroke="#D79B00" stroke-width="0.8" />
+    <text x="67" y="10" text-anchor="middle" fill="#7B341E" font-size="7">user_secondary_emails,</text>
+    <text x="67" y="20" text-anchor="middle" fill="#7B341E" font-size="7">user_verification_code_emails</text>
+  </g>
+
+  <!-- c. Upload e-signature -->
+  <line x1="95" y1="422" x2="425" y2="422" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="105" y="416" fill="#1E293B" font-size="8.4" font-weight="600">c. Upload e-signature</text>
+  <!-- Store e-signature -->
+  <line x1="435" y1="422" x2="1045" y2="422" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="455" y="416" fill="#334155" font-size="8.2">Store e-signature</text>
+  <!-- Yellow DB Note: user_esignatures -->
+  <g id="note-esign" transform="translate(955, 412)">
+    <rect x="0" y="0" width="110" height="18" fill="#FFF9DB" stroke="#D79B00" stroke-width="0.8" />
+    <text x="55" y="12" text-anchor="middle" fill="#7B341E" font-size="7.2">user_esignatures</text>
+  </g>
+
+  <!-- d. Forgot password token flow -->
+  <line x1="95" y1="456" x2="425" y2="456" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="105" y="450" fill="#1E293B" font-size="8.4" font-weight="600">d. Forgot password token flow</text>
+  <!-- Generate & store reset token -->
+  <line x1="435" y1="456" x2="1045" y2="456" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="455" y="450" fill="#334155" font-size="8.2">Generate &amp; store reset token</text>
+  <!-- Yellow DB Note: forgot_password_tokens -->
+  <g id="note-token" transform="translate(950, 447)">
+    <rect x="0" y="0" width="115" height="18" fill="#FFF9DB" stroke="#D79B00" stroke-width="0.8" />
+    <text x="57" y="12" text-anchor="middle" fill="#7B341E" font-size="7.2">forgot_password_tokens</text>
+  </g>
+
+  <!-- ===================================================================== -->
+  <!-- 2. INITIATE REVALIDA ASSESSMENT REQUEST                               -->
+  <!-- ===================================================================== -->
+  <!-- 6. Select "Create Request" -->
+  <line x1="95" y1="514" x2="265" y2="514" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="105" y="508" fill="#1E293B" font-size="8.8" font-weight="600">6. Select "Create Request"</text>
+
+  <!-- 7. Send request -->
+  <line x1="275" y1="532" x2="585" y2="532" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="290" y="526" fill="#1E293B" font-size="8.6" font-weight="600">7. Send request</text>
+
+  <!-- 8. Create base request record -->
+  <line x1="595" y1="548" x2="1045" y2="548" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="610" y="542" fill="#1E293B" font-size="8.4" font-weight="600">8. Create base request record</text>
+  <!-- Yellow DB Note: requests table, linked to user_id -->
+  <g id="note-req-base" transform="translate(965, 536)">
+    <rect x="0" y="0" width="100" height="24" fill="#FFF9DB" stroke="#D79B00" stroke-width="0.8" />
+    <text x="50" y="10" text-anchor="middle" fill="#7B341E" font-size="7.2">requests table,</text>
+    <text x="50" y="20" text-anchor="middle" fill="#7B341E" font-size="7.2">linked to user_id</text>
+  </g>
+
+  <!-- Base request record created -->
+  <line x1="1045" y1="574" x2="595" y2="574" stroke="#1E293B" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-open)" />
+  <text x="630" y="569" fill="#334155" font-size="8.2">Base request record created</text>
+
+  <!-- ===================================================================== -->
+  <!-- ALT FRAME: REQUEST TYPE / ASSESSMENT SKILL DOMAINS                    -->
+  <!-- ===================================================================== -->
+  <!-- Outer alt container -->
+  <rect x="55" y="588" width="1025" height="276" fill="none" stroke="#94A3B8" stroke-width="1" />
+
+  <!-- alt Tag badge -->
+  <rect x="55" y="588" width="36" height="20" fill="#E2E8F0" stroke="#94A3B8" stroke-width="1" />
+  <text x="73" y="602" text-anchor="middle" fill="#0F172A" font-size="9" font-weight="800">alt</text>
+  <text x="100" y="602" fill="#0F172A" font-size="9.5" font-weight="700">Request Type</text>
+
+  <!-- Option 1: Document Request (Word Processing) -->
+  <text x="110" y="622" fill="#0F172A" font-size="8.8" font-weight="700">Document Request</text>
+  <line x1="435" y1="626" x2="748" y2="626" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="445" y="621" fill="#334155" font-size="8.2">Save document request details</text>
+  <line x1="748" y1="626" x2="1045" y2="626" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="780" y="621" fill="#334155" font-size="8.2">Save to document_requests</text>
+  <!-- Note: Optional agreement -->
+  <g id="note-doc-agree" transform="translate(915, 608)">
+    <rect x="0" y="0" width="145" height="24" fill="#FFF9DB" stroke="#D79B00" stroke-width="0.8" />
+    <text x="72" y="10" text-anchor="middle" fill="#7B341E" font-size="7">Optional agreement:</text>
+    <text x="72" y="20" text-anchor="middle" fill="#7B341E" font-size="7">document_request_agreements</text>
+  </g>
+
+  <!-- Divider 1 -->
+  <line x1="55" y1="646" x2="1080" y2="646" stroke="#94A3B8" stroke-width="0.8" stroke-dasharray="4,4" />
+
+  <!-- Option 2: eTarp Request (Spreadsheet) -->
+  <text x="110" y="666" fill="#0F172A" font-size="8.8" font-weight="700">eTarp Request</text>
+  <line x1="435" y1="670" x2="748" y2="670" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="445" y="665" fill="#334155" font-size="8.2">Save eTarp request details</text>
+  <line x1="748" y1="670" x2="1045" y2="670" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="780" y="665" fill="#334155" font-size="8.2">Save to etarp_requests</text>
+
+  <!-- Divider 2 -->
+  <line x1="55" y1="690" x2="1080" y2="690" stroke="#94A3B8" stroke-width="0.8" stroke-dasharray="4,4" />
+
+  <!-- Option 3: GSuite Password Reset (Programming) -->
+  <text x="110" y="710" fill="#0F172A" font-size="8.8" font-weight="700">GSuite Password Reset</text>
+  <line x1="435" y1="714" x2="748" y2="714" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="445" y="709" fill="#334155" font-size="8.2">Save GSuite password reset details</text>
+  <line x1="748" y1="714" x2="1045" y2="714" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="780" y="709" fill="#334155" font-size="8.2">Save to gsuite_password_reset_requests</text>
+
+  <!-- Divider 3 -->
+  <line x1="55" y1="734" x2="1080" y2="734" stroke="#94A3B8" stroke-width="0.8" stroke-dasharray="4,4" />
+
+  <!-- Option 4: ID Replacement (Database SQL) -->
+  <text x="110" y="754" fill="#0F172A" font-size="8.8" font-weight="700">ID Replacement</text>
+  <line x1="435" y1="758" x2="748" y2="758" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="445" y="753" fill="#334155" font-size="8.2">Save ID replacement details</text>
+  <line x1="748" y1="758" x2="1045" y2="758" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="780" y="753" fill="#334155" font-size="8.2">Save to id_replacement_requests</text>
+
+  <!-- Divider 4 -->
+  <line x1="55" y1="778" x2="1080" y2="778" stroke="#94A3B8" stroke-width="0.8" stroke-dasharray="4,4" />
+
+  <!-- Option 5: Refund Request -->
+  <text x="110" y="798" fill="#0F172A" font-size="8.8" font-weight="700">Refund Request</text>
+  <line x1="435" y1="792" x2="748" y2="792" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="445" y="787" fill="#334155" font-size="7.8">Save uploaded receipt</text>
+  <line x1="748" y1="792" x2="1045" y2="792" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="780" y="787" fill="#334155" font-size="7.8">Save to refund_request_receipts</text>
+
+  <line x1="435" y1="812" x2="748" y2="812" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="445" y="807" fill="#334155" font-size="7.8">Save refund request details</text>
+  <line x1="748" y1="812" x2="1045" y2="812" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="780" y="807" fill="#334155" font-size="7.8">Save to refund_requests</text>
+
+  <!-- Divider 5 -->
+  <line x1="55" y1="828" x2="1080" y2="828" stroke="#94A3B8" stroke-width="0.8" stroke-dasharray="4,4" />
+
+  <!-- Option 6: WiFi Extension -->
+  <text x="110" y="848" fill="#0F172A" font-size="8.8" font-weight="700">WiFi Extension</text>
+  <line x1="435" y1="850" x2="748" y2="850" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="445" y="845" fill="#334155" font-size="8.2">Save WiFi extension details</text>
+  <line x1="748" y1="850" x2="1045" y2="850" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="780" y="845" fill="#334155" font-size="8.2">Save to wifi_extension_requests</text>
+
+  <!-- ===================================================================== -->
+  <!-- 3. POST-SUBMISSION NOTIFICATION & TELEMETRY                           -->
+  <!-- ===================================================================== -->
+  <!-- 10. Return success & request record / reference -->
+  <line x1="585" y1="888" x2="275" y2="888" stroke="#1E293B" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-open)" />
+  <text x="295" y="878" fill="#1E293B" font-size="8.6" font-weight="600">10. Return success &amp;</text>
+  <text x="295" y="888" fill="#475569" font-size="7.8">request record / reference</text>
+
+  <!-- 11. Create notification -->
+  <line x1="435" y1="910" x2="895" y2="910" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="465" y="904" fill="#1E293B" font-size="8.6" font-weight="600">11. Create notification</text>
+
+  <!-- 12. Store notification -->
+  <line x1="905" y1="936" x2="1045" y2="936" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <text x="925" y="930" fill="#1E293B" font-size="8.6" font-weight="600">12. Store notification</text>
+  <!-- Yellow DB Note: notifications table -->
+  <g id="note-notify" transform="translate(980, 928)">
+    <rect x="0" y="0" width="85" height="18" fill="#FFF9DB" stroke="#D79B00" stroke-width="0.8" />
+    <text x="42" y="12" text-anchor="middle" fill="#7B341E" font-size="7.2">notifications table</text>
+  </g>
+
+  <!-- 13. Display submitted request status and reference number -->
+  <line x1="265" y1="966" x2="95" y2="966" stroke="#1E293B" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-open)" />
+  <text x="105" y="956" fill="#1E293B" font-size="8.6" font-weight="600">13. Display submitted request status</text>
+  <text x="117" y="967" fill="#475569" font-size="7.8">and reference number</text>
+
+  <!-- 14. View notifications & track request status -->
+  <line x1="95" y1="1000" x2="265" y2="1000" stroke="#1E293B" stroke-width="1.2" marker-end="url(#arr)" />
+  <line x1="275" y1="1000" x2="425" y2="1000" stroke="#1E293B" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arr-open)" />
+  <text x="105" y="990" fill="#1E293B" font-size="8.6" font-weight="600">14. View notifications &amp;</text>
+  <text x="117" y="1001" fill="#475569" font-size="7.8">track request status</text>
+
+  <!-- ===================================================================== -->
+  <!-- BOTTOM FIGURE CAPTION (ACADEMIC MANUSCRIPT STYLE)                     -->
+  <!-- ===================================================================== -->
+  <text x="580" y="1120" text-anchor="middle" fill="#000000" font-size="17" font-weight="700" font-style="italic">Figure 7. Sequence Diagram- Personnel/ Student</text>
+</svg>
+</body>
+</html>

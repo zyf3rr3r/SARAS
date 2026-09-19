@@ -1,5 +1,5 @@
 /** A1 Login — split layout with real JWT authentication */
-import { SMCC_LOGO } from "@/lib/constants";
+import { SARAS_MARK } from "@/lib/constants";
 import { FileText, Table2, Code2, Database } from "lucide-react";
 import { useState } from "react";
 import { useLocation } from "wouter";
@@ -7,8 +7,8 @@ import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 
 const roles = [
-  { key: "student", label: "Student", email: "fferrer@smccnasipit.edu.ph", to: "/student" },
-  { key: "faculty", label: "Faculty", email: "rdelacruz@smccnasipit.edu.ph", to: "/faculty" },
+  { key: "student", label: "Student", email: "student@smccnasipit.edu.ph", to: "/student" },
+  { key: "faculty", label: "Proctor", email: "proctor@smccnasipit.edu.ph", to: "/faculty" },
   { key: "admin", label: "Admin", email: "admin@smccnasipit.edu.ph", to: "/admin" },
 ];
 
@@ -34,10 +34,10 @@ export default function Login() {
         <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full bg-[#2A4AA8]/40" />
         <div className="absolute -bottom-32 -left-16 h-80 w-80 rounded-full bg-[#F5D000]/10" />
         <div className="relative flex items-center gap-4">
-          <img src={SMCC_LOGO} alt="SMCC Seal" className="h-16 w-16 object-contain" />
+          <img src={SARAS_MARK} alt="SARAS Brand Mark" className="h-14 w-14 object-contain rounded-2xl bg-white p-1.5 shadow-sm" />
           <div>
-            <div className="text-sm font-medium text-white/70">Saint Michael College of Caraga · CCIS</div>
-            <div className="text-xs text-white/50">Nasipit, Agusan del Norte</div>
+            <div className="text-base font-bold text-white tracking-wide">SARAS</div>
+            <div className="text-xs text-white/70">Skill-Based Automated Revalida Assessment System</div>
           </div>
         </div>
         <div className="relative">
@@ -69,7 +69,7 @@ export default function Login() {
       <div className="flex flex-1 items-center justify-center bg-white px-6">
         <div className="w-full max-w-md">
           <div className="mb-8 lg:hidden">
-            <img src={SMCC_LOGO} alt="SMCC Seal" className="mx-auto h-16 w-16 rounded-full" />
+            <img src={SARAS_MARK} alt="SARAS Brand Mark" className="mx-auto h-16 w-16 rounded-2xl bg-white p-2 shadow-xs object-contain" />
           </div>
           <div className="mb-1 h-1 w-12 rounded-full bg-[#F5D000]" />
           <h2 className="text-3xl font-semibold text-[#1E3576]">Sign in to SARAS</h2>

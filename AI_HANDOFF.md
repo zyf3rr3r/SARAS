@@ -2,6 +2,11 @@
 
 > **Purpose:** This document is written for the next AI agent (or developer) continuing work on SARAS. It describes the full system architecture, what has been built, what still needs to be done, known bugs, and exact file locations for every component. Read this entire document before making any changes.
 
+> [!IMPORTANT]
+> **CORE ARCHITECTURAL DIRECTIVE (USER MANDATE):**
+> **Do not focus on handling 300 students or large-scale concurrency yet.** First and foremost, focus strictly on **system functionality**: specifically that the automatic checking engine for all 4 core skill domains (**Word, Excel/Spreadsheet, Database/SQL, and Programming**) is 100% functional, deterministic, accurate, and performs reliably. Only once all four skill checkers perform reliably and accurately should the project proceed to large-scale student load handling.
+
+
 ---
 
 ## 1. What is SARAS?
@@ -481,14 +486,21 @@ If you are an AI agent starting fresh, read these files in order:
 
 ## 12. Recommended Next Session Tasks (In Order)
 
-All original bugs B1–B7 are now fixed. Remaining work is enhancements:
+> **CORE PRIORITY:** Do NOT spend effort on 300-student scaling/concurrency until the core automated checking functionality across Word, Excel, Database, and Programming performs reliably and accurately in all environments.
 
-1. **Add Ollama model init** — Add a startup script to pull required models on first Docker run (Section 7.12)
-2. **Mobile responsiveness** — Fix table overflow on small screens (Section 7.9)
-3. **GitHub Actions CI/CD** — Add `.github/workflows/ci.yml` for automated testing on push (Section 7.10)
-4. **Swagger UI** — Serve OpenAPI spec at `/api/docs` (Section 7.8)
-5. **Queue worker for local dev** — Document that `php artisan queue:work` must be run in a 3rd terminal for grading to work locally (currently only Docker has the queue worker)
-6. **Test full grading flow** — Submit a file as a student, verify the queue worker picks it up, confirm the faculty review flow end-to-end
+1. **Verify & Perfect Automatic Checking for all 4 Skills:**
+   - **Word (`.docx`):** Extract actual headings (`<w:pStyle w:val="Heading..."/>`), real paragraph counts, word count, and table structure. Ensure native PHP ZipArchive fallback parses real headings accurately even if `python-docx` is not installed on the host.
+   - **Excel (`.xlsx`):** Implement native PHP ZipArchive fallback for XLSX to extract `<f>` formula tags (`SUM`, `AVERAGE`, `IF`, `VLOOKUP`), sheet names, and row counts from `xl/worksheets/sheet*.xml` so spreadsheet checking never returns 0 formulas when `openpyxl` is missing.
+   - **Database (`.sql`):** Ensure SQL parser reliably validates syntax, extracts created tables (handling quotes/backticks/case-insensitivity), verifies foreign key constraints, and validates required data manipulation / SELECT queries.
+   - **Programming (`.py`, `.java`, `.cpp`, `.js`):** Ensure Judge0 test suite execution evaluates test cases with input/output matching. Provide local execution fallback (e.g. `python -m py_compile` / local process runner) so programming checks still execute real tests if Judge0 sandbox is offline.
+2. **End-to-End Test for Each Skill Area:**
+   - Run a test submission with a real sample file for each of the 4 domains (Word document, Excel workbook with formulas, SQL schema/query script, Python/Java program with test cases).
+   - Verify that deterministic checks pass/fail with exact, detailed feedback.
+3. **Commit Current Working Changes:**
+   - Check in the PDF generation suite (Assessment Sheet, Roster, Door Signage), rubric criteria test cases, room attendance, and starter files.
+4. **Offline / Fallback Resilience:**
+   - Verify that the pipeline degrades gracefully when Ollama or Judge0 is unavailable without crashing or blocking the faculty review queue.
+5. **Only After 1-4 Are Verified & Perfect:** Proceed to concurrency, queue scaling, and 300-student load testing.
 
 ---
 
@@ -647,5 +659,32 @@ B6 fix: Added a new `queue-worker` service that:
 
 ---
 
-*Last updated: 2026-07-24 by Manus AI (Session 4)*
+### Session 5 — 2026-09-05 (Antigravity)
+
+**User Mandate (Explicit Project Priority):**
+> **Do NOT focus on handling 300 students or large-scale concurrency yet.** The sole focus right now must be **core system functionality**: ensuring the automated checking engine across all four skill areas (**Word, Excel, Database, and Programming**) is 100% functional, deterministic, accurate, and performs reliably under any environment. Only when all four perform reliably will concurrency/scale be addressed.
+
+**Summary of Features Built in Working Tree:**
+1. **PDF Generation Suite (`barryvdh/laravel-dompdf`):**
+   - `resources/views/pdf/assessment_sheet.blade.php`: Formal printable student assessment sheet with score breakdown, deterministic checks, and proctor signatures.
+   - `resources/views/pdf/exam_roster.blade.php`: Proctor exam roster with attendance sign-in blocks.
+   - `resources/views/pdf/room_door_signage.blade.php`: Door signage with room schedule, assigned students, and guidelines.
+2. **Enhanced Rubric Criteria & Unit Test Cases:**
+   - Migration `2026_08_30_000001_enhance_rubric_criteria_and_create_test_cases.php` + `TestCase` model.
+   - Programming criteria now support test cases with input, expected output, hidden test flags, and points.
+   - Rubric criteria now support explicit `rule_config` (required tables, foreign keys, required headings, formula lists, row count).
+3. **Room Check-in & Seat Management:**
+   - Migration `2026_08_30_000002_add_attendance_and_seat_to_room_assignments.php`.
+   - Real-time check-in (`present`/`absent`/`pending`) and seat assignment (`PC-01`) on `RoomAssignments.tsx`.
+4. **Starter Files & Score Release Notification:**
+   - Starter template file downloads per skill in `Submit.tsx`.
+   - `ScoreReleasedMail.php` and branded blade template for notifying students upon faculty score approval.
+5. **Audited Automated Checkers & Discovered Host Dependencies:**
+   - Discovered that host python environment does not have `python-docx` or `openpyxl` installed and external pip downloads fail when offline.
+   - Identified requirement to provide robust native PHP ZipArchive XML parsers for Word (`word/document.xml`) and Excel (`xl/worksheets/sheet*.xml`) so checking works with 100% reliability even in offline or unconfigured Python environments.
+
+---
+
+*Last updated: 2026-09-05 by Antigravity (Session 5)*
 *Repository: https://github.com/frenzelferrer/SARAS-PROTOYPE*
+

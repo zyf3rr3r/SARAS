@@ -149,7 +149,9 @@
   }
   body {
     @apply bg-background text-foreground;
-    font-family: "Inter", "Public Sans", system-ui, sans-serif;
+    font-family: "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
   }
   code,
   pre,
@@ -166,6 +168,31 @@
   input[type="checkbox"]:not(:disabled),
   input[type="radio"]:not(:disabled) {
     @apply cursor-pointer;
+  }
+  ::selection {
+    background-color: #2A4AA8;
+    color: #FFFFFF;
+  }
+  :focus-visible {
+    outline: 2px solid #2A4AA8;
+    outline-offset: 2px;
+  }
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+  }
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 }
 

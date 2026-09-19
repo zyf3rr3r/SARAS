@@ -3,7 +3,9 @@
  * Design spec: ideas.md (SMCC palette, institutional tone, no lorem ipsum).
  */
 
-export const SMCC_LOGO = "/images/smcc-logo-transparent.png";
+export const SARAS_LOGO = "/images/saras-logo.png";
+export const SARAS_MARK = "/images/saras-mark.png";
+export const SMCC_LOGO = "/images/saras-mark.png";
 
 export type SkillArea = "Word Processing" | "Spreadsheet" | "Programming" | "Database";
 export type SubmissionStatus =
@@ -444,14 +446,14 @@ export const exams = [
 ];
 
 export const auditLog = [
-  { ts: "2026-07-22 10:41:03", actor: "Prof. R. Dela Cruz", role: "Faculty", action: "Confirmed final score", sub: "SUB-2026-0430", change: "88 → 90", ip: "10.4.12.31" },
+  { ts: "2026-07-22 10:41:03", actor: "Prof. R. Dela Cruz", role: "Proctor", action: "Confirmed final score", sub: "SUB-2026-0430", change: "88 → 90", ip: "10.4.12.31" },
   { ts: "2026-07-22 10:22:47", actor: "SARAS AI Pipeline", role: "System", action: "Provisional score generated (Qwen2.5-Coder)", sub: "SUB-2026-0441", change: "— → 78", ip: "127.0.0.1" },
   { ts: "2026-07-22 10:05:12", actor: "Frenzel RG T. Ferrer", role: "Student", action: "Submitted Code/ZIP file", sub: "SUB-2026-0441", change: "—", ip: "10.4.20.115" },
   { ts: "2026-07-22 09:58:36", actor: "SARAS AI Pipeline", role: "System", action: "Deterministic checks completed (Judge0)", sub: "SUB-2026-0439", change: "—", ip: "127.0.0.1" },
-  { ts: "2026-07-22 09:47:20", actor: "Prof. J. Montecillo", role: "Faculty", action: "Flagged for second review", sub: "SUB-2026-0435", change: "58 (held)", ip: "10.4.12.18" },
+  { ts: "2026-07-22 09:47:20", actor: "Prof. J. Montecillo", role: "Proctor", action: "Flagged for second review", sub: "SUB-2026-0435", change: "58 (held)", ip: "10.4.12.18" },
   { ts: "2026-07-22 09:31:44", actor: "John Rey C. Villanueva", role: "Student", action: "Submitted DOCX file", sub: "SUB-2026-0437", change: "—", ip: "10.4.20.98" },
   { ts: "2026-07-22 09:02:10", actor: "Admin E. Cabahug", role: "Admin", action: "Updated Programming rubric weights", sub: "REV-2026-MY", change: "—", ip: "10.4.12.5" },
-  { ts: "2026-07-22 08:44:51", actor: "Prof. R. Dela Cruz", role: "Faculty", action: "Exported analytics report (PDF)", sub: "REV-2026-MY", change: "—", ip: "10.4.12.31" },
+  { ts: "2026-07-22 08:44:51", actor: "Prof. R. Dela Cruz", role: "Proctor", action: "Exported analytics report (PDF)", sub: "REV-2026-MY", change: "—", ip: "10.4.12.31" },
 ];
 
 export const pipelineSteps = [
@@ -459,9 +461,9 @@ export const pipelineSteps = [
   { key: "parsed", label: "File Parsed", desc: "Archive extracted and validated (Code/ZIP parser)", time: "Jul 22, 10:05 AM" },
   { key: "deterministic", label: "Deterministic Checks", desc: "Judge0 sandbox compilation and test-case execution", time: "Jul 22, 10:07 AM" },
   { key: "ai", label: "AI Qualitative Assessment", desc: "Model: Qwen2.5-Coder via Ollama", time: "Jul 22, 10:09 AM" },
-  { key: "provisional", label: "Provisional Rubric Score", desc: "78/100 — awaiting faculty confirmation", time: "Jul 22, 10:09 AM" },
-  { key: "review", label: "Faculty Review", desc: "Assigned to Prof. R. Dela Cruz", time: undefined },
-  { key: "final", label: "Final Score & Feedback", desc: "Released after faculty confirmation", time: undefined },
+  { key: "provisional", label: "Provisional Rubric Score", desc: "78/100 — awaiting proctor confirmation", time: "Jul 22, 10:09 AM" },
+  { key: "review", label: "Proctor Review", desc: "Assigned to Prof. R. Dela Cruz", time: undefined },
+  { key: "final", label: "Final Score & Feedback", desc: "Released after proctor confirmation", time: undefined },
 ];
 
 // ── Enhancement 2: Database (SQL/DB) results variant ─────────────────────────
@@ -548,8 +550,8 @@ export const studentNotifications: Notification[] = [
   {
     id: "notif-002",
     type: "faculty_review",
-    title: "Faculty Review In Progress",
-    message: "Prof. R. Dela Cruz is reviewing your Database submission. Status: In Progress.",
+    title: "Proctor Review In Progress",
+    message: "Prof. R. Dela Cruz (Proctor) is reviewing your Database submission. Status: In Progress.",
     timestamp: "Jul 23, 2026 · 10:15 AM",
     read: false,
     skillArea: "Database",

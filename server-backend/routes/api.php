@@ -37,9 +37,10 @@ Route::prefix('auth')->group(function () {
 Route::middleware('auth:api')->group(function () {
 
     // ── Exams (faculty + admin) ──────────────────────────────────────────
-    Route::get('exams',                [ExamController::class, 'index']);
-    Route::get('exams/{id}',           [ExamController::class, 'show']);
-    Route::get('exams/{id}/skills',    [ExamController::class, 'skills']);
+    Route::get('exams',                                 [ExamController::class, 'index']);
+    Route::get('exams/{id}',                            [ExamController::class, 'show']);
+    Route::get('exams/{id}/skills',                     [ExamController::class, 'skills']);
+    Route::get('exams/{id}/skills/{skill}/starter-file', [ExamController::class, 'getStarterFile']);
 
     Route::middleware('role:faculty,admin')->group(function () {
         Route::post('exams',               [ExamController::class, 'store']);
@@ -57,6 +58,7 @@ Route::middleware('auth:api')->group(function () {
     Route::delete('submissions/{id}',                   [SubmissionController::class, 'destroy']);
     Route::get('submissions/{id}/files',                [SubmissionController::class, 'files']);
     Route::get('submissions/{id}/files/{fileId}',       [SubmissionController::class, 'downloadFile']);
+    Route::get('submissions/{id}/export-pdf',           [SubmissionController::class, 'exportPdf']);
 
     // ── Grading Pipeline ─────────────────────────────────────────────────
     Route::post('submissions/{id}/run-checks',          [GradingController::class, 'runChecks']);
@@ -97,8 +99,9 @@ Route::middleware('auth:api')->group(function () {
         Route::get('analytics/exam/{id}/overview',    [AnalyticsController::class, 'examOverview']);
         Route::get('analytics/exam/{id}/by-skill',    [AnalyticsController::class, 'bySkill']);
         Route::get('analytics/exam/{id}/by-section',  [AnalyticsController::class, 'bySection']);
-        Route::get('analytics/student/{id}/history',  [AnalyticsController::class, 'studentHistory']);
-        Route::get('analytics/export',                [AnalyticsController::class, 'export']);
+        Route::get('analytics/student/{id}/history',        [AnalyticsController::class, 'studentHistory']);
+        Route::get('analytics/exam/{id}/export-roster-pdf', [AnalyticsController::class, 'exportRosterPdf']);
+        Route::get('analytics/export',                      [AnalyticsController::class, 'export']);
     });
 
     // ── Admin Panel ───────────────────────────────────────────────────────
@@ -108,14 +111,16 @@ Route::middleware('auth:api')->group(function () {
         Route::get('admin/room-assignments',                 [RoomAssignmentController::class, 'index']);
         Route::get('admin/room-assignments/{id}',            [RoomAssignmentController::class, 'show']);
         Route::get('admin/room-assignments/lookup/{studentId}', [RoomAssignmentController::class, 'lookup']);
+        Route::post('admin/room-assignments/{id}/check-in',  [RoomAssignmentController::class, 'checkIn']);
         Route::put('admin/room-assignments/{id}',            [RoomAssignmentController::class, 'update']);
         Route::delete('admin/room-assignments/{id}',         [RoomAssignmentController::class, 'destroy']);
 
         // Rooms
-        Route::get('admin/rooms',        [RoomController::class, 'index']);
-        Route::post('admin/rooms',       [RoomController::class, 'store']);
-        Route::put('admin/rooms/{id}',   [RoomController::class, 'update']);
-        Route::delete('admin/rooms/{id}',[RoomController::class, 'destroy']);
+        Route::get('admin/rooms',                                [RoomController::class, 'index']);
+        Route::post('admin/rooms',                               [RoomController::class, 'store']);
+        Route::get('admin/rooms/{id}/export-door-signage-pdf',   [RoomAssignmentController::class, 'exportDoorSignagePdf']);
+        Route::put('admin/rooms/{id}',                           [RoomController::class, 'update']);
+        Route::delete('admin/rooms/{id}',                        [RoomController::class, 'destroy']);
 
         // Audit Logs
         Route::get('admin/audit-logs',      [AdminController::class, 'auditLogs']);

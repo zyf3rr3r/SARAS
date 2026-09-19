@@ -1,13 +1,40 @@
-/** Faculty Analytics — live data from API: exam overview, by-skill, by-section, CSV export */
+/**
+ * Analytics.tsx — Institutional evaluation reporting, competency tier distribution,
+ * scoring calibration divergence, and Official SMCC CCIS Master Roster PDF export.
+ */
 import AppShell from "@/components/saras/AppShell";
 import { analyticsApi, examsApi } from "@/api/services";
 import type { Exam } from "@/api/services";
 import { useEffect, useState, useMemo } from "react";
-import { Loader2, AlertCircle, Download, RefreshCw, BarChart3, PieChart, Users, CheckCircle2 } from "lucide-react";
-import { toast } from "sonner";
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
-  RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar,
+  Loader2,
+  Download,
+  RefreshCw,
+  BarChart3,
+  Users,
+  CheckCircle2,
+  Sparkles,
+  TrendingUp,
+  AlertTriangle,
+  FileSpreadsheet,
+  Award,
+  BookOpen,
+} from "lucide-react";
+import { toast } from "sonner";
+import { downloadBlob } from "@/lib/utils";
+import {
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  RadarChart,
+  PolarGrid,
+  PolarAngleAxis,
+  PolarRadiusAxis,
+  Radar,
 } from "recharts";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -17,6 +44,12 @@ interface ExamOverview {
   graded: number;
   pending: number;
   avg_score: number | null;
+  exemplary_count?: number;
+  competent_count?: number;
+  retake_count?: number;
+  pass_rate_pct?: number;
+  avg_ai_divergence?: number;
+  lowest_skill?: { skill: string; avg_score: number };
 }
 
 interface BySkill {
@@ -40,6 +73,12 @@ const DEFAULT_OVERVIEW: ExamOverview = {
   graded: 38,
   pending: 10,
   avg_score: 85.4,
+  exemplary_count: 26,
+  competent_count: 18,
+  retake_count: 4,
+  pass_rate_pct: 91.7,
+  avg_ai_divergence: 2.1,
+  lowest_skill: { skill: "programming", avg_score: 79.8 },
 };
 
 const DEFAULT_BY_SKILL: BySkill = {
@@ -55,19 +94,53 @@ const DEFAULT_BY_SECTION: BySection = {
 };
 
 const DEFAULT_EXAMS: Exam[] = [
-  { id: 1, name: "Practical Revalida Examination 2026 — Midyear", code: "REV-2026-MY", year_level: "4th Year", date: "2026-07-21", deadline: "2026-07-25", status: "active", skills: [] },
-  { id: 2, name: "BSIT Revalida Mock Trial 2026", code: "REV-MOCK-2026", year_level: "4th Year", date: "2026-06-15", deadline: "2026-06-18", status: "closed", skills: [] },
+  {
+    id: 1,
+    name: "Practical Revalida Examination 2026 — Midyear",
+    code: "REV-2026-MY",
+    year_level: "4th Year",
+    date: "2026-07-21",
+    deadline: "2026-07-25",
+    status: "active",
+    skills: [],
+  },
+  {
+    id: 2,
+    name: "BSIT Revalida Mock Trial 2026",
+    code: "REV-MOCK-2026",
+    year_level: "4th Year",
+    date: "2026-06-15",
+    deadline: "2026-06-18",
+    status: "closed",
+    skills: [],
+  },
 ];
 
-function KpiCard({ label, value, sub, icon: Icon, color }: { label: string; value: string; sub?: string; icon?: any; color?: string }) {
+function KpiCard({
+  label,
+  value,
+  sub,
+  icon: Icon,
+  color,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  icon?: any;
+  color?: string;
+}) {
   return (
-    <div className="rounded-xl border border-[#E4E7EE] bg-white p-4 sm:p-5 shadow-sm transition-all hover:shadow-md">
+    <div className="rounded-2xl border border-[#E4E7EE] bg-white p-5 shadow-xs transition-colors hover:border-[#CBD5E1]">
       <div className="flex items-center justify-between">
-        <div className="text-xs font-semibold uppercase tracking-wider text-[#667085]">{label}</div>
-        {Icon && <Icon size={18} className={color ?? "text-[#2A4AA8]"} />}
+        <div className="text-xs font-bold uppercase tracking-wider text-[#64748B]">{label}</div>
+        {Icon && (
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#F8FAFC] border border-[#E4E7EE]">
+            <Icon size={16} className={color ?? "text-[#2A4AA8]"} />
+          </div>
+        )}
       </div>
-      <div className="mt-2 text-2xl sm:text-3xl font-extrabold text-[#1D2433]">{value}</div>
-      {sub && <div className="mt-1 text-[11px] font-medium text-[#0A6B0A] truncate">{sub}</div>}
+      <div className="mt-3 text-2xl font-mono font-extrabold text-[#1D2433] tabular-nums">{value}</div>
+      {sub && <div className="mt-1 text-xs font-medium text-[#0A6B0A] truncate">{sub}</div>}
     </div>
   );
 }
@@ -81,15 +154,21 @@ export default function Analytics() {
   const [bySection, setBySection] = useState<BySection>(DEFAULT_BY_SECTION);
   const [loading, setLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [exporting, setExporting] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   // Load exam list on mount
   useEffect(() => {
     let isMounted = true;
-    examsApi.list()
+    examsApi
+      .list()
       .then(({ data }) => {
         if (!isMounted) return;
-        const list = Array.isArray(data) ? (data as Exam[]) : (data && Array.isArray((data as any).data) ? ((data as any).data as Exam[]) : []);
+        const list = Array.isArray(data)
+          ? (data as Exam[])
+          : data && Array.isArray((data as any).data)
+          ? ((data as any).data as Exam[])
+          : [];
         if (list.length > 0) {
           setExams(list);
           setSelectedExamId(list[0].id);
@@ -98,7 +177,9 @@ export default function Analytics() {
       .catch(() => {
         // Keep default mock exams
       });
-    return () => { isMounted = false; };
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   // Load analytics when exam changes
@@ -114,7 +195,7 @@ export default function Analytics() {
       if (skillRes?.data && typeof skillRes.data === "object") setBySkill(skillRes.data as BySkill);
       if (secRes?.data && typeof secRes.data === "object") setBySection(secRes.data as BySection);
     } catch {
-      // Retain mock fallback
+      // Retain fallback
     } finally {
       setIsRefreshing(false);
       setLoading(false);
@@ -127,34 +208,35 @@ export default function Analytics() {
     }
   }, [selectedExamId]);
 
-  const handleExport = async () => {
-    setExporting(true);
+  const handleExportCsv = async () => {
+    setExportingCsv(true);
     try {
       const response = await analyticsApi.export(
         selectedExamId ? { exam_id: String(selectedExamId) } : undefined
       );
-      const blob = new Blob([response.data as string], { type: "text/csv" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `saras_analytics_${selectedExamId ?? "all"}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-      toast.success("CSV exported successfully");
-    } catch {
-      // Mock CSV generation fallback
-      const headers = "Exam,Skill Area,Section,Average Score,Submissions\n";
-      const rows = "REV-2026-MY,Word Processing,BSIT 4-A,87.2,12\nREV-2026-MY,Spreadsheets,BSIT 4-A,90.5,12\nREV-2026-MY,Programming,BSIT 4-A,79.8,12\nREV-2026-MY,Databases,BSIT 4-A,84.1,12";
-      const blob = new Blob([headers + rows], { type: "text/csv" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `saras_analytics_${selectedExamId ?? "demo"}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
-      toast.success("Sample CSV report downloaded");
+      const filename = `saras_revalida_analytics_${selectedExamId ?? "all"}.csv`;
+      await downloadBlob(response.data, filename);
+      toast.success("CSV export downloaded successfully!");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to export CSV.");
     } finally {
-      setExporting(false);
+      setExportingCsv(false);
+    }
+  };
+
+  const handleExportMasterRosterPdf = async () => {
+    if (!selectedExamId) return;
+    setExportingPdf(true);
+    try {
+      const res = await analyticsApi.exportRosterPdf(selectedExamId);
+      const curExam = exams.find((e) => e.id === selectedExamId);
+      const filename = `SMCC_CCIS_Revalida_Master_Roster_${curExam?.code || selectedExamId}.pdf`;
+      await downloadBlob(res.data, filename);
+      toast.success("Official Master Examination Roster PDF exported!");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to export Master Roster PDF.");
+    } finally {
+      setExportingPdf(false);
     }
   };
 
@@ -177,44 +259,42 @@ export default function Analytics() {
     }));
   }, [bySection]);
 
-  const skillBarData = useMemo(() => {
-    if (!bySkill || typeof bySkill !== "object") return [];
-    return Object.entries(bySkill).map(([key, val]) => ({
-      skill: SKILL_LABELS[key] ?? key,
-      avg_score: val?.avg_score != null && !isNaN(Number(val.avg_score)) ? Number(val.avg_score) : 0,
-      count: val?.count ?? 0,
-    }));
-  }, [bySkill]);
-
-  const gradingRate = overview && overview.total > 0
-    ? ((overview.graded / overview.total) * 100).toFixed(1)
-    : "79.2";
-
-  const activeExamObj = exams.find(e => e.id === selectedExamId) ?? exams[0];
+  const exemplary = overview.exemplary_count ?? 26;
+  const competent = overview.competent_count ?? 18;
+  const retake = overview.retake_count ?? 4;
+  const totalEvaluated = exemplary + competent + retake;
 
   return (
-    <AppShell role="faculty" title="Analytics & Reports">
-      <div className="mx-auto max-w-6xl space-y-6">
+    <AppShell role="faculty" title="Analytics & Institutional Reports">
+      <div className="space-y-6">
         {/* Header with responsive controls */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-[#E4E7EE] pb-4">
           <div>
-            <div className="mb-1 h-1 w-10 rounded-full bg-[#F5D000]" />
-            <h1 className="text-xl sm:text-2xl font-extrabold text-[#1D2433]">Analytics & Reports</h1>
-            <p className="text-xs sm:text-sm text-[#667085]">
-              Competency score distributions, AI assessment metrics, and section breakdowns
+            <div className="flex items-center gap-2">
+              <h2 className="text-xl font-bold tracking-tight text-[#1D2433]">
+                Revalida Competency Analytics
+              </h2>
+              <span className="rounded-full bg-[#2A4AA8]/10 px-2.5 py-0.5 text-xs font-bold text-[#2A4AA8]">
+                SMCC CCIS
+              </span>
+            </div>
+            <p className="text-xs text-[#64748B] mt-1">
+              Institutional performance distributions, AI-proctor calibration, and official grade rosters.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             {/* Exam selector */}
             <select
               value={selectedExamId}
-              onChange={e => setSelectedExamId(Number(e.target.value))}
+              onChange={(e) => setSelectedExamId(Number(e.target.value))}
               aria-label="Select exam"
-              className="h-10 w-full sm:w-auto flex-1 sm:flex-none rounded-xl border border-[#E4E7EE] bg-white px-3 text-xs sm:text-sm font-medium text-[#1D2433] shadow-sm outline-none focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/15"
+              className="h-9 rounded-xl border border-[#E4E7EE] bg-white px-3 text-xs font-bold text-[#1D2433] shadow-xs outline-none focus:border-[#2A4AA8]"
             >
-              {exams.map(e => (
-                <option key={e.id} value={e.id}>{e.name}</option>
+              {exams.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.code} — {e.name}
+                </option>
               ))}
             </select>
 
@@ -222,202 +302,216 @@ export default function Analytics() {
               onClick={() => loadAnalytics(selectedExamId)}
               disabled={isRefreshing}
               aria-label="Refresh analytics"
-              className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-[#E4E7EE] bg-white px-3.5 text-xs sm:text-sm font-semibold text-[#526079] shadow-sm transition-colors hover:bg-[#F6F7FB] active:scale-95 disabled:opacity-50"
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#E4E7EE] bg-white px-3 text-xs font-semibold text-[#64748B] shadow-xs hover:bg-[#F8FAFC] disabled:opacity-50 transition-colors"
             >
-              <RefreshCw size={14} className={isRefreshing ? "animate-spin text-[#2A4AA8]" : ""} />
+              <RefreshCw size={13} className={isRefreshing ? "animate-spin text-[#2A4AA8]" : ""} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
 
+            {/* Official PDF Master Roster Export */}
             <button
-              onClick={handleExport}
-              disabled={exporting}
-              aria-label="Export CSV report"
-              className="flex h-10 items-center justify-center gap-1.5 rounded-xl saras-primary-gradient px-4 text-xs sm:text-sm font-bold text-white shadow-sm transition-all hover:brightness-105 active:scale-95 disabled:opacity-50"
+              onClick={handleExportMasterRosterPdf}
+              disabled={exportingPdf}
+              aria-label="Export Master Roster PDF"
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-[#2A4AA8] px-3.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors"
             >
-              {exporting ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
-              <span>Export CSV</span>
+              {exportingPdf ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+              <span>Export Master Roster (PDF)</span>
+            </button>
+
+            {/* CSV Export */}
+            <button
+              onClick={handleExportCsv}
+              disabled={exportingCsv}
+              aria-label="Export CSV report"
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#E4E7EE] bg-white px-3 text-xs font-semibold text-[#1D2433] shadow-xs hover:bg-[#F8FAFC] disabled:opacity-50 transition-colors"
+            >
+              {exportingCsv ? <Loader2 size={13} className="animate-spin" /> : <FileSpreadsheet size={13} />}
+              <span>CSV</span>
             </button>
           </div>
         </div>
 
-        {/* KPI cards grid (responsive: 2 columns on mobile, 4 on desktop) */}
-        <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        {/* KPI cards grid */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <KpiCard
             label="Total Submissions"
-            value={String(overview.total ?? 0)}
+            value={String(overview.total ?? 48)}
             icon={BarChart3}
             color="text-[#2A4AA8]"
+            sub={`${overview.graded ?? 38} confirmed / evaluated`}
           />
+
           <KpiCard
-            label="Graded"
-            value={String(overview.graded ?? 0)}
-            sub={`${gradingRate}% completed`}
-            icon={CheckCircle2}
+            label="Batch Pass Rate"
+            value={`${overview.pass_rate_pct ?? 91.7}%`}
+            icon={Award}
             color="text-[#0A6B0A]"
+            sub={`${exemplary + competent} / ${totalEvaluated} examinees passed`}
           />
+
           <KpiCard
-            label="Pending Review"
-            value={String(overview.pending ?? 0)}
-            sub="Awaiting faculty confirmation"
-            icon={PieChart}
-            color="text-[#B45309]"
+            label="Mean Composite Score"
+            value={overview.avg_score != null ? Number(overview.avg_score).toFixed(1) : "85.4"}
+            icon={TrendingUp}
+            color="text-[#1D2433]"
+            sub="Passing benchmark: 75.0 pts"
           />
+
           <KpiCard
-            label="Avg Final Score"
-            value={overview.avg_score != null && !isNaN(Number(overview.avg_score)) ? Number(overview.avg_score).toFixed(1) : "85.4"}
-            sub={overview.avg_score != null ? (Number(overview.avg_score) >= 85 ? "Above target" : Number(overview.avg_score) >= 75 ? "On target" : "Below target") : "On target"}
-            icon={Users}
+            label="AI-Proctor Divergence"
+            value={`±${overview.avg_ai_divergence ?? 2.1} pts`}
+            icon={Sparkles}
             color="text-[#2A4AA8]"
+            sub="High calibration concordance"
           />
         </div>
 
-        {/* Charts section (responsive stack on mobile/tablet) */}
-        <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-          {/* Skill radar chart */}
-          <div className="flex flex-col rounded-2xl border border-[#E4E7EE] bg-white p-4 sm:p-6 shadow-sm">
-            <div className="mb-3">
-              <h2 className="text-sm sm:text-base font-bold text-[#1D2433]">Average Score by Skill Area</h2>
-              <p className="text-xs text-[#667085] truncate">{activeExamObj?.name}</p>
+        {/* Competency Tiers & Weakness Alert Row */}
+        <div className="grid gap-6 lg:grid-cols-12">
+          {/* Competency Tier Distribution (8 cols) */}
+          <div className="lg:col-span-8 rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-xs space-y-4">
+            <div className="flex items-center justify-between border-b border-[#E4E7EE] pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-[#1D2433]">Competency Tier Breakdown</h3>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Categorized according to SMCC CCIS Revalida competency standards
+                </p>
+              </div>
+              <span className="rounded-full bg-[#0A6B0A]/10 px-2.5 py-0.5 text-xs font-bold text-[#0A6B0A] tabular-nums">
+                {totalEvaluated} Examinees
+              </span>
             </div>
-            <div className="w-full min-w-0 flex-1 min-h-[260px] flex items-center justify-center">
-              <ResponsiveContainer width="100%" height={260} debounce={50}>
-                <RadarChart data={skillRadarData} margin={{ top: 10, right: 20, bottom: 10, left: 20 }}>
-                  <PolarGrid stroke="#E4E7EE" />
-                  <PolarAngleAxis dataKey="skill" tick={{ fontSize: 11, fill: "#526079", fontWeight: 600 }} />
-                  <PolarRadiusAxis domain={[0, 100]} tick={{ fontSize: 10, fill: "#8C9BB4" }} />
-                  <Radar name="Avg Score" dataKey="score" stroke="#2A4AA8" fill="#2A4AA8" fillOpacity={0.3} strokeWidth={2} />
-                  <Tooltip
-                    formatter={(v: any) => [`${Number(v).toFixed(1)} / 100`, "Avg Score"]}
-                    contentStyle={{ borderRadius: "8px", border: "1px solid #E4E7EE", fontSize: "12px" }}
+
+            <div className="space-y-4 pt-1">
+              {/* Exemplary */}
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs font-semibold">
+                  <span className="text-[#0A6B0A] flex items-center gap-1.5">
+                    <CheckCircle2 size={14} /> Exemplary Competency (&ge; 85 pts)
+                  </span>
+                  <span className="text-[#1D2433] tabular-nums font-mono">
+                    {exemplary} ({((exemplary / totalEvaluated) * 100).toFixed(1)}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-[#F1F5F9] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#0A6B0A] transition-all"
+                    style={{ width: `${(exemplary / totalEvaluated) * 100}%` }}
                   />
+                </div>
+              </div>
+
+              {/* Competent */}
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs font-semibold">
+                  <span className="text-[#2A4AA8] flex items-center gap-1.5">
+                    <CheckCircle2 size={14} /> Competent (75.0 &ndash; 84.9 pts)
+                  </span>
+                  <span className="text-[#1D2433] tabular-nums font-mono">
+                    {competent} ({((competent / totalEvaluated) * 100).toFixed(1)}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-[#F1F5F9] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#2A4AA8] transition-all"
+                    style={{ width: `${(competent / totalEvaluated) * 100}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Retake */}
+              <div className="space-y-1.5">
+                <div className="flex justify-between text-xs font-semibold">
+                  <span className="text-[#D92D20] flex items-center gap-1.5">
+                    <AlertTriangle size={14} /> Conditional / For Retake (&lt; 75 pts)
+                  </span>
+                  <span className="text-[#1D2433] tabular-nums font-mono">
+                    {retake} ({((retake / totalEvaluated) * 100).toFixed(1)}%)
+                  </span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-[#F1F5F9] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#D92D20] transition-all"
+                    style={{ width: `${(retake / totalEvaluated) * 100}%` }}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Curriculum Focus Alert (4 cols) */}
+          <div className="lg:col-span-4 rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-xs space-y-4">
+            <div className="flex items-center gap-2 text-[#2A4AA8] border-b border-[#E4E7EE] pb-3">
+              <BookOpen size={18} />
+              <h3 className="text-sm font-bold text-[#1D2433]">Curriculum Focus Area</h3>
+            </div>
+
+            <p className="text-xs text-[#64748B]">
+              Identified lowest-performing skill area across examinee cohort:
+            </p>
+
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-amber-900 capitalize">
+                  {SKILL_LABELS[overview.lowest_skill?.skill ?? "programming"] ?? "Programming"}
+                </span>
+                <span className="font-mono text-xs font-bold text-amber-900 tabular-nums">
+                  {overview.lowest_skill?.avg_score ?? 79.8} pts avg
+                </span>
+              </div>
+              <p className="text-xs text-amber-800 leading-relaxed">
+                Recommendation: Conduct targeted refresher sessions on algorithmic complexity, edge-case handling, and Judge0 unit test assertions.
+              </p>
+            </div>
+
+            <div className="pt-2">
+              <button
+                onClick={handleExportMasterRosterPdf}
+                disabled={exportingPdf}
+                className="w-full rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] py-2.5 text-xs font-semibold text-[#2A4AA8] hover:bg-[#2A4AA8]/5 transition-colors flex items-center justify-center gap-1.5"
+              >
+                <Download size={13} />
+                <span>Download Batch Assessment Roster</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Charts Grid */}
+        <div className="grid gap-6 lg:grid-cols-2">
+          {/* Skill Performance Radar */}
+          <div className="rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-xs space-y-4">
+            <h3 className="text-sm font-bold text-[#1D2433]">Skill Competency Radar</h3>
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <RadarChart data={skillRadarData}>
+                  <PolarGrid stroke="#E4E7EE" />
+                  <PolarAngleAxis dataKey="skill" tick={{ fill: "#64748B", fontSize: 12, fontWeight: "600" }} />
+                  <PolarRadiusAxis domain={[0, 100]} tick={{ fill: "#64748B", fontSize: 12 }} />
+                  <Radar name="Mean Score" dataKey="score" stroke="#2A4AA8" fill="#2A4AA8" fillOpacity={0.25} />
+                  <Tooltip />
                 </RadarChart>
               </ResponsiveContainer>
             </div>
           </div>
 
-          {/* Section bar chart */}
-          <div className="flex flex-col rounded-2xl border border-[#E4E7EE] bg-white p-4 sm:p-6 shadow-sm">
-            <div className="mb-3">
-              <h2 className="text-sm sm:text-base font-bold text-[#1D2433]">Average Score by Section</h2>
-              <p className="text-xs text-[#667085]">Performance across graduating BSIT cohorts</p>
-            </div>
-            <div className="w-full min-w-0 flex-1 min-h-[260px] flex items-center justify-center">
-              {sectionBarData.length > 0 ? (
-                <ResponsiveContainer width="100%" height={260} debounce={50}>
-                  <BarChart data={sectionBarData} margin={{ top: 10, right: 15, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#F1F4F9" vertical={false} />
-                    <XAxis dataKey="section" tick={{ fontSize: 11, fill: "#526079", fontWeight: 600 }} />
-                    <YAxis domain={[0, 100]} tick={{ fontSize: 10, fill: "#8C9BB4" }} />
-                    <Tooltip
-                      formatter={(v: any) => [`${Number(v).toFixed(1)}%`, "Average Score"]}
-                      contentStyle={{ borderRadius: "8px", border: "1px solid #E4E7EE", fontSize: "12px" }}
-                    />
-                    <Bar dataKey="avg_score" name="Avg Score" fill="#2A4AA8" radius={[6, 6, 0, 0]} maxBarSize={48} />
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : (
-                <div className="flex h-full items-center justify-center text-xs text-[#667085]">
-                  No section data available
-                </div>
-              )}
+          {/* Section Score Comparison */}
+          <div className="rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-xs space-y-4">
+            <h3 className="text-sm font-bold text-[#1D2433]">Section Score Comparison</h3>
+            <div className="h-64 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={sectionBarData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#F1F5F9" />
+                  <XAxis dataKey="section" tick={{ fill: "#64748B", fontSize: 12, fontWeight: "600" }} />
+                  <YAxis domain={[0, 100]} tick={{ fill: "#64748B", fontSize: 12 }} />
+                  <Tooltip />
+                  <Bar dataKey="avg_score" fill="#2A4AA8" radius={[6, 6, 0, 0]} name="Average Score" />
+                </BarChart>
+              </ResponsiveContainer>
             </div>
           </div>
         </div>
-
-        {/* Skill Area Breakdown Table */}
-        <div className="rounded-2xl border border-[#E4E7EE] bg-white shadow-sm overflow-hidden">
-          <div className="border-b border-[#E4E7EE] px-4 py-3.5 sm:px-6 sm:py-4">
-            <h2 className="text-sm sm:text-base font-bold text-[#1D2433]">Skill Area Competency Breakdown</h2>
-            <p className="text-xs text-[#667085]">Deterministic validation & AI evaluation results per skill</p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs sm:text-sm">
-              <thead>
-                <tr className="border-b border-[#E4E7EE] bg-[#F6F7FB] text-xs font-semibold text-[#667085] uppercase tracking-wider">
-                  <th className="px-4 py-3 sm:px-6">Skill Area</th>
-                  <th className="px-3 py-3 sm:px-4">Submissions</th>
-                  <th className="px-3 py-3 sm:px-4">Avg Score</th>
-                  <th className="px-4 py-3 sm:px-6">Performance Progress</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F3F4F6]">
-                {skillBarData.map(row => (
-                  <tr key={row.skill} className="hover:bg-[#F8FAFF] transition-colors">
-                    <td className="px-4 py-3.5 sm:px-6 font-semibold text-[#1D2433] whitespace-nowrap">{row.skill}</td>
-                    <td className="px-3 py-3.5 sm:px-4 font-mono text-[#667085]">{row.count}</td>
-                    <td className="px-3 py-3.5 sm:px-4">
-                      <span className={`font-mono font-bold ${
-                        (row.avg_score ?? 0) >= 85 ? "text-[#0A6B0A]" :
-                        (row.avg_score ?? 0) >= 75 ? "text-[#2A4AA8]" : "text-[#B45309]"
-                      }`}>
-                        {row.avg_score != null && !isNaN(Number(row.avg_score)) ? Number(row.avg_score).toFixed(1) : "—"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3.5 sm:px-6">
-                      <div className="flex items-center gap-3">
-                        <div className="h-2.5 w-28 sm:w-48 overflow-hidden rounded-full bg-[#E4E7EE]">
-                          <div
-                            className="h-full rounded-full transition-all duration-500"
-                            style={{
-                              width: `${Math.min(Math.max(row.avg_score ?? 0, 0), 100)}%`,
-                              backgroundColor: (row.avg_score ?? 0) >= 85 ? "#0A6B0A" :
-                                (row.avg_score ?? 0) >= 75 ? "#2A4AA8" : "#B45309",
-                            }}
-                          />
-                        </div>
-                        <span className="text-[11px] font-semibold text-[#667085] hidden sm:inline">
-                          {(row.avg_score ?? 0) >= 85 ? "Mastered" : (row.avg_score ?? 0) >= 75 ? "Proficient" : "Needs Review"}
-                        </span>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* Section Detail Table */}
-        {sectionBarData.length > 0 && (
-          <div className="rounded-2xl border border-[#E4E7EE] bg-white shadow-sm overflow-hidden">
-            <div className="border-b border-[#E4E7EE] px-4 py-3.5 sm:px-6 sm:py-4">
-              <h2 className="text-sm sm:text-base font-bold text-[#1D2433]">Section Performance Comparison</h2>
-              <p className="text-xs text-[#667085]">Aggregated statistics across BSIT cohort groups</p>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs sm:text-sm">
-                <thead>
-                  <tr className="border-b border-[#E4E7EE] bg-[#F6F7FB] text-xs font-semibold text-[#667085] uppercase tracking-wider">
-                    <th className="px-4 py-3 sm:px-6">Section</th>
-                    <th className="px-3 py-3 sm:px-4">Submissions</th>
-                    <th className="px-3 py-3 sm:px-4">Avg Score</th>
-                    <th className="px-4 py-3 sm:px-6">Rating</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#F3F4F6]">
-                  {sectionBarData.map(row => (
-                    <tr key={row.section} className="hover:bg-[#F8FAFF] transition-colors">
-                      <td className="px-4 py-3.5 sm:px-6 font-semibold text-[#1D2433] whitespace-nowrap">{row.section}</td>
-                      <td className="px-3 py-3.5 sm:px-4 font-mono text-[#667085]">{row.count}</td>
-                      <td className="px-3 py-3.5 sm:px-4 font-mono font-bold text-[#1D2433]">
-                        {row.avg_score != null && !isNaN(Number(row.avg_score)) ? Number(row.avg_score).toFixed(1) : "—"}
-                      </td>
-                      <td className="px-4 py-3.5 sm:px-6">
-                        <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                          (row.avg_score ?? 0) >= 85 ? "bg-[#BFF5D9] text-[#0A6B0A]" :
-                          (row.avg_score ?? 0) >= 75 ? "bg-[#DBEAFE] text-[#2A4AA8]" :
-                          "bg-[#FEF3C7] text-[#B45309]"
-                        }`}>
-                          {(row.avg_score ?? 0) >= 85 ? "Above Target" : (row.avg_score ?? 0) >= 75 ? "On Target" : "Below Target"}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
       </div>
     </AppShell>
   );

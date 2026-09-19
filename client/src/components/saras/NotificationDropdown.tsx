@@ -32,7 +32,7 @@ const typeMeta: Record<
   submitted: { icon: FileCheck, color: "#0A6B0A", bg: "#0A6B0A1A", label: "Submitted" },
   processing: { icon: Loader2, color: "#2A4AA8", bg: "#2A4AA81A", label: "Processing", spin: true },
   ai_assessment: { icon: Bot, color: "#7C3AED", bg: "#7C3AED1A", label: "AI Assessment" },
-  faculty_review: { icon: UserRound, color: "#B45309", bg: "#B453091A", label: "Faculty Review" },
+  faculty_review: { icon: UserRound, color: "#B45309", bg: "#B453091A", label: "Proctor Review" },
   final_score: { icon: CheckCircle2, color: "#0A6B0A", bg: "#0A6B0A1A", label: "Final Score" },
   flagged: { icon: AlertTriangle, color: "#D92D20", bg: "#D92D201A", label: "Flagged" },
 };

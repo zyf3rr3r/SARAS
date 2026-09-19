@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """
 SARAS XLSX Parser
-Extracts formulas, values, sheet structure, and chart info from XLSX files.
+Extracts formulas, unique formula function names, values, sheet structure, and chart info from XLSX files.
 Output: JSON to stdout
 """
 
 import sys
 import json
 import os
+import re
 
 def parse_xlsx(file_path: str) -> dict:
     try:
@@ -31,6 +32,8 @@ def parse_xlsx(file_path: str) -> dict:
     total_formulas = 0
     total_cells = 0
     has_charts = False
+    all_formula_names = set()
+    formula_regex = re.compile(r'([A-Z][A-Z0-9_\.]*)\s*\(')
 
     for sheet_name in wb.sheetnames:
         ws = wb[sheet_name]
@@ -44,19 +47,26 @@ def parse_xlsx(file_path: str) -> dict:
             for cell in row:
                 if cell.value is not None:
                     total_cells += 1
+                    cell_val_str = str(cell.value)
+                    is_formula = cell_val_str.startswith("=") if isinstance(cell.value, str) else False
+
                     cell_info = {
                         "address": cell.coordinate,
-                        "value": str(cell.value) if cell.value is not None else None,
-                        "is_formula": str(cell.value).startswith("=") if isinstance(cell.value, str) else False,
+                        "value": cell_val_str if cell.value is not None else None,
+                        "is_formula": is_formula,
                         "data_type": cell.data_type,
                     }
 
-                    if cell_info["is_formula"]:
+                    if is_formula:
                         formulas.append({
                             "address": cell.coordinate,
-                            "formula": str(cell.value),
+                            "formula": cell_val_str,
                         })
                         total_formulas += 1
+                        # Extract function names like SUM, VLOOKUP, IF
+                        matches = formula_regex.findall(cell_val_str.upper())
+                        for m in matches:
+                            all_formula_names.add(m)
 
                     cell_data.append(cell_info)
 
@@ -82,7 +92,7 @@ def parse_xlsx(file_path: str) -> dict:
             "max_row": ws.max_row,
             "max_column": ws.max_column,
             "formula_count": len(formulas),
-            "formulas": formulas[:20],  # Limit output
+            "formulas": formulas[:50],  # Return up to 50 formulas
             "charts": chart_info,
             "data_validations": validations,
             "cell_count": len(cell_data),
@@ -98,10 +108,11 @@ def parse_xlsx(file_path: str) -> dict:
         "sheet_count": len(sheets_data),
         "sheets": sheets_data,
         "total_formulas": total_formulas,
+        "formula_count": total_formulas,
         "total_cells": total_cells,
         "has_charts": has_charts,
         "named_ranges": named_ranges_list,
-        "formula_count": total_formulas,
+        "formula_names": sorted(list(all_formula_names)),
         "parsed": True
     }
 

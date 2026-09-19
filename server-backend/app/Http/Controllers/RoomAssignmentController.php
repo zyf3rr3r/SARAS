@@ -45,6 +45,53 @@ class RoomAssignmentController extends Controller
         return response()->json($assignment->load('room', 'instructor'));
     }
 
+    public function checkIn(Request $request, $id)
+    {
+        $assignment = RoomAssignment::findOrFail($id);
+        $assignment->update([
+            'attendance_status' => $request->input('attendance_status', 'present'),
+            'seat_number'       => $request->input('seat_number', $assignment->seat_number),
+        ]);
+        return response()->json($assignment->load('room', 'instructor'));
+    }
+
+    public function exportDoorSignagePdf($roomId)
+    {
+        $room = Room::findOrFail($roomId);
+        $assignments = RoomAssignment::where('room_id', $roomId)
+            ->with('instructor')
+            ->orderBy('student_name')
+            ->get();
+
+        $data = [
+            'room'        => $room,
+            'assignments' => $assignments,
+        ];
+
+        try {
+            $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.room_door_signage', $data);
+            $pdf->setPaper('A4', 'portrait');
+            $cleanName = preg_replace('/[^A-Za-z0-9_\-]/', '_', $room->name);
+            $fileName = "SMCC_Door_Signage_{$cleanName}.pdf";
+
+            if (request()->boolean('preview') || request()->boolean('stream') || request()->boolean('inline')) {
+                return $pdf->stream($fileName);
+            }
+
+            return $pdf->download($fileName);
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::error('PDF Room Door Signage Export Error: ' . $e->getMessage(), [
+                'room_id' => $room->id,
+                'trace'   => $e->getTraceAsString(),
+            ]);
+
+            return response()->json([
+                'error'   => 'Failed to generate Door Signage PDF document: ' . $e->getMessage(),
+                'details' => config('app.debug') ? $e->getTraceAsString() : null,
+            ], 500);
+        }
+    }
+
     public function destroy($id)
     {
         RoomAssignment::findOrFail($id)->delete();

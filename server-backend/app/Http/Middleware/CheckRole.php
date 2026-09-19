@@ -21,7 +21,11 @@ class CheckRole
             return response()->json(['error' => 'Unauthorized'], 401);
         }
 
-        if (!in_array($user->role, $roles)) {
+        // Allow both 'proctor' and 'faculty' as synonymous evaluation roles
+        $normalizedUserRole = ($user->role === 'faculty') ? 'proctor' : $user->role;
+        $normalizedAllowedRoles = array_map(fn($r) => ($r === 'faculty') ? 'proctor' : $r, $roles);
+
+        if (!in_array($user->role, $roles) && !in_array($normalizedUserRole, $normalizedAllowedRoles)) {
             return response()->json(['error' => 'Forbidden: insufficient role'], 403);
         }
 

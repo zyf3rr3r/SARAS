@@ -69,7 +69,7 @@ export interface DeterministicCheck {
   check_type: string;
   status: "passed" | "failed" | "warning" | "skipped";
   score: number | null;
-  details: Record<string, unknown> | null;
+  details: Record<string, any> | null;
 }
 
 export interface AiAssessment {
@@ -100,10 +100,22 @@ export interface RoomAssignment {
   student_id: string;
   student_name: string;
   section: string | null;
+  attendance_status?: "pending" | "present" | "absent";
+  seat_number?: string | null;
   room?: { id: number; name: string; time_slot: string | null };
   instructor?: { id: number; name: string };
   time_slot: string | null;
   date: string | null;
+}
+
+export interface TestCase {
+  id?: number;
+  rubric_criterion_id?: number;
+  input: string;
+  expected_output: string;
+  is_hidden?: boolean;
+  points?: number;
+  description?: string;
 }
 
 export interface Rubric {
@@ -112,16 +124,21 @@ export interface Rubric {
   name: string | null;
   version: number;
   criteria: RubricCriterion[];
+  exam?: Exam;
 }
 
 export interface RubricCriterion {
-  id: number;
-  rubric_id: number;
-  skill_type: string;
+  id?: number;
+  rubric_id?: number;
+  skill_type: "word" | "spreadsheet" | "programming" | "database" | string;
+  eval_type?: "deterministic" | "ai_assisted" | "manual" | string;
   criteria: string;
   description: string | null;
+  rule_config?: Record<string, any> | null;
   max_points: number;
   weight: number;
+  test_cases?: TestCase[];
+  testCases?: TestCase[];
 }
 
 // ─── Auth ─────────────────────────────────────────────────────────────────
@@ -149,6 +166,7 @@ export const authApi = {
     email: string;
     password: string;
     password_confirmation: string;
+    student_id?: string;
   }) => api.post<AuthResponse>("/auth/register", data),
 
   logout: () => api.post("/auth/logout"),
@@ -170,6 +188,8 @@ export const examsApi = {
   activate: (id: number) => api.post(`/exams/${id}/activate`),
   close: (id: number) => api.post(`/exams/${id}/close`),
   skills: (id: number) => api.get<ExamSkill[]>(`/exams/${id}/skills`),
+  downloadStarterFile: (id: number, skill: string) =>
+    api.get(`/exams/${id}/skills/${skill}/starter-file`, { responseType: "blob" }),
 };
 
 // ─── Submissions ──────────────────────────────────────────────────────────
@@ -187,6 +207,8 @@ export const submissionsApi = {
   files: (id: number) => api.get<SubmissionFile[]>(`/submissions/${id}/files`),
   downloadFile: (id: number, fileId: number) =>
     api.get(`/submissions/${id}/files/${fileId}`, { responseType: "blob" }),
+  downloadPdf: (id: number) =>
+    api.get(`/submissions/${id}/export-pdf`, { responseType: "blob" }),
 };
 
 // ─── Grading ──────────────────────────────────────────────────────────────
@@ -204,11 +226,7 @@ export const gradingApi = {
   confirmScore: (
     id: number,
     data: { faculty_score?: number; feedback?: string }
-  ) => api.post(`/faculty/submissions/${id}/review`, data), // correct endpoint
-  _confirmScoreOld: (
-    id: number,
-    data: { faculty_score?: number; feedback?: string }
-  ) => api.post(`/submissions/${id}/confirm-score`, data),
+  ) => api.post(`/faculty/submissions/${id}/review`, data),
   getStatus: (id: number) => api.get(`/submissions/${id}/grading-status`),
 };
 
@@ -256,7 +274,9 @@ export const analyticsApi = {
   bySection: (id: number) => api.get(`/analytics/exam/${id}/by-section`),
   studentHistory: (id: number) => api.get(`/analytics/student/${id}/history`),
   export: (params?: Record<string, string>) =>
-    api.get("/analytics/export", { params }),
+    api.get("/analytics/export", { params, responseType: "blob" }),
+  exportRosterPdf: (id: number) =>
+    api.get(`/analytics/exam/${id}/export-roster-pdf`, { responseType: "blob" }),
 };
 
 // ─── Admin ────────────────────────────────────────────────────────────────
@@ -270,6 +290,13 @@ export const adminApi = {
     api.get<RoomAssignment>(`/admin/room-assignments/lookup/${studentId}`),
   updateAssignment: (id: number, data: Partial<RoomAssignment>) =>
     api.put<RoomAssignment>(`/admin/room-assignments/${id}`, data),
+  checkIn: (id: number, status: "present" | "absent" | "pending", seat?: string) =>
+    api.post<RoomAssignment>(`/admin/room-assignments/${id}/check-in`, {
+      attendance_status: status,
+      seat_number: seat,
+    }),
+  exportDoorSignagePdf: (roomId: number) =>
+    api.get(`/admin/rooms/${roomId}/export-door-signage-pdf`, { responseType: "blob" }),
   deleteAssignment: (id: number) => api.delete(`/admin/room-assignments/${id}`),
   uploadAssignments: (formData: FormData) =>
     api.post("/admin/room-assignments/upload", formData, {
@@ -298,13 +325,13 @@ export const adminApi = {
 };
 
 export const rubricApi = {
-  list: () => api.get("/rubrics"),
-  get: (id: number) => api.get(`/rubrics/${id}`),
+  list: () => api.get<Rubric[]>("/rubrics"),
+  get: (id: number) => api.get<Rubric>(`/rubrics/${id}`),
   templates: () => api.get("/rubrics/templates"),
-  create: (data: any) => api.post("/rubrics", data),
-  update: (id: number, data: any) => api.put(`/rubrics/${id}`, data),
+  create: (data: any) => api.post<Rubric>("/rubrics", data),
+  update: (id: number, data: any) => api.put<Rubric>(`/rubrics/${id}`, data),
   remove: (id: number) => api.delete(`/rubrics/${id}`),
-  fromTemplate: (data: any) => api.post("/rubrics/from-template", data),
+  fromTemplate: (data: any) => api.post<Rubric>("/rubrics/from-template", data),
   saveCriteria: (rubricId: number, criteria: any[]) =>
     api.post(`/rubrics/${rubricId}/criteria/bulk`, { criteria }),
 };
