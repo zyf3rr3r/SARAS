@@ -40,10 +40,56 @@ class Judge0Service
         'ts'         => 74,
     ];
 
+    /** Cached results of probing the host for local syntax-check toolchains. */
+    protected array $binaryCache = [];
+
+    /**
+     * Compile/parse-only local checkers per language, used when the Judge0
+     * sandbox is unreachable. Student code is never executed locally.
+     */
+    protected array $syntaxCheckers = [
+        'python' => [
+            'suffix'  => 'py',
+            'label'   => 'Python',
+            'probes'  => [['python3', 'Python'], ['python', 'Python']],
+            'command' => '{bin} -m py_compile {file}',
+        ],
+        'javascript' => [
+            'suffix'  => 'js',
+            'label'   => 'Node.js',
+            'probes'  => [['node', 'v']],
+            'command' => '{bin} --check {file}',
+        ],
+        'java' => [
+            'suffix'  => 'java',
+            'label'   => 'Java',
+            'probes'  => [['javac', 'javac']],
+            'command' => '{bin} -d {dir} {file}',
+        ],
+        'c' => [
+            'suffix'  => 'c',
+            'label'   => 'GCC',
+            'probes'  => [['gcc', 'gcc']],
+            'command' => '{bin} -fsyntax-only {file}',
+        ],
+        'cpp' => [
+            'suffix'  => 'cpp',
+            'label'   => 'G++',
+            'probes'  => [['g++', 'g++']],
+            'command' => '{bin} -fsyntax-only {file}',
+        ],
+        'typescript' => [
+            'suffix'  => 'ts',
+            'label'   => 'TypeScript',
+            'probes'  => [['tsc', 'Version']],
+            'command' => '{bin} --noEmit {file}',
+        ],
+    ];
+
     public function __construct()
     {
-        $this->baseUrl = config('services.judge0.url', env('JUDGE0_URL', 'http://localhost:2358'));
-        $this->apiKey  = config('services.judge0.api_key', env('JUDGE0_API_KEY'));
+        $this->baseUrl = (string) config('services.judge0.url', 'http://localhost:2358');
+        $this->apiKey  = config('services.judge0.api_key');
     }
 
     /**
@@ -134,6 +180,8 @@ class Judge0Service
         $passedTests = 0;
         $totalPoints = 0;
         $earnedPoints = 0;
+        $localSyntax = null;
+        $sandboxOffline = false;
 
         foreach ($testCases as $index => $tc) {
             $input = $tc['input'] ?? '';
@@ -170,9 +218,17 @@ class Judge0Service
                     'earned_points'   => $passed ? $points : 0,
                 ];
             } else {
-                // Judge0 unavailable fallback - static check fallback
-                $passed = strlen(trim($sourceCode)) > 20;
-                if ($passed && $index === 0) {
+                // Judge0 unreachable: the first case becomes a real local syntax
+                // check; the rest are honestly reported as never executed.
+                $sandboxOffline = true;
+                if ($localSyntax === null) {
+                    $localSyntax = $this->localSyntaxCheck($sourceCode, $language);
+                }
+
+                $isSyntaxRepresentative = $index === 0;
+                $passed = $isSyntaxRepresentative && $localSyntax['passed'];
+
+                if ($passed) {
                     $passedTests++;
                     $earnedPoints += $points;
                 }
@@ -181,11 +237,16 @@ class Judge0Service
                     'test_case_id'    => $tc['id'] ?? ($index + 1),
                     'description'     => $desc,
                     'passed'          => $passed,
-                    'status'          => $passed ? 'Static Check Passed (Sandbox Offline)' : 'Failed',
+                    'status'          => $isSyntaxRepresentative
+                        ? ($localSyntax['passed'] ? 'Syntax Check Passed (Sandbox Offline)' : 'Syntax Check Failed (Sandbox Offline)')
+                        : 'Not Executed (Sandbox Offline)',
                     'execution_time'  => null,
                     'input'           => $isHidden ? '[Hidden]' : $input,
                     'expected_output' => $isHidden ? '[Hidden]' : $expected,
-                    'actual_output'   => $exec['error'] ?? 'Execution sandbox offline',
+                    'actual_output'   => $isSyntaxRepresentative
+                        ? ($localSyntax['message'] !== '' ? $localSyntax['message'] : 'Syntax check completed locally')
+                        : 'Test not run: execution sandbox offline; runtime test cases require the sandbox',
+                    'stderr'          => '',
                     'is_hidden'       => $isHidden,
                     'points'          => $points,
                     'earned_points'   => $passed ? $points : 0,
@@ -201,7 +262,8 @@ class Judge0Service
             'passed_tests'  => $passedTests,
             'pass_rate'     => $passRate,
             'total_points'  => $totalPoints,
-            'earned_points' => $earnedPoints,
+            'earned_points' => (float) $earnedPoints,
+            'sandbox_offline' => $sandboxOffline,
             'results'       => $results,
         ];
     }
@@ -238,6 +300,128 @@ class Judge0Service
     }
 
     /**
+     * Local compile/parse-only syntax check, used when the Judge0 sandbox is
+     * unreachable. Never executes the code — only the language's checker runs.
+     */
+    public function localSyntaxCheck(string $sourceCode, string $language): array
+    {
+        $normalized = match (strtolower($language)) {
+            'py', 'python3' => 'python',
+            'js'            => 'javascript',
+            'ts'            => 'typescript',
+            'c++'           => 'cpp',
+            'c#', 'cs'      => 'csharp',
+            default         => strtolower($language),
+        };
+
+        $checker = $this->syntaxCheckers[$normalized] ?? null;
+
+        if ($checker === null) {
+            return [
+                'available' => false,
+                'passed'    => false,
+                'status'    => 'No local checker',
+                'message'   => "No local syntax checker for {$normalized}",
+            ];
+        }
+
+        $binary = null;
+        foreach ($checker['probes'] as [$probe, $expectOutput]) {
+            $binary = $this->probeBinary($probe, $expectOutput);
+            if ($binary !== null) {
+                break;
+            }
+        }
+
+        if ($binary === null) {
+            return [
+                'available' => false,
+                'passed'    => false,
+                'status'    => 'Toolchain missing',
+                'message'   => "Sandbox offline and no local {$checker['label']} toolchain found; syntax could not be verified",
+            ];
+        }
+
+        $tempDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'saras_syntax_' . uniqid();
+        if (!mkdir($tempDir, 0700, true)) {
+            return [
+                'available' => true,
+                'passed'    => false,
+                'status'    => 'Check failed',
+                'message'   => 'Could not create a temporary directory for the syntax check',
+            ];
+        }
+
+        // javac requires public classes to live in a file named after the class.
+        $className = 'Source';
+        if ($normalized === 'java' && preg_match('/\bpublic\s+(?:final\s+|abstract\s+|sealed\s+|non-sealed\s+|static\s+)*class\s+([A-Za-z_]\w*)/', $sourceCode, $m)) {
+            $className = $m[1];
+        }
+        $file = $tempDir . DIRECTORY_SEPARATOR . $className . '.' . $checker['suffix'];
+        file_put_contents($file, $sourceCode);
+
+        $command = str_replace(
+            ['{bin}', '{file}', '{dir}'],
+            [escapeshellarg($binary), escapeshellarg($file), escapeshellarg($tempDir)],
+            $checker['command']
+        );
+
+        $output = [];
+        $exitCode = 1;
+        @exec($command . ' 2>&1', $output, $exitCode);
+
+        $this->removeTempDir($tempDir);
+
+        $message = trim(implode("\n", $output));
+
+        return [
+            'available' => true,
+            'passed'    => $exitCode === 0,
+            'status'    => $exitCode === 0 ? 'Local syntax check passed' : 'Local syntax check failed',
+            'message'   => $exitCode === 0
+                ? "Syntax verified locally with {$checker['label']}"
+                : (mb_substr($message, 0, 1000) ?: 'Syntax error detected'),
+        ];
+    }
+
+    /**
+     * Probe once for a local toolchain binary: it must exit cleanly on
+     * --version and print the expected identifying token.
+     */
+    protected function probeBinary(string $binary, string $expectOutput): ?string
+    {
+        if (array_key_exists($binary, $this->binaryCache)) {
+            return $this->binaryCache[$binary];
+        }
+
+        $output = [];
+        $exitCode = 1;
+        @exec($binary . ' --version 2>&1', $output, $exitCode);
+        $found = $exitCode === 0 && stripos(implode("\n", $output), $expectOutput) !== false;
+
+        return $this->binaryCache[$binary] = $found ? $binary : null;
+    }
+
+    /**
+     * Remove the temporary syntax-check directory (including nested
+     * __pycache__ dirs created by py_compile).
+     */
+    protected function removeTempDir(string $dir): void
+    {
+        foreach (glob($dir . '/*') ?: [] as $entry) {
+            if (is_dir($entry)) {
+                foreach (glob($entry . '/*') ?: [] as $nested) {
+                    @unlink($nested);
+                }
+                @rmdir($entry);
+            } else {
+                @unlink($entry);
+            }
+        }
+        @rmdir($dir);
+    }
+
+    /**
      * Validate code syntax without executing (compile only).
      */
     public function validateSyntax(string $sourceCode, string $language): array
@@ -245,10 +429,14 @@ class Judge0Service
         $result = $this->execute($sourceCode, $language, '');
 
         if (!$result['success']) {
+            $local = $this->localSyntaxCheck($sourceCode, $language);
             return [
-                'passed'  => strlen(trim($sourceCode)) > 15,
-                'status'  => 'Heuristic check',
-                'message' => 'Sandbox offline; syntax validated via heuristic analysis',
+                'passed'      => $local['passed'],
+                'status'      => $local['available'] ? 'Local syntax check' : 'Unverifiable',
+                'message'     => $local['available']
+                    ? $local['message']
+                    : 'Sandbox offline and no local toolchain available; syntax could not be verified',
+                'local_check' => $local,
             ];
         }
 

@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend — Laravel tests + checker E2E
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server-backend
+    env:
+      DB_CONNECTION: sqlite
+      DB_DATABASE: database/database.sqlite
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, curl, zip, sqlite3, pdo_sqlite, gd, intl, openssl
+          coverage: none
+          cache: composer
+          cache-dependency-path: server-backend/composer.lock
+
+      - name: Install composer dependencies
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Prepare environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate --force
+          php artisan jwt:secret --force
+          mkdir -p database
+          touch database/database.sqlite
+
+      - name: Migrate and seed (SQLite)
+        run: php artisan migrate:fresh --seed --force
+
+      - name: Run test suite
+        run: php artisan test
+
+      - name: Verify all 4 skill checkers end-to-end
+        run: php artisan saras:test-grading
+
+  frontend:
+    name: Frontend — TypeScript check + build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: TypeScript check
+        run: pnpm check
+
+      - name: Production build
+        run: pnpm build

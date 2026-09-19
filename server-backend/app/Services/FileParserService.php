@@ -16,6 +16,12 @@ use Illuminate\Support\Facades\Storage;
  */
 class FileParserService
 {
+    private const WORDML_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+    private const SPREADSHEETML_NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+    private const OFFICE_RELS_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+    private const PACKAGE_RELS_NS = 'http://schemas.openxmlformats.org/package/2006/relationships';
+    private const CHARTML_NS = 'http://schemas.openxmlformats.org/drawingml/2006/chart';
+
     protected string $pythonScriptsPath;
     protected ?string $pythonBinary = null;
 
@@ -102,19 +108,14 @@ class FileParserService
         }
 
         // Fallback info
-        return [
-            'file_path'      => $absolutePath,
-            'sheet_count'    => 1,
-            'formula_count'  => 0,
-            'formula_names'  => [],
-            'has_charts'     => false,
-            'sheets'         => [],
-            'parsed'         => false,
-        ];
+        return $this->fallbackXlsxParse($absolutePath);
     }
 
     /**
      * Parse a SQL file and extract queries, schemas, foreign keys, and clauses.
+     * Statements are split with a tokenizer that respects string literals,
+     * quoted identifiers and comments, so semicolons inside strings and
+     * keywords inside comments never distort the analysis.
      */
     public function parseSql(string $filePath): array
     {
@@ -133,62 +134,55 @@ class FileParserService
         }
 
         $content = @file_get_contents($absolutePath) ?: '';
-        $queries = $this->extractSqlQueries($content);
+        [$statements, $clean, $parenBalance] = $this->sqlTokenize($content);
 
-        $tablesCreated = [];
-        $foreignKeys   = [];
-        $queryTypes    = [];
-        $clausesFound  = [];
+        $tablesCreated = $this->sqlQualifiedNames(
+            $clean,
+            '\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:GLOBAL|LOCAL)\s+)?(?:TEMPORARY|TEMP\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?'
+        );
+        $foreignKeys = $this->sqlQualifiedNames($clean, '\bREFERENCES\s+');
 
-        // Check for created tables: CREATE TABLE [IF NOT EXISTS] `?([a-zA-Z0-9_]+)`?
-        if (preg_match_all('/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:`|"|\[)?([a-zA-Z0-9_]+)(?:`|"|\])?/i', $content, $m)) {
-            $tablesCreated = array_unique(array_map('strtolower', $m[1]));
-        }
-
-        // Check for foreign keys
-        if (preg_match_all('/(?:FOREIGN\s+KEY|REFERENCES\s+(?:`|"|\[)?([a-zA-Z0-9_]+)(?:`|"|\])?)/i', $content, $m)) {
-            $foreignKeys = array_values(array_filter($m[0]));
-        }
-
-        // Detect clauses in queries
+        $clausesFound = [];
         $clausePatterns = [
-            'JOIN'        => '/\b(?:INNER\s+|LEFT\s+|RIGHT\s+|CROSS\s+)?JOIN\b/i',
-            'GROUP_BY'    => '/\bGROUP\s+BY\b/i',
-            'HAVING'      => '/\bHAVING\b/i',
-            'ORDER_BY'    => '/\bORDER\s+BY\b/i',
-            'WHERE'       => '/\bWHERE\b/i',
-            'AGGREGATE'   => '/\b(COUNT|SUM|AVG|MIN|MAX)\s*\(/i',
+            'JOIN'      => '/\b(?:INNER\s+|LEFT\s+|RIGHT\s+|FULL\s+|CROSS\s+)?JOIN\b/i',
+            'GROUP_BY'  => '/\bGROUP\s+BY\b/i',
+            'HAVING'    => '/\bHAVING\b/i',
+            'ORDER_BY'  => '/\bORDER\s+BY\b/i',
+            'WHERE'     => '/\bWHERE\b/i',
+            'AGGREGATE' => '/\b(?:COUNT|SUM|AVG|MIN|MAX)\s*\(/i',
         ];
-
         foreach ($clausePatterns as $name => $regex) {
-            if (preg_match($regex, $content)) {
+            if (preg_match($regex, $clean)) {
                 $clausesFound[] = $name;
             }
         }
 
-        foreach ($queries as $q) {
-            $trimmed = trim($q);
-            if (preg_match('/^([A-Z]+)/i', $trimmed, $m)) {
+        $queryTypes = [];
+        foreach ($statements as $stmt) {
+            if (preg_match('/^([A-Za-z]+)/', ltrim($stmt, " \t\r\n("), $m)) {
                 $queryTypes[] = strtoupper($m[1]);
             }
         }
-
-        $validSyntax = count($queries) > 0 && !str_contains($content, '???');
+        $uniqueTypes = array_values(array_unique($queryTypes));
+        $countType = fn(string $type): int => count(array_filter($queryTypes, fn($t) => $t === $type));
 
         return [
-            'content'        => $content,
-            'query_count'    => count($queries),
-            'statement_count'=> count($queries),
-            'queries'        => $queries,
-            'query_types'    => array_values(array_unique($queryTypes)),
-            'tables_created' => array_values($tablesCreated),
-            'foreign_keys'   => $foreignKeys,
-            'clauses_found'  => array_values(array_unique($clausesFound)),
-            'select_count'   => count(array_filter($queryTypes, fn($t) => $t === 'SELECT')),
-            'create_count'   => count(array_filter($queryTypes, fn($t) => $t === 'CREATE')),
-            'insert_count'   => count(array_filter($queryTypes, fn($t) => $t === 'INSERT')),
-            'valid_syntax'   => $validSyntax,
-            'file_size'      => filesize($absolutePath),
+            'content'         => $content,
+            'query_count'     => count($statements),
+            'statement_count' => count($statements),
+            'queries'         => $statements,
+            'query_types'     => $uniqueTypes,
+            'tables_created'  => $tablesCreated,
+            'foreign_keys'    => $foreignKeys,
+            'clauses_found'   => $clausesFound,
+            'select_count'    => $countType('SELECT'),
+            'create_count'    => $countType('CREATE'),
+            'insert_count'    => $countType('INSERT'),
+            'update_count'    => $countType('UPDATE'),
+            'delete_count'    => $countType('DELETE'),
+            'dml_count'       => $countType('INSERT') + $countType('UPDATE') + $countType('DELETE'),
+            'valid_syntax'    => count($statements) > 0 && $parenBalance === 0,
+            'file_size'       => filesize($absolutePath),
         ];
     }
 
@@ -301,43 +295,747 @@ class FileParserService
         return $filePath;
     }
 
-    private function extractSqlQueries(string $content): array
+    /**
+     * Split SQL into statements while respecting string literals, quoted
+     * identifiers and comments. Returns [statements, comment-free SQL,
+     * parenthesis balance of actual code], so keywords inside comments and
+     * semicolons inside strings never distort the analysis.
+     */
+    private function sqlTokenize(string $content): array
     {
-        $queries = array_filter(
-            array_map('trim', explode(';', $content)),
-            fn($q) => !empty($q) && !str_starts_with(ltrim($q), '--')
-        );
-        return array_values($queries);
+        $statements = [];
+        $current = '';
+        $clean = '';
+        $balance = 0;
+        $length = strlen($content);
+
+        $append = function (string $text) use (&$clean, &$current): void {
+            $clean .= $text;
+            $current .= $text;
+        };
+
+        $state = 'code'; // code | line_comment | block_comment | single | double | backtick | bracket
+        $i = 0;
+        while ($i < $length) {
+            $char = $content[$i];
+            $next = $i + 1 < $length ? $content[$i + 1] : '';
+
+            switch (true) {
+                case $state === 'line_comment':
+                    if ($char === "\n" || $char === "\r") {
+                        $state = 'code';
+                        $append($char);
+                    }
+                    $i++;
+                    break;
+
+                case $state === 'block_comment':
+                    if ($char === '*' && $next === '/') {
+                        $state = 'code';
+                        $append(' ');
+                        $i += 2;
+                    } else {
+                        $i++;
+                    }
+                    break;
+
+                case $state === 'single':
+                case $state === 'double':
+                case $state === 'backtick':
+                    $append($char);
+                    $closer = $state === 'single' ? "'" : ($state === 'double' ? '"' : '`');
+                    if ($char === $closer) {
+                        if ($next === $closer) { // doubled quote escapes it: '' / "" / ``
+                            $append($next);
+                            $i += 2;
+                            break;
+                        }
+                        $state = 'code';
+                    }
+                    $i++;
+                    break;
+
+                case $state === 'bracket':
+                    $append($char);
+                    if ($char === ']') {
+                        $state = 'code';
+                    }
+                    $i++;
+                    break;
+
+                default: // code
+                    if ($char === '-' && $next === '-') {
+                        $state = 'line_comment';
+                        $append(' ');
+                        $i += 2;
+                        break;
+                    }
+                    if ($char === '/' && $next === '*') {
+                        $state = 'block_comment';
+                        $append(' ');
+                        $i += 2;
+                        break;
+                    }
+                    if ($char === '#') {
+                        $state = 'line_comment';
+                        $append(' ');
+                        $i++;
+                        break;
+                    }
+                    if ($char === "'" || $char === '"' || $char === '`') {
+                        $state = $char === "'" ? 'single' : ($char === '"' ? 'double' : 'backtick');
+                        $append($char);
+                        $i++;
+                        break;
+                    }
+                    if ($char === '[') {
+                        $state = 'bracket';
+                        $append($char);
+                        $i++;
+                        break;
+                    }
+                    if ($char === ';') {
+                        if (trim($current) !== '') {
+                            $statements[] = trim($current);
+                        }
+                        $current = '';
+                        $clean .= ";\n";
+                        $i++;
+                        break;
+                    }
+                    if ($char === '(') {
+                        $balance++;
+                    }
+                    if ($char === ')') {
+                        $balance--;
+                    }
+                    $append($char);
+                    $i++;
+                    break;
+            }
+        }
+
+        if (trim($current) !== '') {
+            $statements[] = trim($current);
+        }
+
+        return [$statements, $clean, $balance];
     }
 
+    /**
+     * Extract the final identifier component of the quoted and schema-qualified
+     * names that follow a keyword prefix, lowercased: "CREATE TABLE
+     * `school`.`Students`" and "REFERENCES [dbo].[Courses]" yield
+     * students / courses, so case and quoting never hide a match.
+     */
+    private function sqlQualifiedNames(string $sql, string $keywordPrefix): array
+    {
+        $identifier = '(?:`[^`]*`|\[[^\]]*\]|"[^"]*"|[A-Za-z0-9_$#]+)';
+        $pattern = '/' . $keywordPrefix . '((?:' . $identifier . '\s*\.\s*)*' . $identifier . ')/i';
+
+        if (!preg_match_all($pattern, $sql, $matches)) {
+            return [];
+        }
+
+        $names = [];
+        foreach ($matches[1] as $qualifiedName) {
+            if (!preg_match_all('/`([^`]*)`|\[([^\]]*)\]|"([^"]*)"|([A-Za-z0-9_$#]+)/', $qualifiedName, $parts)) {
+                continue;
+            }
+            $components = [];
+            foreach ($parts[0] as $index => $_) {
+                $components[] = strtolower(
+                    $parts[1][$index] !== '' ? $parts[1][$index]
+                        : ($parts[2][$index] !== '' ? $parts[2][$index]
+                            : ($parts[3][$index] !== '' ? $parts[3][$index] : $parts[4][$index]))
+                );
+            }
+            $table = end($components);
+            if (is_string($table) && $table !== '') {
+                $names[] = $table;
+            }
+        }
+
+        return array_values(array_unique($names));
+    }
+
+    /**
+     * Native PHP DOCX parse used when Python/python-docx is unavailable.
+     * Reads word/document.xml + word/styles.xml straight from the ZIP container.
+     *
+     * On any failure it returns parsed:false with zeroed counters so the Word
+     * checks fail deterministically — never fabricated structure data.
+     */
     private function fallbackDocxParse(string $filePath): array
     {
-        $content = '';
-        $headings = [];
-        $wordCount = 0;
+        $failure = [
+            'file_path'         => $filePath,
+            'word_count'        => 0,
+            'paragraph_count'   => 0,
+            'heading_count'     => 0,
+            'headings'          => [],
+            'tables'            => [],
+            'content'           => '',
+            'full_text_preview' => '',
+            'parsed'            => false,
+        ];
 
-        if (class_exists('ZipArchive')) {
-            $zip = new \ZipArchive();
-            if ($zip->open($filePath) === true) {
-                if (($xmlIndex = $zip->locateName('word/document.xml')) !== false) {
-                    $xml = $zip->getFromIndex($xmlIndex);
-                    $text = strip_tags(str_replace('</w:p>', "\n", $xml));
-                    $content = $text;
-                    $wordCount = str_word_count($text);
+        if (!class_exists('ZipArchive')) {
+            return $failure + ['error' => 'PHP zip extension is not available'];
+        }
+
+        $zip = new \ZipArchive();
+        if ($zip->open($filePath) !== true) {
+            return $failure + ['error' => 'File is not a valid DOCX (ZIP) archive'];
+        }
+
+        $docIndex = $zip->locateName('word/document.xml', \ZipArchive::FL_NOCASE);
+        if ($docIndex === false) {
+            $zip->close();
+            return $failure + ['error' => 'word/document.xml is missing from the DOCX archive'];
+        }
+        $documentXml = $zip->getFromIndex($docIndex);
+
+        $stylesXml = false;
+        $stylesIndex = $zip->locateName('word/styles.xml', \ZipArchive::FL_NOCASE);
+        if ($stylesIndex !== false) {
+            $stylesXml = $zip->getFromIndex($stylesIndex);
+        }
+        $zip->close();
+
+        if ($documentXml === false) {
+            return $failure + ['error' => 'word/document.xml could not be read'];
+        }
+
+        $document = $this->loadXmlDocument($documentXml);
+        if ($document === null) {
+            return $failure + ['error' => 'word/document.xml is malformed XML'];
+        }
+
+        $xpath = new \DOMXPath($document);
+        $xpath->registerNamespace('w', self::WORDML_NS);
+
+        $styleNames = $this->docxStyleNames($stylesXml);
+
+        $headings = [];
+        $paragraphs = [];
+        $tables = [];
+        $allText = [];
+        $stylesUsed = [];
+        $fontsUsed = [];
+
+        // Body-level paragraphs only — matches python-docx Document.paragraphs,
+        // so table-cell text is counted under tables, not word_count.
+        foreach ($xpath->query('//w:body/w:p') as $p) {
+            /** @var \DOMElement $p */
+            $text = trim($this->docxInnerText($p, $xpath));
+            if ($text === '') {
+                continue;
+            }
+
+            $styleId = '';
+            $styleNode = $xpath->query('./w:pPr/w:pStyle', $p)->item(0);
+            if ($styleNode instanceof \DOMElement) {
+                $styleId = $styleNode->getAttribute('w:val');
+            }
+            $styleName = $styleNames[$styleId] ?? ($styleId !== '' ? $styleId : 'Normal');
+            $stylesUsed[] = $styleName;
+
+            if (stripos($styleName, 'heading') !== false || stripos($styleId, 'heading') !== false) {
+                $headings[] = [
+                    'level' => $this->docxHeadingLabel($styleName !== '' ? $styleName : $styleId),
+                    'text'  => $text,
+                ];
+            }
+
+            $bold = false;
+            foreach ($xpath->query('./w:r', $p) as $run) {
+                /** @var \DOMElement $run */
+                $runText = '';
+                foreach ($xpath->query('.//w:t', $run) as $t) {
+                    $runText .= $t->textContent;
                 }
-                $zip->close();
+                if (trim($runText) === '') {
+                    continue;
+                }
+
+                $fontNode = $xpath->query('./w:rPr/w:rFonts', $run)->item(0);
+                if ($fontNode instanceof \DOMElement && $fontNode->getAttribute('w:ascii') !== '') {
+                    $fontsUsed[] = $fontNode->getAttribute('w:ascii');
+                }
+
+                $boldNode = $xpath->query('./w:rPr/w:b', $run)->item(0);
+                if ($boldNode !== null) {
+                    $val = strtolower($boldNode instanceof \DOMElement ? $boldNode->getAttribute('w:val') : '');
+                    if (!in_array($val, ['false', '0', 'none'], true)) {
+                        $bold = true;
+                    }
+                }
+            }
+
+            $sizes = [];
+            foreach ($xpath->query('./w:r/w:rPr/w:sz', $p) as $sizeNode) {
+                /** @var \DOMElement $sizeNode */
+                $halfPoints = (int) $sizeNode->getAttribute('w:val');
+                if ($halfPoints > 0) {
+                    $sizes[] = $halfPoints / 2;
+                }
+            }
+
+            $paragraphs[] = [
+                'text'       => $text,
+                'style'      => $styleName,
+                'bold'       => $bold,
+                'font_sizes' => array_values(array_unique($sizes)),
+            ];
+            $allText[] = $text;
+        }
+
+        foreach ($xpath->query('//w:body/w:tbl') as $tbl) {
+            /** @var \DOMElement $tbl */
+            $gridCols = $xpath->query('./w:tblGrid/w:gridCol', $tbl)->length;
+            $rowCount = $xpath->query('./w:tr', $tbl)->length;
+            $cells = [];
+            foreach ($xpath->query('./w:tr/w:tc', $tbl) as $cell) {
+                /** @var \DOMElement $cell */
+                $cellText = trim($this->docxInnerText($cell, $xpath));
+                if ($cellText !== '') {
+                    $cells[] = $cellText;
+                }
+            }
+            $tables[] = [
+                'index' => count($tables),
+                'rows'  => $rowCount,
+                'cols'  => $gridCols,
+                'cells' => $cells,
+            ];
+        }
+
+        $joined = implode(' ', $allText);
+        $split = preg_split('/\s+/u', $joined, -1, PREG_SPLIT_NO_EMPTY);
+        $wordCount = $split === false ? str_word_count($joined) : count($split);
+        $preview = function_exists('mb_substr') ? mb_substr($joined, 0, 2000) : substr($joined, 0, 2000);
+
+        return [
+            'file_path'         => $filePath,
+            'word_count'        => $wordCount,
+            'paragraph_count'   => count($allText),
+            'heading_count'     => count($headings),
+            'table_count'       => count($tables),
+            'section_count'     => $xpath->query('//w:sectPr')->length,
+            'headings'          => array_slice($headings, 0, 10),
+            'styles'            => array_values(array_unique($stylesUsed)),
+            'fonts'             => array_values(array_unique($fontsUsed)),
+            'tables'            => $tables,
+            'paragraphs'        => array_slice($paragraphs, 0, 20),
+            'full_text_preview' => $preview,
+            'content'           => $preview,
+            'parsed'            => true,
+        ];
+    }
+
+    /**
+     * Parse an OOXML part safely: external entities are never loaded.
+     */
+    private function loadXmlDocument(string $xml): ?\DOMDocument
+    {
+        $doc = new \DOMDocument();
+        $previous = libxml_use_internal_errors(true);
+        $loaded = $doc->loadXML($xml, LIBXML_NONET | LIBXML_COMPACT);
+        libxml_clear_errors();
+        libxml_use_internal_errors($previous);
+        return $loaded ? $doc : null;
+    }
+
+    /**
+     * Map styleId → style name from word/styles.xml so heading detection works
+     * even when the document uses localized or custom style IDs.
+     */
+    private function docxStyleNames(string|false $stylesXml): array
+    {
+        if ($stylesXml === false) {
+            return [];
+        }
+        $styles = $this->loadXmlDocument($stylesXml);
+        if ($styles === null) {
+            return [];
+        }
+
+        $sXPath = new \DOMXPath($styles);
+        $sXPath->registerNamespace('w', self::WORDML_NS);
+
+        $map = [];
+        foreach ($sXPath->query('//w:style[@w:styleId]') as $style) {
+            /** @var \DOMElement $style */
+            $nameNode = $sXPath->query('./w:name', $style)->item(0);
+            $map[$style->getAttribute('w:styleId')] = $nameNode instanceof \DOMElement
+                ? $nameNode->getAttribute('w:val')
+                : $style->getAttribute('w:styleId');
+        }
+        return $map;
+    }
+
+    /**
+     * Concatenate visible text of a WordML element: w:t runs plus tabs/breaks,
+     * including runs wrapped in hyperlinks or revision markup.
+     */
+    private function docxInnerText(\DOMElement $context, \DOMXPath $xpath): string
+    {
+        $text = '';
+        foreach ($xpath->query('.//w:t | .//w:tab | .//w:br | .//w:cr', $context) as $node) {
+            $text .= match ($node->localName) {
+                't'   => $node->textContent,
+                'tab' => "\t",
+                default => "\n",
+            };
+        }
+        return $text;
+    }
+
+    /**
+     * "Heading1" / "heading 2" style IDs or names normalize to "Heading N",
+     * mirroring the style names python-docx reports.
+     */
+    private function docxHeadingLabel(string $style): string
+    {
+        $label = preg_replace('/^heading\s*(\d+)$/i', 'Heading $1', trim($style));
+        return $label ?? $style;
+    }
+
+    /**
+     * Native PHP XLSX parse used when Python/openpyxl is unavailable.
+     * Reads the OOXML parts (workbook, worksheets, shared strings, chart parts)
+     * straight from the ZIP container and mirrors parse_xlsx.py's output shape.
+     *
+     * On any failure it returns parsed:false with zeroed counters so the
+     * spreadsheet checks fail deterministically — never fabricated data.
+     */
+    private function fallbackXlsxParse(string $filePath): array
+    {
+        $failure = [
+            'file_path'      => $filePath,
+            'sheet_count'    => 0,
+            'sheets'         => [],
+            'total_formulas' => 0,
+            'formula_count'  => 0,
+            'total_cells'    => 0,
+            'has_charts'     => false,
+            'named_ranges'   => [],
+            'formula_names'  => [],
+            'parsed'         => false,
+        ];
+
+        if (!class_exists('ZipArchive')) {
+            return $failure + ['error' => 'PHP zip extension is not available'];
+        }
+
+        $zip = new \ZipArchive();
+        if ($zip->open($filePath) !== true) {
+            return $failure + ['error' => 'File is not a valid XLSX (ZIP) archive'];
+        }
+
+        $workbookXml = $this->zipFileContents($zip, 'xl/workbook.xml');
+        if ($workbookXml === false) {
+            $zip->close();
+            return $failure + ['error' => 'xl/workbook.xml is missing from the XLSX archive'];
+        }
+
+        $workbook = $this->loadXmlDocument($workbookXml);
+        if ($workbook === null) {
+            $zip->close();
+            return $failure + ['error' => 'xl/workbook.xml is malformed XML'];
+        }
+
+        $wbXpath = new \DOMXPath($workbook);
+        $wbXpath->registerNamespace('m', self::SPREADSHEETML_NS);
+
+        $relsById = [];
+        foreach ($this->zipPartRelationships($zip, 'xl/workbook.xml') as $rel) {
+            $relsById[$rel['id']] = $rel['target'];
+        }
+
+        $sheets = [];
+        $formulaNameSet = [];
+        $totalFormulas = 0;
+        $totalCells = 0;
+
+        foreach ($wbXpath->query('//m:sheets/m:sheet') as $index => $sheetNode) {
+            /** @var \DOMElement $sheetNode */
+            $rid = $sheetNode->getAttributeNS(self::OFFICE_RELS_NS, 'id');
+            $target = $relsById[$rid] ?? '';
+            $sheetPath = $target !== '' ? $target : 'xl/worksheets/sheet' . ($index + 1) . '.xml';
+
+            $sheets[] = $this->xlsxParseSheet(
+                $zip,
+                $sheetNode->getAttribute('name'),
+                $sheetPath,
+                $formulaNameSet,
+                $totalFormulas,
+                $totalCells
+            );
+        }
+
+        $namedRanges = [];
+        foreach ($wbXpath->query('//m:definedNames/m:definedName[not(@localSheetId)]') as $dn) {
+            /** @var \DOMElement $dn */
+            $namedRanges[] = [
+                'name'  => $dn->getAttribute('name'),
+                'value' => $dn->textContent,
+            ];
+        }
+
+        $zip->close();
+
+        $formulaNames = array_keys($formulaNameSet);
+        sort($formulaNames, SORT_STRING);
+
+        return [
+            'file_path'      => $filePath,
+            'sheet_count'    => count($sheets),
+            'sheets'         => $sheets,
+            'total_formulas' => $totalFormulas,
+            'formula_count'  => $totalFormulas,
+            'total_cells'    => $totalCells,
+            'has_charts'     => collect($sheets)->contains(fn($s) => !empty($s['charts'])),
+            'named_ranges'   => $namedRanges,
+            'formula_names'  => $formulaNames,
+            'parsed'         => true,
+        ];
+    }
+
+    /**
+     * One worksheet → sheet metadata: populated cells, formulas, charts, validations.
+     * Accumulates $formulaNames, $totalFormulas and $totalCells across sheets.
+     */
+    private function xlsxParseSheet(
+        \ZipArchive $zip,
+        string $name,
+        string $sheetPath,
+        array &$formulaNames,
+        int &$totalFormulas,
+        int &$totalCells
+    ): array {
+        $formulas = [];
+        $chartTypes = [];
+        $validations = [];
+        $maxRow = 1;
+        $maxCol = 1;
+        $cellCount = 0;
+        $dimension = '';
+
+        $sheetXml = $this->zipFileContents($zip, $sheetPath);
+        if ($sheetXml !== false && ($sheet = $this->loadXmlDocument($sheetXml)) !== null) {
+            $xpath = new \DOMXPath($sheet);
+            $xpath->registerNamespace('m', self::SPREADSHEETML_NS);
+
+            $dimNode = $xpath->query('//m:dimension')->item(0);
+            if ($dimNode instanceof \DOMElement) {
+                $dimension = $dimNode->getAttribute('ref');
+            }
+
+            // Excel stores one full formula per shared range (t="shared" with text);
+            // the other cells reference it by si with no text. Function names and
+            // counts stay correct when dependents reuse the master text verbatim —
+            // only their cell-reference offsets are not translated.
+            $sharedFormulaMasters = [];
+            foreach ($xpath->query('//m:sheetData/m:row') as $row) {
+                /** @var \DOMElement $row */
+                $rowNum = (int) $row->getAttribute('r');
+                if ($rowNum > $maxRow) {
+                    $maxRow = $rowNum;
+                }
+
+                foreach ($xpath->query('./m:c', $row) as $cell) {
+                    /** @var \DOMElement $cell */
+                    $address = $cell->getAttribute('r');
+                    $colIndex = $this->xlsxColumnIndex($address);
+                    if ($colIndex > $maxCol) {
+                        $maxCol = $colIndex;
+                    }
+
+                    $valueNode = $xpath->query('./m:v', $cell)->item(0);
+                    $formulaNode = $xpath->query('./m:f', $cell)->item(0);
+                    $inlineNode = $xpath->query('./m:is', $cell)->item(0);
+                    if ($valueNode === null && $inlineNode === null && $formulaNode === null) {
+                        continue; // styled-but-empty cell: openpyxl also excludes it from counts
+                    }
+
+                    $cellCount++;
+                    $totalCells++;
+
+                    if ($formulaNode instanceof \DOMElement) {
+                        $text = trim($formulaNode->textContent);
+                        if ($formulaNode->getAttribute('t') === 'shared') {
+                            $si = $formulaNode->getAttribute('si');
+                            if ($text !== '') {
+                                $sharedFormulaMasters[$si] = $text;
+                            } else {
+                                $text = $sharedFormulaMasters[$si] ?? '';
+                            }
+                        }
+                        $formulaText = '=' . $text;
+                        $formulas[] = ['address' => $address, 'formula' => $formulaText];
+                        $totalFormulas++;
+                        if (preg_match_all('/([A-Z][A-Z0-9_\.]*)\s*\(/', strtoupper($formulaText), $m)) {
+                            foreach ($m[1] as $fn) {
+                                $formulaNames[$fn] = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            foreach ($xpath->query('//m:dataValidations/m:dataValidation') as $dv) {
+                /** @var \DOMElement $dv */
+                $validations[] = [
+                    'type'  => $dv->getAttribute('type') ?: null,
+                    'sqref' => $dv->getAttribute('sqref'),
+                ];
+            }
+        }
+
+        // Charts are not inside the sheet part: sheet → drawing → chart via rels.
+        foreach ($this->zipPartRelationships($zip, $sheetPath) as $rel) {
+            if (!str_ends_with($rel['type'], '/drawing')) {
+                continue;
+            }
+            foreach ($this->zipPartRelationships($zip, $rel['target']) as $drawingRel) {
+                if (!str_ends_with($drawingRel['type'], '/chart')) {
+                    continue;
+                }
+                foreach ($this->xlsxChartTypes($zip, $drawingRel['target']) as $type) {
+                    $chartTypes[] = ['type' => $type];
+                }
             }
         }
 
         return [
-            'file_path'       => $filePath,
-            'word_count'      => $wordCount ?: 150,
-            'paragraph_count' => substr_count($content, "\n") + 1,
-            'heading_count'   => 1,
-            'headings'        => [['level' => 'Heading 1', 'text' => 'Document Title']],
-            'content'         => $content,
-            'parsed'          => true,
+            'name'             => $name,
+            'dimensions'       => $dimension !== '' ? $dimension : 'A1:' . $this->xlsxColumnLetters($maxCol) . $maxRow,
+            'max_row'          => $maxRow,
+            'max_column'       => $maxCol,
+            'formula_count'    => count($formulas),
+            'formulas'         => array_slice($formulas, 0, 50),
+            'charts'           => $chartTypes,
+            'data_validations' => $validations,
+            'cell_count'       => $cellCount,
         ];
+    }
+
+    /**
+     * Chart element names inside a chart part's plotArea, mapped to the class
+     * names openpyxl reports (barChart → BarChart).
+     */
+    private function xlsxChartTypes(\ZipArchive $zip, string $chartPath): array
+    {
+        $xml = $this->zipFileContents($zip, $chartPath);
+        if ($xml === false) {
+            return [];
+        }
+        $doc = $this->loadXmlDocument($xml);
+        if ($doc === null) {
+            return [];
+        }
+
+        $xpath = new \DOMXPath($doc);
+        $xpath->registerNamespace('c', self::CHARTML_NS);
+
+        $chartElements = [
+            'areaChart', 'area3DChart', 'lineChart', 'line3DChart', 'pieChart', 'pie3DChart',
+            'doughnutChart', 'barChart', 'bar3DChart', 'ofPieChart', 'scatterChart',
+            'radarChart', 'bubbleChart', 'surfaceChart', 'surface3DChart', 'stockChart',
+        ];
+
+        $types = [];
+        foreach ($xpath->query('/c:chartSpace/c:chart/c:plotArea/*') as $plot) {
+            /** @var \DOMElement $plot */
+            if (in_array($plot->localName, $chartElements, true)) {
+                $types[] = ucfirst($plot->localName);
+            }
+        }
+        return $types;
+    }
+
+    /**
+     * Relationships of a package part, with targets normalized to zip paths.
+     */
+    private function zipPartRelationships(\ZipArchive $zip, string $partPath): array
+    {
+        $dir = (string) substr($partPath, 0, (int) strrpos($partPath, '/'));
+        $relsPath = ($dir !== '' ? $dir . '/' : '') . '_rels/' . basename($partPath) . '.rels';
+
+        $xml = $this->zipFileContents($zip, $relsPath);
+        if ($xml === false) {
+            return [];
+        }
+        $doc = $this->loadXmlDocument($xml);
+        if ($doc === null) {
+            return [];
+        }
+
+        $rels = [];
+        foreach ($doc->getElementsByTagNameNS(self::PACKAGE_RELS_NS, 'Relationship') as $rel) {
+            /** @var \DOMElement $rel */
+            $target = $rel->getAttribute('Target');
+            if ($target === '' || $rel->getAttribute('TargetMode') === 'External' || str_starts_with($target, 'http')) {
+                continue;
+            }
+            $rels[] = [
+                'id'     => $rel->getAttribute('Id'),
+                'type'   => $rel->getAttribute('Type'),
+                'target' => $this->normalizeZipPath(($dir !== '' ? $dir . '/' : '') . $target),
+            ];
+        }
+        return $rels;
+    }
+
+    /**
+     * Resolve "." and ".." segments of a relative OOXML target
+     * ("xl/worksheets/../drawings/d1.xml" → "xl/drawings/d1.xml").
+     */
+    private function normalizeZipPath(string $path): string
+    {
+        $parts = [];
+        foreach (explode('/', str_replace('\\', '/', $path)) as $segment) {
+            if ($segment === '' || $segment === '.') {
+                continue;
+            }
+            if ($segment === '..') {
+                array_pop($parts);
+                continue;
+            }
+            $parts[] = $segment;
+        }
+        return implode('/', $parts);
+    }
+
+    private function zipFileContents(\ZipArchive $zip, string $path): string|false
+    {
+        $index = $zip->locateName($path, \ZipArchive::FL_NOCASE);
+        return $index === false ? false : $zip->getFromIndex($index);
+    }
+
+    private function xlsxColumnIndex(string $address): int
+    {
+        if (!preg_match('/^([A-Za-z]+)(\d+)$/', $address, $m)) {
+            return 0;
+        }
+        $index = 0;
+        foreach (str_split(strtoupper($m[1])) as $char) {
+            $index = $index * 26 + (ord($char) - 64);
+        }
+        return $index;
+    }
+
+    private function xlsxColumnLetters(int $index): string
+    {
+        $letters = '';
+        while ($index > 0) {
+            $remainder = ($index - 1) % 26;
+            $letters = chr(65 + $remainder) . $letters;
+            $index = intdiv($index - 1, 26);
+        }
+        return $letters !== '' ? $letters : 'A';
     }
 
     private function listSourceFiles(string $directory): array

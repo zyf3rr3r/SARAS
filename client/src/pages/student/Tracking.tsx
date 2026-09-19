@@ -22,6 +22,7 @@ import {
 import { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { useLocation, useSearchParams, Link } from "wouter";
 import { toast } from "sonner";
+import { getEcho } from "@/lib/echo";
 
 const ASSESSMENT_DOMAINS: Record<
   string,
@@ -92,7 +93,9 @@ export default function TrackingPage() {
   const [loading, setLoading] = useState(true);
   const [submissions, setSubmissions] = useState<any[]>([]);
   const [activeFilter, setActiveFilter] = useState<string>("all");
+  const [liveConnected, setLiveConnected] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const unsubscribeRef = useRef<(() => void) | null>(null);
 
   // Sync state if URL query params change (e.g. browser back/forward or direct navigation)
   useEffect(() => {
@@ -149,7 +152,42 @@ export default function TrackingPage() {
     if (submissionId) {
       setLoading(true);
       fetchStatus(submissionId);
+
+      // Fallback polling: 5s interval while the WebSocket is not connected.
       pollRef.current = setInterval(() => fetchStatus(submissionId), 5000);
+
+      // Real-time push: subscribe to the private grading channel. When the
+      // socket connects, the poll stops; every pipeline stage pushes an
+      // event and the page re-fetches once on arrival.
+      const echo = getEcho();
+      if (echo) {
+        const channel = echo.private(`submissions.${submissionId}`);
+        channel.listen(".grading.status", () => fetchStatus(submissionId));
+
+        const pusher = (
+          echo.connector as { pusher?: { connection: { state: string; bind: (event: string, cb: (update: { current: string }) => void) => void; unbind: (event: string, cb: (update: { current: string }) => void) => void } } }
+        ).pusher;
+        if (pusher) {
+          const onStateChange = ({ current }: { current: string }) => {
+            setLiveConnected(current === "connected");
+            if (current === "connected" && pollRef.current) {
+              clearInterval(pollRef.current);
+              pollRef.current = null;
+            }
+          };
+          pusher.connection.bind("state_change", onStateChange);
+          setLiveConnected(pusher.connection.state === "connected");
+          if (pusher.connection.state === "connected" && pollRef.current) {
+            clearInterval(pollRef.current);
+            pollRef.current = null;
+          }
+
+          unsubscribeRef.current = () => {
+            pusher.connection.unbind("state_change", onStateChange);
+            echo.leave(`submissions.${submissionId}`);
+          };
+        }
+      }
     } else {
       setLoading(true);
       submissionsApi
@@ -170,7 +208,15 @@ export default function TrackingPage() {
           setLoading(false);
         });
     }
-    return () => { if (pollRef.current) clearInterval(pollRef.current); };
+    return () => {
+      if (pollRef.current) {
+        clearInterval(pollRef.current);
+        pollRef.current = null;
+      }
+      unsubscribeRef.current?.();
+      unsubscribeRef.current = null;
+      setLiveConnected(false);
+    };
   }, [submissionId]);
 
   // Stop polling once graded
@@ -483,6 +529,17 @@ export default function TrackingPage() {
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Pipeline Stepper */}
         <div className="lg:col-span-2 space-y-2.5">
+          <div className="flex items-center justify-between px-1">
+            <h3 className="text-sm font-bold text-[#1D2433]">Grading Pipeline</h3>
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                liveConnected ? "bg-[#0A6B0A]/10 text-[#0A6B0A]" : "bg-[#F1F5F9] text-[#667085]"
+              }`}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${liveConnected ? "bg-[#0A6B0A]" : "bg-[#94A3B8]"}`} />
+              {liveConnected ? "Live updates" : "Polling updates"}
+            </span>
+          </div>
           {PIPELINE_STEPS.map((step, i) => {
             const done = i < currentStep;
             const active = i === currentStep;

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\GradingStatusUpdated;
 use App\Jobs\ProcessGradingJob;
 use App\Models\AiAssessment;
 use App\Models\AuditLog;
@@ -32,6 +33,7 @@ class GradingController extends Controller
     {
         $submission = Submission::with('files', 'exam')->findOrFail($id);
         $submission->update(['status' => 'checking']);
+        event(new GradingStatusUpdated($submission));
         DeterministicCheck::where('submission_id', $id)->delete();
 
         $criteria = $this->getRubricCriteria($submission);
@@ -50,6 +52,7 @@ class GradingController extends Controller
         }
 
         $submission->update(['status' => 'checked']);
+        event(new GradingStatusUpdated($submission));
         AuditLog::create([
             'user_id'       => auth('api')->id() ?? $submission->student_id,
             'action'        => 'run_checks',
@@ -71,6 +74,7 @@ class GradingController extends Controller
     {
         $submission = Submission::with('files', 'deterministicChecks', 'exam')->findOrFail($id);
         $submission->update(['status' => 'ai_grading']);
+        event(new GradingStatusUpdated($submission));
 
         $modelMap = [
             'word'        => 'llama3.1',
@@ -131,6 +135,7 @@ class GradingController extends Controller
         );
 
         $submission->update(['status' => 'provisional']);
+        event(new GradingStatusUpdated($submission));
         AuditLog::create([
             'user_id'       => auth('api')->id() ?? $submission->student_id,
             'action'        => 'run_ai_assessment',
@@ -161,6 +166,7 @@ class GradingController extends Controller
         }
 
         $submission->update(['status' => 'queued']);
+        event(new GradingStatusUpdated($submission));
 
         ProcessGradingJob::dispatch($id);
 
@@ -201,6 +207,7 @@ class GradingController extends Controller
             'confirmed_at'     => now(),
         ]);
         $submission->update(['status' => 'graded']);
+        event(new GradingStatusUpdated($submission));
         AuditLog::create([
             'user_id'       => auth('api')->id(),
             'action'        => 'confirm_score',
@@ -427,11 +434,38 @@ class GradingController extends Controller
         $selectPassed = $selectCount > 0 || in_array('SELECT', $typesFound);
         $selectMsg = $selectPassed ? "SELECT queries verified ({$selectCount} found)" : "No SELECT data retrieval queries found";
 
+        // Required Queries / DML (rule_config: required_queries)
+        $clausesFound = $parsed['clauses_found'] ?? [];
+        $missingQueries = [];
+        if (!empty($requiredQueries)) {
+            $sqlHaystack = strtoupper(implode("\n", $parsed['queries'] ?? []));
+            foreach ($requiredQueries as $rq) {
+                $token = strtoupper(trim((string) $rq));
+                if ($token === '') {
+                    continue;
+                }
+                $inTypes = in_array($token, $typesFound, true);
+                $inClauses = in_array(str_replace(' ', '_', $token), $clausesFound, true);
+                $inContent = preg_match('/\b' . preg_quote($token, '/') . '\b/', $sqlHaystack) === 1;
+                if (!$inTypes && !$inClauses && !$inContent) {
+                    $missingQueries[] = $token;
+                }
+            }
+            $queriesPassed = empty($missingQueries);
+            $queriesMsg = $queriesPassed
+                ? 'All required queries (' . implode(', ', $requiredQueries) . ') verified'
+                : 'Missing required queries: ' . implode(', ', $missingQueries);
+        } else {
+            $queriesPassed = true;
+            $queriesMsg = 'Required query check skipped';
+        }
+
         return $this->storeChecks($subId, [
             'query_syntax'      => [$syntaxPassed, $syntaxMsg, ['statement_count' => $parsed['statement_count'] ?? 0]],
             'schema_compliance' => [$tablePassed, $tableMsg, ['created_tables' => $createdTables, 'missing_tables' => $missingTables]],
             'foreign_keys'      => [$fkPassed, $fkMsg, ['foreign_keys' => $foreignKeys]],
             'select_statements' => [$selectPassed, $selectMsg, ['select_count' => $selectCount, 'query_types' => $typesFound]],
+            'required_queries'  => [$queriesPassed, $queriesMsg, ['required' => $requiredQueries, 'missing' => $missingQueries]],
         ]);
     }
 

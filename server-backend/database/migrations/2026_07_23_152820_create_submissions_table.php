@@ -12,7 +12,7 @@ return new class extends Migration
             $table->foreignId('student_id')->constrained('users')->cascadeOnDelete();
             $table->foreignId('exam_id')->constrained('exams')->cascadeOnDelete();
             $table->enum('skill_area', ['word', 'spreadsheet', 'programming', 'database']);
-            $table->enum('status', ['submitted', 'processing', 'checks_done', 'ai_done', 'provisional', 'faculty_review', 'flagged', 'graded'])->default('submitted');
+            $table->enum('status', ['submitted', 'queued', 'processing', 'checking', 'checked', 'checks_done', 'ai_grading', 'ai_done', 'provisional', 'faculty_review', 'flagged', 'graded', 'grading_failed'])->default('submitted');
             $table->timestamp('submitted_at')->nullable();
             $table->timestamps();
         });

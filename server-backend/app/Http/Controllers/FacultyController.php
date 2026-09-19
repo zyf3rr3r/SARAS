@@ -1,6 +1,7 @@
 <?php
 namespace App\Http\Controllers;
 
+use App\Events\GradingStatusUpdated;
 use App\Models\Submission;
 use App\Models\FinalScore;
 use App\Models\AuditLog;
@@ -48,6 +49,7 @@ class FacultyController extends Controller
         ]);
 
         $submission->update(['status' => 'graded']);
+        event(new GradingStatusUpdated($submission));
 
         AuditLog::create([
             'user_id'       => auth('api')->id(),

@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Events\GradingStatusUpdated;
 use App\Models\AiAssessment;
 use App\Models\AuditLog;
 use App\Models\DeterministicCheck;
@@ -37,6 +38,7 @@ class ProcessGradingJob implements ShouldQueue
 
         // ── Step 1: Deterministic Checks ──────────────────────────────────────
         $submission->update(['status' => 'checking']);
+        event(new GradingStatusUpdated($submission));
         DeterministicCheck::where('submission_id', $this->submissionId)->delete();
 
         $criteria = $this->getRubricCriteria($submission);
@@ -53,10 +55,12 @@ class ProcessGradingJob implements ShouldQueue
         }
 
         $submission->update(['status' => 'checked']);
+        event(new GradingStatusUpdated($submission));
 
         // ── Step 2: AI Assessment ─────────────────────────────────────────────
         $submission->load('deterministicChecks');
         $submission->update(['status' => 'ai_grading']);
+        event(new GradingStatusUpdated($submission));
 
         $modelMap = [
             'word'        => 'llama3.1',
@@ -117,6 +121,7 @@ class ProcessGradingJob implements ShouldQueue
         );
 
         $submission->update(['status' => 'provisional']);
+        event(new GradingStatusUpdated($submission));
 
         AuditLog::create([
             'user_id'       => $submission->student_id,
@@ -130,7 +135,11 @@ class ProcessGradingJob implements ShouldQueue
     public function failed(\Throwable $exception): void
     {
         Log::error("ProcessGradingJob failed for submission {$this->submissionId}: " . $exception->getMessage());
-        Submission::where('id', $this->submissionId)->update(['status' => 'grading_failed']);
+        $failed = Submission::find($this->submissionId);
+        $failed?->update(['status' => 'grading_failed']);
+        if ($failed) {
+            event(new GradingStatusUpdated($failed));
+        }
     }
 
     // ── Word Checks ───────────────────────────────────────────────────────────
@@ -309,6 +318,7 @@ class ProcessGradingJob implements ShouldQueue
         $ruleConfig = $this->extractRuleConfig($criteria);
         $requiredTables = $ruleConfig['required_tables'] ?? [];
         $requireForeignKeys = $ruleConfig['require_foreign_keys'] ?? false;
+        $requiredQueries = $ruleConfig['required_queries'] ?? [];
 
         $createdTables = $parsed['tables_created'] ?? [];
         $missingTables = [];
@@ -343,11 +353,38 @@ class ProcessGradingJob implements ShouldQueue
         $selectPassed = $selectCount > 0 || in_array('SELECT', $typesFound);
         $selectMsg = $selectPassed ? "SELECT queries verified ({$selectCount} found)" : "No SELECT data retrieval queries found";
 
+        // Required Queries / DML (rule_config: required_queries)
+        $clausesFound = $parsed['clauses_found'] ?? [];
+        $missingQueries = [];
+        if (!empty($requiredQueries)) {
+            $sqlHaystack = strtoupper(implode("\n", $parsed['queries'] ?? []));
+            foreach ($requiredQueries as $rq) {
+                $token = strtoupper(trim((string) $rq));
+                if ($token === '') {
+                    continue;
+                }
+                $inTypes = in_array($token, $typesFound, true);
+                $inClauses = in_array(str_replace(' ', '_', $token), $clausesFound, true);
+                $inContent = preg_match('/\b' . preg_quote($token, '/') . '\b/', $sqlHaystack) === 1;
+                if (!$inTypes && !$inClauses && !$inContent) {
+                    $missingQueries[] = $token;
+                }
+            }
+            $queriesPassed = empty($missingQueries);
+            $queriesMsg = $queriesPassed
+                ? 'All required queries (' . implode(', ', $requiredQueries) . ') verified'
+                : 'Missing required queries: ' . implode(', ', $missingQueries);
+        } else {
+            $queriesPassed = true;
+            $queriesMsg = 'Required query check skipped';
+        }
+
         $this->storeChecks($subId, [
             'query_syntax'      => [$syntaxPassed, $syntaxMsg, ['statement_count' => $parsed['statement_count'] ?? 0]],
             'schema_compliance' => [$tablePassed, $tableMsg, ['created_tables' => $createdTables, 'missing_tables' => $missingTables]],
             'foreign_keys'      => [$fkPassed, $fkMsg, ['foreign_keys' => $foreignKeys]],
             'select_statements' => [$selectPassed, $selectMsg, ['select_count' => $selectCount, 'query_types' => $typesFound]],
+            'required_queries'  => [$queriesPassed, $queriesMsg, ['required' => $requiredQueries, 'missing' => $missingQueries]],
         ]);
     }
 

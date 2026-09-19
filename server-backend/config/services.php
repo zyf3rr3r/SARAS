@@ -28,6 +28,11 @@ return [
         'key' => env('RESEND_KEY'),
     ],
 
+    'judge0' => [
+        'url'     => env('JUDGE0_URL', 'http://localhost:2358'),
+        'api_key' => env('JUDGE0_API_KEY'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),
