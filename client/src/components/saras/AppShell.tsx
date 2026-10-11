@@ -1,20 +1,26 @@
-/** SARAS app shell — 260px sidebar in Primary Dark #1E3576, topbar with search/bell/avatar.
- * Active nav = yellow accent per spec. Mobile: hamburger menu opens a slide-in drawer.
- * User info and role are read from AuthContext — role/title props are optional. */
 import NotificationDropdown from "@/components/saras/NotificationDropdown";
+import SchoolYearSelector from "@/components/saras/SchoolYearSelector";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { SARAS_LOGO, SARAS_MARK } from "@/lib/constants";
 import { useAuth } from "@/contexts/AuthContext";
 import { cn } from "@/lib/utils";
 import {
   LayoutDashboard, Upload, ListChecks, Award, ClipboardCheck,
   SlidersHorizontal, BarChart3, DoorOpen, FolderCog, ScrollText,
-  Search, LogOut, FileText, Menu, X, Users,
+  Search, LogOut, FileText, Menu, X, Users, ChevronDown, User, ShieldCheck,
 } from "lucide-react";
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
 
-export type Role = "student" | "faculty" | "admin";
+export type Role = "student" | "proctor" | "admin";
 
 const nav: Record<Role, { label: string; path: string; icon: any }[]> = {
   student: [
@@ -23,11 +29,12 @@ const nav: Record<Role, { label: string; path: string; icon: any }[]> = {
     { label: "Track Submission",  path: "/student/tracking", icon: ListChecks },
     { label: "Results & Feedback",path: "/student/results",  icon: Award },
   ],
-  faculty: [
-    { label: "Overview",           path: "/faculty",           icon: LayoutDashboard },
-    { label: "Review Queue",       path: "/faculty/review",    icon: ClipboardCheck },
-    { label: "Rubric Configuration",path: "/faculty/rubrics",  icon: SlidersHorizontal },
-    { label: "Analytics",          path: "/faculty/analytics", icon: BarChart3 },
+  proctor: [
+    { label: "Overview",            path: "/proctor",            icon: LayoutDashboard },
+    { label: "My Roster",           path: "/proctor/roster",      icon: Users },
+    { label: "Review Queue",        path: "/proctor/review",      icon: ClipboardCheck },
+    { label: "Rubric Configuration",path: "/proctor/rubrics",     icon: SlidersHorizontal },
+    { label: "Analytics",           path: "/proctor/analytics",   icon: BarChart3 },
   ],
   admin: [
     { label: "Exam Management",   path: "/admin",                    icon: FolderCog },
@@ -43,27 +50,33 @@ function SidebarContent({
   role: Role; userName: string; userSub: string;
   location: string; onNavigate?: () => void; onSignOut: () => void;
 }) {
-  const displayRole = role === "faculty" ? "proctor" : role;
+  const programSub = role === "student" ? "BS Information Technology · 4th Year" : userSub;
 
   return (
     <div className="flex h-full flex-col">
       {/* Brand */}
       <div className="flex items-center gap-3 border-b border-white/10 px-5 py-5">
-        <img src={SARAS_MARK} alt="SARAS Brand Mark" className="h-10 w-10 object-contain rounded-xl bg-white p-1 shadow-xs shrink-0" />
+        <img
+          src={SARAS_MARK}
+          alt="SARAS Brand Mark"
+          className="h-10 w-10 shrink-0 object-contain"
+        />
         <div>
-          <div className="text-lg font-extrabold tracking-wide">
+          <div className="text-lg font-black tracking-wide text-white leading-none">
             SARAS<span className="text-[#F5D000]">.</span>
           </div>
-          <div className="text-xs leading-tight text-white/60">
-            Skill-Based Automated Revalida
+          <div className="mt-1 text-[11px] font-medium leading-tight text-white/70">
+            Skill-Based Automated
+            <br />
+            Revalida System
           </div>
         </div>
       </div>
 
       {/* Nav */}
-      <nav className="flex-1 space-y-1 px-3 py-4">
+      <nav className="flex-1 space-y-1.5 px-3 py-4">
         {(nav[role] ?? []).map(item => {
-          const isRootRolePath = item.path === "/faculty" || item.path === "/student" || item.path === "/admin";
+          const isRootRolePath = item.path === "/proctor" || item.path === "/student" || item.path === "/admin";
           const active = isRootRolePath
             ? location === item.path
             : (location === item.path || location.startsWith(item.path + "/") || location.startsWith(item.path + "?"));
@@ -73,42 +86,114 @@ function SidebarContent({
               href={item.path}
               onClick={onNavigate}
               className={cn(
-                "group flex min-h-[44px] items-center justify-between rounded-lg px-3.5 py-2.5 text-sm font-medium transition-all",
+                "group flex min-h-[44px] items-center justify-between rounded-xl py-2.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5D000]",
                 active
-                  ? "bg-white/12 text-white font-semibold shadow-inner shadow-black/10"
-                  : "text-white/75 hover:bg-white/6 hover:text-white",
+                  ? "bg-white/14 text-white font-semibold shadow-xs border-l-2 border-[#F5D000] pl-3 pr-3.5"
+                  : "text-white/75 hover:bg-white/8 hover:text-white px-3.5",
               )}>
               <div className="flex items-center gap-3 min-w-0">
-                <item.icon className={cn("h-4.5 w-4.5 shrink-0 transition-colors", active ? "text-[#F5D000]" : "text-white/70 group-hover:text-white")} size={18} />
+                <item.icon
+                  className={cn(
+                    "h-4.5 w-4.5 shrink-0 transition-colors",
+                    active ? "text-[#F5D000]" : "text-white/70 group-hover:text-white",
+                  )}
+                  size={18}
+                />
                 <span className="truncate">{item.label}</span>
               </div>
-              {active && <span className="h-1.5 w-1.5 rounded-full bg-[#F5D000] shrink-0 shadow-[0_0_8px_rgba(245,208,0,0.6)]" />}
+              {active && (
+                <span className="h-1.5 w-1.5 rounded-full bg-[#F5D000] shrink-0 shadow-[0_0_8px_rgba(245,208,0,0.6)]" />
+              )}
             </Link>
           );
         })}
       </nav>
 
-      {/* Profile + sign out */}
-      <div className="border-t border-white/10 px-4 py-4">
-        <div className="mb-3 flex items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F5D000] text-sm font-bold text-[#1D2433]">
-            {userName.charAt(0).toUpperCase()}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-semibold text-white">{userName}</div>
-            <div className="flex items-center gap-1.5">
-              <span className="inline-block rounded bg-white/10 px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-white/80">
-                {displayRole}
-              </span>
-              <span className="truncate text-xs text-white/60">{userSub}</span>
-            </div>
-          </div>
+      {/* Student Profile + Menu at Bottom */}
+      <div className="border-t border-white/10 px-3.5 py-4 mt-auto">
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button
+              aria-label="Student profile menu"
+              className="flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5D000]"
+            >
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F5D000] text-sm font-black text-[#1D2433] shadow-xs">
+                {userName.charAt(0).toUpperCase()}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-xs font-bold text-white" title={userName}>
+                  {userName}
+                </div>
+                <div className="truncate text-[11px] text-white/60">
+                  {programSub}
+                </div>
+              </div>
+              <ChevronDown size={14} className="text-white/50 shrink-0" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            side="top"
+            align="start"
+            sideOffset={8}
+            className="w-60 rounded-xl border border-[#E4E7EE] bg-white p-1.5 text-[#1D2433] shadow-xl z-50"
+          >
+            <DropdownMenuLabel className="px-2 py-1.5">
+              <div className="text-xs font-bold text-[#1D2433] truncate">{userName}</div>
+              <div className="text-[11px] font-normal text-[#667085] truncate">{programSub}</div>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator className="bg-[#E4E7EE]" />
+            {role === "student" && (
+              <>
+                <DropdownMenuItem asChild>
+                  <Link
+                    href="/student"
+                    onClick={onNavigate}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-[#1D2433] hover:bg-[#F6F7FB]"
+                  >
+                    <LayoutDashboard size={14} className="text-[#2A4AA8]" />
+                    <span>Dashboard</span>
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link
+                    href="/student/results"
+                    onClick={onNavigate}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-[#1D2433] hover:bg-[#F6F7FB]"
+                  >
+                    <Award size={14} className="text-[#2A4AA8]" />
+                    <span>Results &amp; Feedback</span>
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link
+                    href="/student/tracking"
+                    onClick={onNavigate}
+                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-medium text-[#1D2433] hover:bg-[#F6F7FB]"
+                  >
+                    <ListChecks size={14} className="text-[#2A4AA8]" />
+                    <span>Track Submission</span>
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator className="bg-[#E4E7EE]" />
+              </>
+            )}
+            <DropdownMenuItem
+              onClick={onSignOut}
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-semibold text-[#D92D20] hover:bg-[#FEE2E2] focus:bg-[#FEE2E2] cursor-pointer"
+            >
+              <LogOut size={14} />
+              <span>Sign out</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        {/* Subtle Institutional Element */}
+        <div className="mt-3 pt-2.5 border-t border-white/10 flex items-center justify-between px-1 text-[10px] text-white/50">
+          <span className="font-semibold tracking-wide text-white/60">SMCC · CCIS</span>
+          <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-white/75">
+            Practical Revalida
+          </span>
         </div>
-        <button
-          onClick={onSignOut}
-          className="flex min-h-[40px] w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-white/65 transition-colors hover:bg-white/10 hover:text-white">
-          <LogOut size={14} /> Sign out
-        </button>
       </div>
     </div>
   );
@@ -131,6 +216,7 @@ export default function AppShell({
   const role: Role = roleProp ?? (user?.role as Role) ?? "student";
   const userName = user?.name ?? "User";
   const userSub  = user?.email ?? role;
+  const programSub = role === "student" ? "BS Information Technology · 4th Year" : userSub;
 
   const handleSignOut = () => {
     logout();
@@ -140,9 +226,9 @@ export default function AppShell({
   const sidebarProps = { role, userName, userSub, location, onSignOut: handleSignOut };
 
   return (
-    <div className="flex min-h-screen bg-[#F6F7FB]">
+    <div className="flex min-h-screen w-full max-w-full overflow-x-hidden bg-[#F6F7FB]">
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[260px] flex-col bg-[#1E3576] text-white lg:flex">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[260px] flex-col bg-[#1E3576] text-white lg:flex shadow-md">
         <SidebarContent {...sidebarProps} />
       </aside>
 
@@ -162,60 +248,100 @@ export default function AppShell({
         </SheetContent>
       </Sheet>
 
-      {/* Main */}
-      <div className="flex min-w-0 flex-1 flex-col lg:pl-[260px]">
+      {/* Main Content Area */}
+      <div className="flex min-w-0 flex-1 flex-col lg:pl-[260px] max-w-full w-full">
         {/* Topbar */}
-        <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b border-[#E4E7EE] bg-white px-4 md:gap-4 md:px-6">
-          <div className="flex items-center gap-2 lg:hidden">
+        <header className="sticky top-0 z-20 flex h-16 w-full max-w-full items-center gap-2 sm:gap-3 border-b border-[#E4E7EE] bg-white px-3 sm:px-4 md:gap-4 md:px-6 shadow-xs">
+          <div className="flex items-center gap-2 lg:hidden shrink-0">
             <button
               onClick={() => setDrawerOpen(true)}
               aria-label="Open navigation menu"
-              className="flex h-11 w-11 items-center justify-center rounded-lg text-[#1E3576] transition-transform hover:bg-[#F6F7FB] active:scale-95">
+              className="flex h-11 w-11 items-center justify-center rounded-lg text-[#1E3576] transition-transform hover:bg-[#F6F7FB] active:scale-95 shrink-0">
               <Menu size={20} color="#1E3576" />
             </button>
-            <img src={SARAS_MARK} alt="SARAS" className="h-8 w-8 rounded-lg object-contain bg-white p-0.5 shadow-xs shrink-0" />
-            <span className="font-bold text-[#1E3576]">SARAS</span>
+            <img src={SARAS_MARK} alt="SARAS" className="h-8 w-8 shrink-0 object-contain" />
+            <span className="font-bold text-[#1E3576] tracking-tight">SARAS</span>
           </div>
-          {title && <h1 className="hidden text-lg font-semibold text-[#1D2433] lg:block">{title}</h1>}
-          <div className="ml-auto flex items-center gap-3">
-            <div className="relative hidden md:block">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#667085]" />
-              <input
-                placeholder="Search submissions, students…"
-                className="h-9 w-64 rounded-lg border border-[#E4E7EE] bg-[#F6F7FB] pl-9 pr-3 text-sm text-[#1D2433] placeholder:text-[#94A3B8] outline-none transition-all focus:border-[#2A4AA8] focus:bg-white focus:ring-2 focus:ring-[#2A4AA8]/20"
-              />
-            </div>
+          {title && <h1 className="hidden text-base font-bold text-[#1D2433] lg:block truncate">{title}</h1>}
+          <div className="ml-auto flex items-center gap-2 sm:gap-3 shrink-0">
+            <SchoolYearSelector variant="header" />
             <NotificationDropdown role={role} />
-            <div className="flex items-center gap-2.5 border-l border-[#E4E7EE] pl-3">
-              <div className="hidden text-right sm:block">
-                <div className="truncate text-xs font-semibold text-[#1D2433] max-w-[130px]">{userName}</div>
-                <div className="text-xs font-medium capitalize text-[#667085]">{role === "faculty" ? "proctor" : role}</div>
-              </div>
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#1E3576] text-xs font-bold text-white shadow-sm ring-2 ring-white">
-                {userName.charAt(0).toUpperCase()}
-              </div>
+
+            {/* Profile Dropdown */}
+            <div className="border-l border-[#E4E7EE] pl-3">
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <button
+                    aria-label="Open user profile menu"
+                    className="flex items-center gap-2.5 rounded-xl p-1 transition-all hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8]"
+                  >
+                    <div className="hidden text-right sm:block">
+                      <div className="truncate text-xs font-bold text-[#1D2433] max-w-[130px]">{userName}</div>
+                      <div className="text-[11px] font-medium text-[#667085] truncate max-w-[130px]">
+                        {role === "student" ? "Candidate" : role === "proctor" ? "Proctor" : role}
+                      </div>
+                    </div>
+                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1E3576] text-xs font-black text-white shadow-xs ring-2 ring-white">
+                      {userName.charAt(0).toUpperCase()}
+                    </div>
+                    <ChevronDown size={14} className="text-[#667085] hidden sm:block" />
+                  </button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" sideOffset={6} className="w-56 rounded-xl border border-[#E4E7EE] bg-white p-1.5 shadow-lg z-50">
+                  <DropdownMenuLabel className="px-2 py-1.5">
+                    <div className="text-xs font-bold text-[#1D2433] truncate">{userName}</div>
+                    <div className="text-[11px] font-normal text-[#667085] truncate">{programSub}</div>
+                  </DropdownMenuLabel>
+                  <DropdownMenuSeparator className="bg-[#E4E7EE]" />
+                  {role === "student" && (
+                    <>
+                      <DropdownMenuItem asChild>
+                        <Link href="/student" className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-[#1D2433] hover:bg-[#F6F7FB]">
+                          <LayoutDashboard size={14} className="text-[#2A4AA8]" />
+                          <span>Student Dashboard</span>
+                        </Link>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem asChild>
+                        <Link href="/student/results" className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-[#1D2433] hover:bg-[#F6F7FB]">
+                          <Award size={14} className="text-[#2A4AA8]" />
+                          <span>Official Results</span>
+                        </Link>
+                      </DropdownMenuItem>
+                      <DropdownMenuItem asChild>
+                        <Link href="/student/tracking" className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs text-[#1D2433] hover:bg-[#F6F7FB]">
+                          <ListChecks size={14} className="text-[#2A4AA8]" />
+                          <span>Tracking Pipeline</span>
+                        </Link>
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator className="bg-[#E4E7EE]" />
+                    </>
+                  )}
+                  <DropdownMenuItem
+                    onClick={handleSignOut}
+                    className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs font-semibold text-[#D92D20] hover:bg-[#FEE2E2] focus:bg-[#FEE2E2] cursor-pointer"
+                  >
+                    <LogOut size={14} />
+                    <span>Sign out</span>
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             </div>
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-6 md:p-6">{children}</main>
+        <main className="flex-1 w-full max-w-full min-w-0 px-3.5 py-4 sm:px-6 sm:py-6 md:p-6 lg:p-8 overflow-x-hidden">{children}</main>
 
-        <footer className="border-t border-[#E4E7EE] bg-white px-4 py-3 text-center text-xs text-[#667085] md:px-6">
-          SARAS · Saint Michael College of Caraga — College of Computing and Information Sciences
+        <footer className="w-full max-w-full border-t border-[#E4E7EE] bg-white px-4 py-3 text-center text-xs text-[#667085] md:px-6">
+          SARAS · Saint Michael College of Caraga · College of Computing and Information Sciences
         </footer>
       </div>
     </div>
   );
 }
 
+import DefaultSkillIcon from "@/components/saras/SkillIcon";
+
 /** Small reusable skill-area icon chip */
 export function SkillIcon({ area, size = 16 }: { area: string; size?: number }) {
-  const map: Record<string, { icon: any; color: string }> = {
-    "Word Processing": { icon: FileText,    color: "#2A4AA8" },
-    Spreadsheet:       { icon: BarChart3,   color: "#0A6B0A" },
-    Programming:       { icon: ListChecks,  color: "#B45309" },
-    Database:          { icon: FolderCog,   color: "#6D28D9" },
-  };
-  const it = map[area] ?? map["Word Processing"];
-  return <it.icon size={size} style={{ color: it.color }} />;
+  return <DefaultSkillIcon skill={area} size={size} />;
 }

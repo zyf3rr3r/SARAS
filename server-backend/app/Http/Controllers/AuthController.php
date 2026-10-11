@@ -11,12 +11,14 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\DB;
 
 class AuthController extends Controller
 {
     public function register(Request $request)
     {
         $validator = Validator::make($request->all(), [
+            'student_id' => 'required|string|max:255',
             'name' => 'required|string|max:255',
             'email' => 'required|string|email|max:255|unique:users',
             'password' => 'required|string|min:6',
@@ -26,13 +28,34 @@ class AuthController extends Controller
             return response()->json($validator->errors(), 400);
         }
 
-        $user = User::create([
-            'name' => $request->name,
-            'email' => $request->email,
-            'password' => Hash::make($request->password),
-            // Public self-registration must never grant elevated access.
-            'role' => 'student'
-        ]);
+        $studentId = trim($request->student_id);
+        $assignment = \App\Models\RoomAssignment::where('student_id', $studentId)
+            ->whereNotNull('exam_id')
+            ->whereNotNull('room_id')
+            ->first();
+        if (!$assignment) {
+            return response()->json(['error' => 'No exam and room assignment is available for this student ID.'], 422);
+        }
+
+        $user = DB::transaction(function () use ($request, $studentId) {
+            $assignments = \App\Models\RoomAssignment::where('student_id', $studentId)->lockForUpdate()->get();
+            if ($assignments->isEmpty() || $assignments->contains(fn ($item) => $item->student_user_id !== null)) {
+                abort(409, 'This student ID is already linked to an account or has no roster record.');
+            }
+
+            $user = User::create([
+                'name' => $assignments->first()->student_name ?: $request->name,
+                'email' => strtolower(trim($request->email)),
+                'student_id' => $studentId,
+                'password' => Hash::make($request->password),
+                'role' => 'student',
+            ]);
+
+            \App\Models\RoomAssignment::where('student_id', $studentId)
+                ->update(['student_user_id' => $user->id]);
+
+            return $user;
+        });
 
         $token = auth('api')->login($user);
 
@@ -41,10 +64,48 @@ class AuthController extends Controller
 
     public function login(Request $request)
     {
-        $credentials = $request->only('email', 'password');
+        $validator = Validator::make($request->all(), [
+            'identifier' => 'required|string|max:255',
+            'password' => 'required|string',
+        ]);
 
-        if (! $token = auth('api')->attempt($credentials)) {
-            return response()->json(['error' => 'Unauthorized'], 401);
+        if ($validator->fails()) {
+            return response()->json($validator->errors(), 422);
+        }
+
+        $identifier = trim((string) $request->identifier);
+        $user = null;
+
+        if (str_contains($identifier, '@')) {
+            $user = User::whereRaw('LOWER(email) = ?', [strtolower($identifier)])->first();
+
+            // Student email remains available for recovery, but it is not a login identifier.
+            if (!$user || !in_array($user->role, ['proctor', 'admin'], true)) {
+                return response()->json(['error' => 'Invalid credentials'], 401);
+            }
+        } else {
+            $user = User::where('student_id', $identifier)
+                ->where('role', 'student')
+                ->first();
+
+            if (!$user) {
+                $assignment = \App\Models\RoomAssignment::with('studentUser')
+                    ->where('student_id', $identifier)
+                    ->whereNotNull('student_user_id')
+                    ->first();
+                $user = $assignment?->studentUser;
+            }
+
+            if (!$user || $user->role !== 'student') {
+                return response()->json(['error' => 'Invalid credentials'], 401);
+            }
+        }
+
+        if (! $token = auth('api')->attempt([
+            'email' => $user->email,
+            'password' => $request->password,
+        ])) {
+            return response()->json(['error' => 'Invalid credentials'], 401);
         }
 
         return $this->respondWithToken($token);
@@ -87,14 +148,20 @@ class AuthController extends Controller
         ]);
         if ($validator->fails()) return response()->json($validator->errors(), 400);
 
-        $assignment = \App\Models\RoomAssignment::where('student_id', $request->student_id)->first();
+        $assignment = \App\Models\RoomAssignment::with('room', 'instructor', 'exam')
+            ->where('student_id', trim($request->student_id))
+            ->whereNotNull('exam_id')
+            ->whereNotNull('room_id')
+            ->orderByDesc('date')
+            ->first();
         if (!$assignment) {
             return response()->json(['error' => 'Student ID not found in room assignments. Please contact your administrator.'], 404);
         }
 
         // Check if already registered
         $existing = User::where('email', $assignment->student_id . '@smccnasipit.edu.ph')->first()
-                 ?? User::where('name', $assignment->student_name)->first();
+                 ?? \App\Models\RoomAssignment::where('student_id', $assignment->student_id)
+                    ->whereNotNull('student_user_id')->first()?->studentUser;
         if ($existing) {
             return response()->json(['error' => 'This student is already registered. Please log in.'], 409);
         }
@@ -102,10 +169,12 @@ class AuthController extends Controller
         return response()->json([
             'student_id'   => $assignment->student_id,
             'student_name' => $assignment->student_name,
+            'exam_id'      => $assignment->exam_id,
+            'exam_name'    => $assignment->exam?->name,
             'section'      => $assignment->section,
             'room'         => $assignment->room?->name,
             'time_slot'    => $assignment->time_slot,
-            'instructor'   => $assignment->instructor?->name,
+            'instructor'   => $assignment->proctor?->name ?? $assignment->instructor?->name,
         ]);
     }
 

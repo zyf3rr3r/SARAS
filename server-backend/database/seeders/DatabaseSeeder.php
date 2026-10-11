@@ -13,6 +13,9 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        $this->call(SarasSeeder::class);
+        $this->call([
+            SarasSeeder::class,
+            RevalidaCycleSeeder::class,
+        ]);
     }
 }

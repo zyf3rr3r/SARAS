@@ -4,8 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
 use App\Models\User;
+use App\Models\RoomAssignment;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\DB;
 
 class AdminController extends Controller
 {
@@ -61,10 +65,10 @@ class AdminController extends Controller
             'per_page'     => $logs->perPage(),
             'last_page'    => $logs->lastPage(),
             'kpis'         => [
-                'total_events'       => $totalEvents > 0 ? $totalEvents : 142,
-                'submission_events'  => $submissionEvents > 0 ? $submissionEvents : 48,
-                'evaluation_events'  => $evalEvents > 0 ? $evalEvents : 38,
-                'export_events'      => $exportEvents > 0 ? $exportEvents : 29,
+                'total_events'       => $totalEvents,
+                'submission_events'  => $submissionEvents,
+                'evaluation_events'  => $evalEvents,
+                'export_events'      => $exportEvents,
             ],
         ]);
     }
@@ -76,32 +80,320 @@ class AdminController extends Controller
 
     public function users()
     {
-        return response()->json(User::select(['id', 'name', 'email', 'role', 'created_at'])->get());
+        $users = User::select(['id', 'name', 'email', 'student_id', 'role', 'created_at'])->latest()->get();
+        foreach ($users as $u) {
+            if ($u->role === 'student' && empty($u->student_id)) {
+                $linked = RoomAssignment::where('student_user_id', $u->id)->value('student_id');
+                if ($linked) {
+                    $u->student_id = $linked;
+                    $u->saveQuietly();
+                }
+            }
+        }
+        return response()->json($users);
     }
 
     public function createUser(Request $request)
     {
-        $user = User::create([
-            'name'     => $request->name,
-            'email'    => $request->email,
-            'password' => Hash::make($request->password),
-            'role'     => $request->role ?? 'student',
+        $request->merge(['role' => $request->input('role') === 'faculty' ? 'proctor' : $request->input('role', 'student')]);
+        $request->validate([
+            'name' => 'required|string|max:255',
+            'email' => 'required|email|max:255|unique:users,email',
+            'student_id' => 'nullable|string|max:255|unique:users,student_id',
+            'password' => 'required|string|min:8',
+            'role' => 'required|in:student,proctor,admin',
         ]);
+
+        $studentId = $request->role === 'student' && $request->filled('student_id')
+            ? trim((string) $request->student_id)
+            : null;
+
+        $user = User::create([
+            'name'       => $request->name,
+            'email'      => strtolower(trim($request->email)),
+            'student_id' => $studentId,
+            'password'   => Hash::make($request->password),
+            'role'       => $request->role ?? 'student',
+        ]);
+
+        if ($user->role === 'student' && !empty($user->student_id)) {
+            RoomAssignment::where('student_id', $user->student_id)
+                ->whereNull('student_user_id')
+                ->update(['student_user_id' => $user->id]);
+        }
+
+        AuditLog::create([
+            'user_id'       => auth('api')->id(),
+            'action'        => 'create_user',
+            'resource_type' => 'User',
+            'resource_id'   => $user->id,
+            'new_values'    => [
+                'name'       => $user->name,
+                'email'      => $user->email,
+                'student_id' => $user->student_id,
+                'role'       => $user->role,
+            ],
+            'ip_address'    => $request->ip(),
+            'user_agent'    => $request->userAgent(),
+        ]);
+
         return response()->json($user, 201);
     }
 
     public function updateUser(Request $request, $id)
     {
         $user = User::findOrFail($id);
+        if ($request->input('role') === 'faculty') $request->merge(['role' => 'proctor']);
+        $request->validate([
+            'name' => 'sometimes|required|string|max:255',
+            'email' => 'sometimes|required|email|max:255|unique:users,email,' . $user->id,
+            'student_id' => 'sometimes|nullable|string|max:255|unique:users,student_id,' . $user->id,
+            'role' => 'sometimes|required|in:student,proctor,admin',
+            'password' => 'sometimes|required|string|min:8',
+        ]);
+
         $data = $request->only(['name', 'email', 'role']);
-        if ($request->has('password')) $data['password'] = Hash::make($request->password);
+        if ($request->has('email')) {
+            $data['email'] = strtolower(trim($request->email));
+        }
+
+        $targetRole = $request->input('role', $user->role);
+        if ($request->has('student_id')) {
+            $data['student_id'] = $targetRole === 'student' && $request->filled('student_id')
+                ? trim((string) $request->student_id)
+                : null;
+        } elseif ($targetRole !== 'student') {
+            $data['student_id'] = null;
+        }
+
+        if ($request->has('password')) {
+            $data['password'] = Hash::make($request->password);
+        }
+
         $user->update($data);
+
+        if ($user->role === 'student' && !empty($user->student_id)) {
+            RoomAssignment::where('student_id', $user->student_id)
+                ->whereNull('student_user_id')
+                ->update(['student_user_id' => $user->id]);
+        }
+
+        AuditLog::create([
+            'user_id'       => auth('api')->id(),
+            'action'        => 'update_user',
+            'resource_type' => 'User',
+            'resource_id'   => $user->id,
+            'new_values'    => $data,
+            'ip_address'    => $request->ip(),
+            'user_agent'    => $request->userAgent(),
+        ]);
+
         return response()->json($user);
     }
 
     public function deleteUser($id)
     {
-        User::findOrFail($id)->delete();
+        $user = User::findOrFail($id);
+        $userId = $user->id;
+        $user->delete();
+
+        AuditLog::create([
+            'user_id'       => auth('api')->id(),
+            'action'        => 'delete_user',
+            'resource_type' => 'User',
+            'resource_id'   => $userId,
+            'ip_address'    => request()->ip(),
+            'user_agent'    => request()->userAgent(),
+        ]);
+
         return response()->json(['message' => 'User deleted']);
+    }
+
+    /**
+     * Downloadable CSV template for bulk importing accounts into User Management.
+     */
+    public function downloadTemplateCsv()
+    {
+        $headers = [
+            'Content-Type' => 'text/csv; charset=UTF-8',
+            'Content-Disposition' => 'attachment; filename="saras_user_accounts_template.csv"',
+        ];
+
+        $columns = ['student_id', 'name', 'email', 'role', 'password'];
+        $sampleRows = [
+            ['2022-01438', 'Frenzel RG T. Ferrer', 'fferrer@smccnasipit.edu.ph', 'student', 'student123'],
+            ['2022-01439', 'Juan Dela Cruz', 'jdelacruz@smccnasipit.edu.ph', 'student', 'student123'],
+            ['', 'Prof. Rowena Dela Cruz', 'rdelacruz@smccnasipit.edu.ph', 'proctor', 'faculty123'],
+            ['', 'SARAS Administrator', 'admin@smccnasipit.edu.ph', 'admin', 'admin123'],
+        ];
+
+        $callback = function () use ($columns, $sampleRows) {
+            $handle = fopen('php://output', 'w');
+            fputcsv($handle, $columns);
+            foreach ($sampleRows as $row) {
+                fputcsv($handle, $row);
+            }
+            fclose($handle);
+        };
+
+        return response()->stream($callback, 200, $headers);
+    }
+
+    /**
+     * Bulk import user accounts via CSV.
+     */
+    public function bulkImportUsers(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'file' => 'required|file|max:10240',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['message' => 'Upload a valid CSV file.', 'errors' => $validator->errors()], 422);
+        }
+
+        $file = $request->file('file');
+        $ext = strtolower($file->getClientOriginalExtension());
+        if (!in_array($ext, ['csv', 'txt'])) {
+            return response()->json(['error' => 'File must be a CSV (.csv).'], 422);
+        }
+
+        try {
+            $rows = $this->parseCsv($file->getRealPath());
+        } catch (\Exception $e) {
+            Log::error('Bulk user CSV upload parse error: ' . $e->getMessage());
+            return response()->json(['error' => 'Could not parse CSV file: ' . $e->getMessage()], 422);
+        }
+
+        if (empty($rows)) {
+            return response()->json(['error' => 'File is empty or contains no valid rows.'], 422);
+        }
+
+        $imported = 0;
+        $created = 0;
+        $updated = 0;
+        $errors = [];
+
+        foreach ($rows as $index => $row) {
+            $rowNum = $index + 2;
+            $data = [];
+            foreach ($row as $k => $v) {
+                $key = strtolower(trim(str_replace([' ', '-'], '_', (string) $k)));
+                $data[$key] = trim((string) $v);
+            }
+
+            $name = $data['name'] ?? $data['fullname'] ?? $data['full_name'] ?? null;
+            $email = $data['email'] ?? $data['institutional_email'] ?? null;
+            $rawRole = strtolower($data['role'] ?? 'student');
+            $role = in_array($rawRole, ['proctor', 'faculty'], true) ? 'proctor' : ($rawRole === 'admin' ? 'admin' : 'student');
+            $studentId = $data['student_id'] ?? $data['studentid'] ?? $data['student_id_no'] ?? $data['id_no'] ?? null;
+            $password = $data['password'] ?? null;
+
+            if (empty($name)) {
+                $errors[] = "Row {$rowNum}: Missing name.";
+                continue;
+            }
+            if (empty($email) || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                $errors[] = "Row {$rowNum}: Invalid or missing email ('{$email}').";
+                continue;
+            }
+
+            if ($role === 'student' && empty($studentId)) {
+                // If student_id is empty, try to match email prefix if student ID format (e.g. 2022-01438)
+                if (preg_match('/^(\d{4}-\d{4,6})/i', $email, $matches)) {
+                    $studentId = $matches[1];
+                }
+            }
+
+            $existing = User::whereRaw('LOWER(email) = ?', [strtolower($email)])->first();
+            if ($existing) {
+                $updateData = [
+                    'name' => $name,
+                    'role' => $role,
+                ];
+                if ($role === 'student' && !empty($studentId)) {
+                    $updateData['student_id'] = $studentId;
+                }
+                if (!empty($password) && strlen($password) >= 6) {
+                    $updateData['password'] = Hash::make($password);
+                }
+                $existing->update($updateData);
+
+                if ($role === 'student' && !empty($studentId)) {
+                    RoomAssignment::where('student_id', $studentId)
+                        ->whereNull('student_user_id')
+                        ->update(['student_user_id' => $existing->id]);
+                }
+                $updated++;
+                $imported++;
+            } else {
+                $userData = [
+                    'name'     => $name,
+                    'email'    => strtolower($email),
+                    'role'     => $role,
+                    'password' => Hash::make(!empty($password) && strlen($password) >= 6 ? $password : 'student123'),
+                ];
+                if ($role === 'student' && !empty($studentId)) {
+                    $userData['student_id'] = $studentId;
+                }
+                $newUser = User::create($userData);
+
+                if ($role === 'student' && !empty($studentId)) {
+                    RoomAssignment::where('student_id', $studentId)
+                        ->whereNull('student_user_id')
+                        ->update(['student_user_id' => $newUser->id]);
+                }
+                $created++;
+                $imported++;
+            }
+        }
+
+        AuditLog::create([
+            'user_id'       => auth('api')->id(),
+            'action'        => 'bulk_import_users',
+            'resource_type' => 'User',
+            'resource_id'   => null,
+            'new_values'    => ['imported' => $imported, 'created' => $created, 'updated' => $updated],
+            'ip_address'    => $request->ip(),
+            'user_agent'    => $request->userAgent(),
+        ]);
+
+        $response = [
+            'message'  => "Import completed: {$imported} accounts processed ({$created} created, {$updated} updated).",
+            'imported' => $imported,
+            'created'  => $created,
+            'updated'  => $updated,
+        ];
+        if (!empty($errors)) {
+            $response['warnings'] = $errors;
+        }
+
+        return response()->json($response);
+    }
+
+    /**
+     * Parse CSV into array of associative arrays (first row = headers)
+     */
+    private function parseCsv(string $path): array
+    {
+        $rows   = [];
+        $handle = fopen($path, 'r');
+        if (!$handle) throw new \Exception("Cannot open file.");
+
+        // Skip UTF-8 BOM if present
+        $bom = fread($handle, 3);
+        if ($bom !== "\xEF\xBB\xBF") rewind($handle);
+
+        $header = null;
+        while (($line = fgetcsv($handle, 0, ',')) !== false) {
+            if (count($line) === 1 && trim($line[0]) === '') continue;
+            if ($header === null) {
+                $header = array_map('trim', $line);
+                continue;
+            }
+            while (count($line) < count($header)) $line[] = '';
+            $rows[] = array_combine($header, array_slice($line, 0, count($header)));
+        }
+        fclose($handle);
+        return $rows;
     }
 }

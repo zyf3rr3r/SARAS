@@ -1,28 +1,20 @@
-/** Notification dropdown — bell icon opens a grading-event panel (Radix Popover).
- * Role-specific notifications with unread count badge, mark-all-as-read, and
- * click-to-navigate. Types: submitted / processing / ai_assessment /
- * faculty_review / final_score / flagged. */
+/** Shows live Proctor review items, Admin audit events, or Student submission updates. */
 import type { Role } from "@/components/saras/AppShell";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import {
-  studentNotifications,
-  facultyNotifications,
-  adminNotifications,
-  type Notification,
-} from "@/lib/mockData";
+import type { Notification } from "@/lib/mockData";
+import { adminApi, proctorApi, submissionsApi, type Submission } from "@/api/services";
 import { cn } from "@/lib/utils";
 import {
   AlertTriangle,
   Bell,
   Bot,
-  CheckCheck,
   CheckCircle2,
   FileCheck,
   Loader2,
   UserRound,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useLocation } from "wouter";
 
 const typeMeta: Record<
@@ -31,44 +23,169 @@ const typeMeta: Record<
 > = {
   submitted: { icon: FileCheck, color: "#0A6B0A", bg: "#0A6B0A1A", label: "Submitted" },
   processing: { icon: Loader2, color: "#2A4AA8", bg: "#2A4AA81A", label: "Processing", spin: true },
-  ai_assessment: { icon: Bot, color: "#7C3AED", bg: "#7C3AED1A", label: "AI Assessment" },
+  ai_assessment: { icon: Bot, color: "#6D28D9", bg: "#6D28D91A", label: "AI Assessment" },
   faculty_review: { icon: UserRound, color: "#B45309", bg: "#B453091A", label: "Proctor Review" },
   final_score: { icon: CheckCircle2, color: "#0A6B0A", bg: "#0A6B0A1A", label: "Final Score" },
   flagged: { icon: AlertTriangle, color: "#D92D20", bg: "#D92D201A", label: "Flagged" },
 };
 
-const roleNotifications: Record<Role, Notification[]> = {
-  student: studentNotifications,
-  faculty: facultyNotifications,
-  admin: adminNotifications,
-};
-
 export default function NotificationDropdown({ role }: { role: Role }) {
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<Notification[]>(() =>
-    roleNotifications[role].map(n => ({ ...n })),
-  );
+  const [items, setItems] = useState<Notification[]>([]);
+  const [feedLoading, setFeedLoading] = useState(true);
+  const [feedError, setFeedError] = useState<string | null>(null);
   const [, navigate] = useLocation();
-  const unread = items.filter(n => !n.read).length;
+  const itemCount = items.length;
 
-  const markAllRead = () => setItems(prev => prev.map(n => ({ ...n, read: true })));
+  const loadItems = useCallback(async () => {
+    setFeedLoading(true);
+    setFeedError(null);
+    try {
+      if (role === "admin") {
+        const { data } = await adminApi.getAuditLog();
+        const rows = Array.isArray(data) ? data : Array.isArray((data as any)?.data) ? (data as any).data : [];
+        setItems(rows.slice(0, 12).map((event: any) => {
+          const action = String(event.action || "activity");
+          const actionLabel = action.replace(/_/g, " ");
+          const type: Notification["type"] = action.includes("submission")
+            ? "submitted"
+            : ["faculty_review", "confirm_score"].includes(action)
+              ? "final_score"
+              : ["check_in", "bulk_assign_proctor", "link_student_account"].includes(action)
+                ? "faculty_review"
+                : "processing";
+          const resource = event.resource_type ? `${event.resource_type}${event.resource_id ? ` #${event.resource_id}` : ""}` : "record";
+          const timestamp = event.created_at ? new Date(event.created_at).toLocaleString() : "Date unavailable";
+          return {
+            id: `audit-${event.id}`,
+            type,
+            title: actionLabel.charAt(0).toUpperCase() + actionLabel.slice(1),
+            message: `${event.user?.name || "System user"} · ${resource}`,
+            timestamp,
+            read: true,
+            actionUrl: "/admin/audit",
+          };
+        }));
+      } else if (role === "student") {
+        const { data } = await submissionsApi.list();
+        const rows: Submission[] = Array.isArray(data)
+          ? data
+          : Array.isArray((data as any)?.data)
+            ? (data as any).data
+            : [];
+        setItems(rows.map(submission => {
+          const status = submission.status;
+          const finalScore = submission.final_score?.final_score;
+          const isFlagged = status === "flagged" || status === "grading_failed";
+          const isFinal =
+            ["graded", "confirmed"].includes(status) &&
+            ["confirmed", "overridden"].includes(submission.final_score?.status ?? "") &&
+            finalScore != null;
+          const isReview = status === "provisional";
+          const type: Notification["type"] = isFlagged
+            ? "flagged"
+            : isFinal
+              ? "final_score"
+              : isReview
+                ? "faculty_review"
+                : ["queued", "checking", "checked", "ai_grading"].includes(status)
+                  ? "processing"
+                  : "submitted";
+          const skillArea = submission.skill_area.replace(/\b\w/g, letter => letter.toUpperCase());
+          const title = isFlagged
+            ? `Attention needed: ${skillArea}`
+            : isFinal
+              ? `Final score released: ${skillArea}`
+              : isReview
+                ? `Proctor review pending: ${skillArea}`
+                : `Submission update: ${skillArea}`;
+          const scoreText = isFinal ? `Final score ${finalScore}/100` : null;
+          const message = [submission.exam?.name, scoreText, `Status: ${status.replace(/_/g, " ")}`].filter(Boolean).join(" · ");
+          const eventAt = isFinal
+            ? submission.final_score?.confirmed_at
+            : isReview
+              ? submission.ai_assessment?.assessed_at ?? submission.updated_at ?? submission.submitted_at
+              : submission.updated_at ?? submission.submitted_at;
+          const timestamp = eventAt ? new Date(eventAt).toLocaleString() : "Date unavailable";
+          return {
+            id: `student-submission-${submission.id}`,
+            type,
+            title,
+            message,
+            timestamp,
+            read: true,
+            skillArea,
+            score: isFinal ? finalScore : undefined,
+            actionUrl: `/student/tracking?id=${submission.id}`,
+          };
+        }));
+      } else {
+        const { data } = await proctorApi.getReviewQueue();
+        const rows: Submission[] = Array.isArray(data)
+          ? data
+          : Array.isArray((data as any)?.data)
+            ? (data as any).data
+            : [];
+        setItems(rows.map(submission => {
+          const isFlagged = submission.status === "flagged";
+          const studentName = submission.student?.name || `Student ${submission.student_id}`;
+          const examName = submission.exam?.name || "Assigned exam";
+          const skillArea = submission.skill_area.replace(/\b\w/g, letter => letter.toUpperCase());
+          const score = submission.ai_assessment?.score;
+          const eventAt = submission.status === "provisional"
+            ? submission.ai_assessment?.assessed_at ?? submission.updated_at ?? submission.submitted_at
+            : submission.updated_at ?? submission.submitted_at;
+          const timestamp = eventAt ? new Date(eventAt).toLocaleString() : "Date unavailable";
+          return {
+            id: `submission-${submission.id}`,
+            type: isFlagged ? "flagged" : "faculty_review",
+            title: isFlagged ? `Flagged: ${studentName}` : `Review needed: ${studentName}`,
+            message: `${examName} · ${skillArea}${score == null ? "" : ` · AI score ${score}/100`}`,
+            timestamp,
+            read: true,
+            skillArea,
+            score,
+            actionUrl: `/proctor/review?id=${submission.id}`,
+          };
+        }));
+      }
+    } catch {
+      setItems([]);
+      setFeedError(role === "admin"
+        ? "Recent audit events could not be loaded. Check your connection and try again."
+        : role === "student"
+          ? "Your assessment updates could not be loaded. Check your connection and try again."
+          : "The Proctor review queue could not be loaded. Check your connection and try again.");
+    } finally {
+      setFeedLoading(false);
+    }
+  }, [role]);
+
+  useEffect(() => {
+    void loadItems();
+  }, [loadItems]);
 
   const handleClick = (n: Notification) => {
-    setItems(prev => prev.map(x => (x.id === n.id ? { ...x, read: true } : x)));
     setOpen(false);
     if (n.actionUrl) navigate(n.actionUrl);
   };
 
+  const feedTitle = role === "proctor" ? "Review queue" : role === "admin" ? "Recent audit events" : "Assessment updates";
+  const countLabel = role === "proctor" ? "awaiting review" : role === "admin" ? "latest events" : "submissions";
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={nextOpen => {
+      setOpen(nextOpen);
+      if (nextOpen) void loadItems();
+    }}>
       <PopoverTrigger asChild>
         <button
-          aria-label={unread > 0 ? `Notifications (${unread} unread)` : "Notifications"}
+          aria-label={`${feedTitle} (${itemCount} ${countLabel})`}
           className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-[#E4E7EE] bg-white text-[#667085] shadow-sm transition-transform hover:bg-[#F6F7FB] active:scale-95">
           <Bell size={18} />
-          {unread > 0 && (
-            <span className="absolute -right-1 -top-1 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-[#D92D20] px-1 text-[10px] font-bold text-white shadow-sm ring-2 ring-white">
-              {unread}
+          {itemCount > 0 && (
+            <span className="absolute -right-1 -top-1 flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-[#D92D20] px-1 text-[11px] font-bold text-white shadow-sm ring-2 ring-white">
+              {itemCount}
             </span>
           )}
         </button>
@@ -81,21 +198,14 @@ export default function NotificationDropdown({ role }: { role: Role }) {
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#E4E7EE] px-4 py-3">
           <div className="flex items-center gap-2">
-            <h3 className="text-sm font-semibold text-[#1D2433]">Notifications</h3>
-            {unread > 0 && (
-              <span className="rounded-full bg-[#D92D20]/10 px-2 py-0.5 text-[10px] font-bold text-[#D92D20]">
-                {unread} new
+            <h3 className="text-sm font-semibold text-[#1D2433]">{feedTitle}</h3>
+            {itemCount > 0 && (
+              <span className="rounded-full bg-[#D92D20]/10 px-2 py-0.5 text-[11px] font-bold text-[#D92D20]">
+                {itemCount} {countLabel}
               </span>
             )}
           </div>
           <div className="flex items-center gap-1">
-            {unread > 0 && (
-              <button
-                onClick={markAllRead}
-                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-semibold text-[#2A4AA8] hover:bg-[#2A4AA8]/5">
-                <CheckCheck size={12} /> Mark all as read
-              </button>
-            )}
             <button
               onClick={() => setOpen(false)}
               aria-label="Close notifications"
@@ -107,8 +217,23 @@ export default function NotificationDropdown({ role }: { role: Role }) {
 
         {/* List */}
         <div className="max-h-[400px] overflow-y-auto">
-          {items.length === 0 ? (
-            <div className="px-4 py-10 text-center text-sm text-[#667085]">No notifications yet.</div>
+          {feedLoading ? (
+            <div role="status" className="px-4 py-10 text-center text-sm text-[#667085]">
+              {role === "admin" ? "Loading recent audit events…" : role === "student" ? "Loading your assessment updates…" : "Loading assigned review items…"}
+            </div>
+          ) : feedError ? (
+            <div className="space-y-3 px-4 py-8 text-center">
+              <p role="alert" className="text-sm text-[#667085]">{feedError}</p>
+              <button onClick={() => void loadItems()} className="rounded-lg border border-[#E4E7EE] px-3 py-2 text-xs font-semibold text-[#2A4AA8] hover:bg-[#F6F7FB]">Try again</button>
+            </div>
+          ) : items.length === 0 ? (
+            <div className="px-4 py-10 text-center text-sm text-[#667085]">
+              {role === "proctor"
+                ? "No submissions are waiting for review. Provisional and flagged assessments assigned to you will appear here."
+                : role === "admin"
+                  ? "No audit events have been recorded yet. System activity will appear here."
+                  : "You have no assessment submissions yet. Submit an assessment to see its status and score updates here."}
+            </div>
           ) : (
             <ul className="divide-y divide-[#E4E7EE]">
               {items.map(n => {
@@ -133,11 +258,11 @@ export default function NotificationDropdown({ role }: { role: Role }) {
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-2">
                           <span
-                            className="text-[10px] font-bold uppercase tracking-wide"
+                            className="text-[11px] font-bold uppercase tracking-wide"
                             style={{ color: meta.color }}>
                             {meta.label}
                           </span>
-                          <span className="ml-auto shrink-0 text-[10px] text-[#98A2B3]">{n.timestamp}</span>
+                          <span className="ml-auto shrink-0 text-[11px] text-[#98A2B3]">{n.timestamp}</span>
                         </span>
                         <span className="mt-0.5 block truncate text-xs font-semibold text-[#1D2433]">{n.title}</span>
                         <span className="mt-0.5 block text-xs leading-relaxed text-[#667085]">{n.message}</span>
@@ -152,8 +277,8 @@ export default function NotificationDropdown({ role }: { role: Role }) {
         </div>
 
         {/* Footer */}
-        <div className="border-t border-[#E4E7EE] px-4 py-2.5 text-center text-[10px] text-[#98A2B3]">
-          Grading events from the SARAS assessment pipeline
+        <div className="border-t border-[#E4E7EE] px-4 py-2.5 text-center text-[11px] text-[#98A2B3]">
+          {role === "proctor" ? "Assigned provisional and flagged submissions" : role === "admin" ? "Latest entries from the audit log" : "Your own submission statuses and scores"}
         </div>
       </PopoverContent>
     </Popover>

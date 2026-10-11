@@ -23,6 +23,7 @@ import Analytics from "./pages/faculty/Analytics";
 import ExamManagement from "./pages/admin/Exams";
 import AuditLog from "./pages/admin/Audit";
 import RoomAssignments from "./pages/admin/RoomAssignments";
+import ProctorRoster from "./pages/proctor/Roster";
 
 /**
  * ProtectedRoute — redirects to login if user is not authenticated.
@@ -77,20 +78,32 @@ function Router() {
       <Route path={"/student/results-database"}>
         <ProtectedRoute component={ResultsDatabase} roles={["student"]} />
       </Route>
-      <Route path={"/faculty"}>
-        <ProtectedRoute
-          component={FacultyOverview}
-          roles={["faculty", "admin"]}
-        />
+      <Route path={"/proctor"}>
+        <ProtectedRoute component={FacultyOverview} roles={["proctor", "admin"]} />
       </Route>
-      <Route path={"/faculty/review"}>
-        <ProtectedRoute component={ReviewScreen} roles={["faculty", "admin"]} />
+      <Route path={"/proctor/roster"}>
+        <ProtectedRoute component={ProctorRoster} roles={["proctor"]} />
       </Route>
-      <Route path={"/faculty/rubrics"}>
-        <ProtectedRoute component={RubricConfig} roles={["faculty", "admin"]} />
+      <Route path={"/proctor/review"}>
+        <ProtectedRoute component={ReviewScreen} roles={["proctor", "admin"]} />
       </Route>
-      <Route path={"/faculty/analytics"}>
-        <ProtectedRoute component={Analytics} roles={["faculty", "admin"]} />
+      <Route path={"/proctor/rubrics"}>
+        <ProtectedRoute component={RubricConfig} roles={["proctor", "admin"]} />
+      </Route>
+      <Route path={"/proctor/analytics"}>
+        <ProtectedRoute component={Analytics} roles={["proctor", "admin"]} />
+      </Route>
+      <Route path="/faculty">
+        <ProtectedRoute component={FacultyOverview} roles={["proctor", "admin"]} />
+      </Route>
+      <Route path="/faculty/review">
+        <ProtectedRoute component={ReviewScreen} roles={["proctor", "admin"]} />
+      </Route>
+      <Route path="/faculty/rubrics">
+        <ProtectedRoute component={RubricConfig} roles={["proctor", "admin"]} />
+      </Route>
+      <Route path="/faculty/analytics">
+        <ProtectedRoute component={Analytics} roles={["proctor", "admin"]} />
       </Route>
       <Route path={"/admin"}>
         <ProtectedRoute component={ExamManagement} roles={["admin"]} />
@@ -104,7 +117,7 @@ function Router() {
       <Route path={"/admin/room-assignments"}>
         <ProtectedRoute
           component={RoomAssignments}
-          roles={["admin", "faculty"]}
+          roles={["admin"]}
         />
       </Route>
       <Route path={"/404"} component={NotFound} />
@@ -153,15 +166,19 @@ function Router() {
 //   to keep consistent foreground/background color across components
 // - If you want to make theme switchable, pass `switchable` ThemeProvider and use `useTheme` hook
 
+import { SchoolYearProvider } from "./contexts/SchoolYearContext";
+
 function App() {
   return (
     <ErrorBoundary>
       <ThemeProvider defaultTheme="light">
         <AuthProvider>
-          <TooltipProvider>
-            <Toaster />
-            <Router />
-          </TooltipProvider>
+          <SchoolYearProvider>
+            <TooltipProvider>
+              <Toaster />
+              <Router />
+            </TooltipProvider>
+          </SchoolYearProvider>
         </AuthProvider>
       </ThemeProvider>
     </ErrorBoundary>

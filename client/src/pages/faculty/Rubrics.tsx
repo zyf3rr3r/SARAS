@@ -4,13 +4,10 @@
  * Judge0 test suites, and multi-domain deterministic assertions.
  */
 import AppShell from "@/components/saras/AppShell";
+import SkillIcon from "@/components/saras/SkillIcon";
 import { rubricApi, examsApi, rubricsApi } from "@/api/services";
 import type { TestCase } from "@/api/services";
 import {
-  Code2,
-  Table2,
-  Database,
-  FileText,
   GripVertical,
   Plus,
   Save,
@@ -30,10 +27,11 @@ import { useMemo, useState, useEffect } from "react";
 import { toast } from "sonner";
 
 const skillTabs = [
-  { id: "programming", label: "Programming", icon: Code2 },
-  { id: "spreadsheet", label: "Spreadsheet", icon: Table2 },
-  { id: "database", label: "Database", icon: Database },
-  { id: "word", label: "Word Processing", icon: FileText },
+  { id: "programming", label: "Programming" },
+  { id: "spreadsheet", label: "Spreadsheet" },
+  { id: "database", label: "Database" },
+  { id: "word", label: "Word Processing" },
+  { id: "web_development", label: "Web Development" },
 ];
 
 const evalTypes = ["deterministic", "ai_assisted", "manual"] as const;
@@ -276,7 +274,7 @@ export default function RubricConfig() {
 
   if (loading) {
     return (
-      <AppShell role="faculty" title="Rubric Configuration">
+      <AppShell role="proctor" title="Rubric Configuration">
         <div className="flex h-64 items-center justify-center gap-2.5 text-[#64748B]">
           <Loader2 size={20} className="animate-spin text-[#2A4AA8]" />
           <span className="text-sm font-medium">Loading rubrics and evaluation criteria...</span>
@@ -286,62 +284,83 @@ export default function RubricConfig() {
   }
 
   return (
-    <AppShell role="faculty" title="Rubric & Deterministic Checker Configuration">
+    <AppShell role="proctor" title="Rubric & Deterministic Checker Configuration">
       <div className="space-y-6">
         {/* Top bar: Exam Selector & Skill Area Tabs */}
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="text-xs font-bold uppercase tracking-wider text-[#64748B]">
-              Exam Cycle:
-            </label>
-            <select
-              value={selectedExamId ?? ""}
-              onChange={e => setSelectedExamId(Number(e.target.value))}
-              className="h-10 rounded-xl border border-[#E4E7EE] bg-white px-3.5 text-xs font-semibold text-[#1D2433] shadow-xs outline-none transition-colors focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20"
-            >
-              {exams.length === 0 && <option>No exams available</option>}
-              {exams.map(ex => (
-                <option key={ex.id} value={ex.id}>
-                  {ex.name || ex.title} ({ex.code})
-                </option>
-              ))}
-            </select>
+        <div className="rounded-2xl border border-[#2A4AA8]/40 bg-gradient-to-br from-[#1E3576] via-[#1B3270] to-[#2A4AA8] p-5 sm:p-6 shadow-sm text-white space-y-4 min-w-0 w-full max-w-full">
+          {/* Top Row: Exam Cycle Selectors & Workstation Tag */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1">
+              <label className="text-xs font-bold uppercase tracking-wider text-white/80 shrink-0">
+                Exam Cycle:
+              </label>
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <select
+                  value={selectedExamId ?? ""}
+                  onChange={e => setSelectedExamId(Number(e.target.value))}
+                  className="h-10 w-full sm:w-auto min-w-[200px] max-w-sm truncate rounded-xl border border-white/20 bg-white/10 px-3.5 text-xs font-bold text-white shadow-2xs outline-none transition-colors focus:border-[#F5D000] focus:ring-1 focus:ring-[#F5D000] cursor-pointer backdrop-blur-xs"
+                >
+                  {exams.length === 0 && <option className="bg-[#1E3576] text-white">No exams available</option>}
+                  {exams.map(ex => (
+                    <option key={ex.id} value={ex.id} className="bg-[#1E3576] text-white">
+                      {ex.name || ex.title} ({ex.code})
+                    </option>
+                  ))}
+                </select>
 
-            {rubrics.length > 0 && (
-              <select
-                value={selectedRubricId ?? ""}
-                onChange={e => setSelectedRubricId(Number(e.target.value))}
-                className="h-10 rounded-xl border border-[#E4E7EE] bg-white px-3.5 text-xs font-semibold text-[#1D2433] shadow-xs outline-none transition-colors focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20"
-              >
-                {rubrics.map(r => (
-                  <option key={r.id} value={r.id}>
-                    {r.name ?? `Rubric #${r.id}`}
-                  </option>
-                ))}
-              </select>
-            )}
+                {rubrics.length > 0 && (
+                  <select
+                    value={selectedRubricId ?? ""}
+                    onChange={e => setSelectedRubricId(Number(e.target.value))}
+                    className="h-10 w-full sm:w-auto min-w-[180px] max-w-sm truncate rounded-xl border border-white/20 bg-white/10 px-3.5 text-xs font-bold text-white shadow-2xs outline-none transition-colors focus:border-[#F5D000] focus:ring-1 focus:ring-[#F5D000] cursor-pointer backdrop-blur-xs"
+                  >
+                    {rubrics.map(r => (
+                      <option key={r.id} value={r.id} className="bg-[#1E3576] text-white">
+                        {r.name ?? `Rubric #${r.id}`}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+
+            <div className="hidden lg:flex items-center gap-2 text-xs font-semibold text-white/85 shrink-0">
+              <span className="h-2 w-2 rounded-full bg-[#34D399]" />
+              <span>Rubric &amp; Checker Workstation</span>
+            </div>
           </div>
 
-          {/* Skill switcher tabs */}
-          <div className="inline-flex rounded-xl border border-[#E4E7EE] bg-white p-1 shadow-xs">
-            {skillTabs.map(t => {
-              const Icon = t.icon;
-              const isActive = t.id === activeSkill;
-              return (
-                <button
-                  key={t.id}
-                  onClick={() => setActiveSkill(t.id)}
-                  className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-                    isActive
-                      ? "bg-[#2A4AA8] text-white shadow-xs"
-                      : "text-[#64748B] hover:text-[#1D2433]"
-                  }`}
-                >
-                  <Icon size={14} />
-                  <span>{t.label}</span>
-                </button>
-              );
-            })}
+          {/* Bottom Row: Dedicated Competency Domain Switcher */}
+          <div className="border-t border-white/15 pt-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs font-bold text-white/90 shrink-0">
+              <Layers size={14} className="text-[#93C5FD]" />
+              <span>Competency Domain:</span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 p-1 shadow-2xs backdrop-blur-xs w-full md:w-auto">
+              {skillTabs.map(t => {
+                const isActive = t.id === activeSkill;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setActiveSkill(t.id)}
+                    className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-3 sm:px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer select-none ${
+                      isActive
+                        ? "bg-white text-[#1E3576] shadow-xs font-bold"
+                        : "text-white/80 hover:text-white hover:bg-white/10"
+                    }`}
+                  >
+                    <div className={`flex h-5 w-5 items-center justify-center rounded-md p-0.5 shrink-0 ${
+                      isActive ? "bg-[#1E3576]/5" : "bg-white/20"
+                    }`}>
+                      <SkillIcon skill={t.id} className="h-4 w-4 object-contain" />
+                    </div>
+                    <span className="truncate">{t.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
@@ -849,23 +868,23 @@ export default function RubricConfig() {
 
         {/* Sticky Save Bar */}
         {selectedRubricId && (
-          <div className="sticky bottom-4 z-20 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#E4E7EE] bg-white p-4 shadow-lg">
-            <div className="flex items-center gap-3">
+          <div className="sticky bottom-4 z-20 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 sm:gap-4 rounded-2xl border border-[#E4E7EE] bg-white p-4 shadow-lg min-w-0 w-full max-w-full">
+            <div className="flex items-center gap-2.5 sm:gap-3">
               <CheckCircle2
                 size={18}
-                className={balanced ? "text-[#0A6B0A]" : "text-[#B45309]"}
+                className={`shrink-0 ${balanced ? "text-[#0A6B0A]" : "text-[#B45309]"}`}
               />
               <span className="text-xs font-bold text-[#1D2433]">
                 {balanced
                   ? "All criterion weights are balanced and ready to save."
-                  : `Total weight is ${total}% — adjust criteria so sum equals 100%.`}
+                  : `Total weight is ${total}%. Adjust criteria so sum equals 100%.`}
               </span>
             </div>
 
             <button
               disabled={!balanced || saving}
               onClick={handleSave}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#2A4AA8] px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:cursor-not-allowed disabled:opacity-40 transition-colors"
+              className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-[#2A4AA8] px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:cursor-not-allowed disabled:opacity-40 transition-colors cursor-pointer"
             >
               {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
               <span>{saving ? "Saving Changes..." : `Save ${skillTabs.find(t => t.id === activeSkill)?.label} Rubric`}</span>

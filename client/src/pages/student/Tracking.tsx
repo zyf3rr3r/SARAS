@@ -1,6 +1,7 @@
 import AppShell from "@/components/saras/AppShell";
 import { gradingApi, submissionsApi } from "@/api/services";
 import StatusChip from "@/components/saras/StatusChip";
+import SkillIcon from "@/components/saras/SkillIcon";
 import {
   CheckCircle2,
   Clock,
@@ -14,6 +15,7 @@ import {
   Table2,
   Database,
   Code2,
+  Globe,
   Filter,
   CheckCircle,
   Sparkles,
@@ -67,6 +69,14 @@ const ASSESSMENT_DOMAINS: Record<
     taskTitle: "Algorithmic Implementation & Test Suite",
     description: "Modular code tested against Judge0 sandbox automated test cases.",
   },
+  web_development: {
+    name: "Full-Stack Web Development",
+    badge: "HTML/CSS/JS/PHP/SQL",
+    icon: Globe,
+    taskNo: 5,
+    taskTitle: "Full-Stack Web Application",
+    description: "Responsive frontend, interactive client scripts, PHP backend & database persistence.",
+  },
 };
 
 const PIPELINE_STEPS = [
@@ -84,12 +94,27 @@ function stepIndex(status: string) {
   return idx === -1 ? 0 : idx;
 }
 
+function getConfirmedScore(submission: any): number | null {
+  const pipelineIsConfirmed = ["graded", "confirmed"].includes(submission?.status);
+  const scoreIsConfirmed = ["confirmed", "overridden"].includes(
+    submission?.final_score?.status
+  );
+  const rawScore = submission?.final_score?.final_score;
+  const score = Number(rawScore);
+
+  return rawScore != null && pipelineIsConfirmed && scoreIsConfirmed && Number.isFinite(score)
+    ? score
+    : null;
+}
+
 export default function TrackingPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const queryId = searchParams.get("id") || (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("id") : null);
   const [submissionId, setSubmissionId] = useState<string | null>(queryId);
 
   const [submission, setSubmission] = useState<any>(null);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [submissions, setSubmissions] = useState<any[]>([]);
   const [activeFilter, setActiveFilter] = useState<string>("all");
@@ -123,26 +148,30 @@ export default function TrackingPage() {
     setSearchParams({});
   }, [setSearchParams]);
 
+  const loadSubmissions = useCallback(async () => {
+    setLoading(true);
+    setListError(null);
+    try {
+      const { data } = await submissionsApi.list();
+      const rows = Array.isArray(data) ? data : (data && Array.isArray((data as any).data) ? (data as any).data : []);
+      setSubmissions(rows);
+    } catch {
+      setSubmissions([]);
+      setListError("Your submissions could not be loaded. Check your connection and try again.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   const fetchStatus = async (id: string) => {
+    setSubmissionError(null);
+    setListError(null);
     try {
       const { data } = await gradingApi.getStatus(Number(id));
       setSubmission(data);
     } catch {
-      // Mock fallback for tracking single submission
-      setSubmission({
-        id: Number(id),
-        skill_area: "programming",
-        status: "provisional",
-        files: [{ original_name: "FERRER_Revalida_InventoryQueue.zip" }],
-        deterministic_checks: [
-          { check_name: "File Format", passed: true, details: "Valid ZIP archive containing Java files" },
-          { check_name: "Compilation", passed: true, details: "Compiled with 0 errors (JDK 17)" },
-          { check_name: "Unit Tests", passed: true, details: "4/4 test cases passed" },
-        ],
-        ai_assessment: { score: 78, confidence: 88, feedback: "Good queue implementation with linked list. Minor optimization needed in dequeue logic." },
-        final_score: { provisional_score: 78 },
-        created_at: "2026-07-22T10:05:00",
-      });
+      setSubmission(null);
+      setSubmissionError("This submission's status could not be loaded. Check your connection or access, then try again.");
     } finally {
       setLoading(false);
     }
@@ -189,24 +218,7 @@ export default function TrackingPage() {
         }
       }
     } else {
-      setLoading(true);
-      submissionsApi
-        .list()
-        .then(({ data }) => {
-          const list = Array.isArray(data) ? data : (data && Array.isArray((data as any).data) ? (data as any).data : []);
-          setSubmissions(list);
-          setLoading(false);
-        })
-        .catch(() => {
-          const mockSubs = [
-            { id: 412, skill_area: "word", status: "graded", files: [{ original_name: "FERRER_WordTask.docx" }], final_score: { final_score: 95 }, created_at: "2026-07-21T09:14:00" },
-            { id: 428, skill_area: "spreadsheet", status: "graded", files: [{ original_name: "FERRER_SalesSummary.xlsx" }], final_score: { final_score: 95 }, created_at: "2026-07-21T13:47:00" },
-            { id: 441, skill_area: "database", status: "graded", files: [{ original_name: "FERRER_DBTask.sql" }], final_score: { final_score: 95 }, created_at: "2026-07-22T10:05:00" },
-            { id: 450, skill_area: "programming", status: "graded", files: [{ original_name: "FERRER_InventoryQueue.zip" }], final_score: { final_score: 95 }, created_at: "2026-07-22T14:30:00" },
-          ];
-          setSubmissions(mockSubs);
-          setLoading(false);
-        });
+      void loadSubmissions();
     }
     return () => {
       if (pollRef.current) {
@@ -217,7 +229,7 @@ export default function TrackingPage() {
       unsubscribeRef.current = null;
       setLiveConnected(false);
     };
-  }, [submissionId]);
+  }, [submissionId, loadSubmissions]);
 
   // Stop polling once graded
   useEffect(() => {
@@ -251,29 +263,50 @@ export default function TrackingPage() {
     </AppShell>
   );
 
+  if (submissionId && submissionError) return (
+    <AppShell role="student" title="Submission Tracking">
+      <div className="mx-auto max-w-2xl rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
+        <p role="alert" className="text-sm text-red-800">{submissionError}</p>
+        <div className="mt-4 flex justify-center gap-2">
+          <button onClick={() => { setLoading(true); void fetchStatus(submissionId); }} className="rounded-lg bg-[#2A4AA8] px-4 py-2 text-sm font-semibold text-white">Try again</button>
+          <button onClick={handleBackToAll} className="rounded-lg border border-[#E4E7EE] bg-white px-4 py-2 text-sm font-semibold text-[#344054]">All submissions</button>
+        </div>
+      </div>
+    </AppShell>
+  );
+
   if (!submissionId) {
+    if (listError) return (
+      <AppShell role="student" title="Submission Tracking">
+        <div className="mx-auto max-w-2xl rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
+          <p role="alert" className="text-sm text-red-800">{listError}</p>
+          <button onClick={() => void loadSubmissions()} className="mt-4 rounded-lg bg-[#2A4AA8] px-4 py-2 text-sm font-semibold text-white">Try again</button>
+        </div>
+      </AppShell>
+    );
+
     return (
       <AppShell role="student" title="Submission Tracking">
         {/* Institutional Assessment Header Banner */}
-        <div className="mb-6 rounded-2xl border border-[#E4E7EE] bg-white p-5 sm:p-6 shadow-xs">
+        <div className="mb-6 rounded-2xl border border-[#2A4AA8]/40 bg-gradient-to-br from-[#1E3576] via-[#1B3270] to-[#2A4AA8] p-5 sm:p-6 shadow-sm text-white">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-lg font-bold text-[#1D2433]">
+                <h2 className="text-lg font-bold text-white tracking-tight">
                   Practical Revalida Competency Assessments
                 </h2>
-                <span className="rounded-full bg-[#0A6B0A]/10 px-2.5 py-0.5 text-xs font-bold text-[#0A6B0A]">
-                  4 Assessments Required
+                <span className="rounded-full bg-[#10B981]/25 px-2.5 py-0.5 text-xs font-bold text-[#34D399] border border-[#10B981]/40">
+                  Pipeline Active
                 </span>
               </div>
-              <p className="mt-1 text-xs text-[#667085]">
-                Track automated pipeline execution, deterministic checks, and proctor reviews for all 4 CCIS competency domains.
+              <p className="mt-1 text-xs text-white/75">
+                Track automated pipeline execution, deterministic checks, and proctor reviews for your assigned CCIS competency domains.
               </p>
             </div>
 
             <Link
               href="/student/submit"
-              className="inline-flex items-center gap-1.5 self-start md:self-auto rounded-xl bg-[#2A4AA8] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] transition-colors"
+              className="inline-flex items-center gap-1.5 self-start md:self-auto rounded-xl bg-white px-4 py-2 text-xs font-bold text-[#1E3576] shadow-xs hover:bg-white/90 transition-colors"
             >
               <span>Submit Assessment</span>
               <ChevronRight size={14} />
@@ -281,7 +314,7 @@ export default function TrackingPage() {
           </div>
 
           {/* 4 Competency Domains Status Grid */}
-          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 border-t border-[#F1F5F9] pt-4">
+          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 border-t border-white/15 pt-4">
             {Object.entries(ASSESSMENT_DOMAINS).map(([key, domain]) => {
               const sub = submissions.find(s => s.skill_area === key);
               const Icon = domain.icon;
@@ -294,31 +327,31 @@ export default function TrackingPage() {
                   onClick={() => setActiveFilter(activeFilter === key ? "all" : key)}
                   className={`cursor-pointer rounded-xl border p-3 transition-all ${
                     activeFilter === key
-                      ? "border-[#2A4AA8] bg-[#2A4AA8]/5 shadow-xs"
-                      : "border-[#E4E7EE] bg-[#F8FAFC] hover:border-[#CBD5E1]"
+                      ? "border-[#F5D000] bg-white/15 shadow-xs ring-1 ring-[#F5D000]"
+                      : "border-white/15 bg-white/[0.08] hover:bg-white/[0.12] hover:border-white/25"
                   }`}
                 >
                   <div className="flex items-center justify-between">
-                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#2A4AA8]/10 text-[#2A4AA8]">
-                      <Icon size={14} />
+                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-white p-1 shadow-xs">
+                      <SkillIcon skill={key} className="h-5 w-5 object-contain" />
                     </div>
-                    <span className="rounded bg-white px-1.5 py-0.5 font-mono text-xs font-semibold text-[#64748B] border border-[#E2E8F0]">
+                    <span className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[11px] font-bold text-white/90 border border-white/20">
                       {domain.badge}
                     </span>
                   </div>
-                  <div className="mt-2 text-xs font-bold text-[#1D2433] truncate">
+                  <div className="mt-2 text-xs font-bold text-white truncate">
                     {domain.name}
                   </div>
                   <div className="mt-1 flex items-center justify-between text-xs">
-                    <span className="text-[#667085]">Task {domain.taskNo}</span>
+                    <span className="text-white/70">Task {domain.taskNo}</span>
                     {isGraded ? (
-                      <span className="font-semibold text-[#0A6B0A] flex items-center gap-0.5">
+                      <span className="font-semibold text-[#34D399] flex items-center gap-0.5">
                         <CheckCircle size={12} /> Graded
                       </span>
                     ) : isSubmitted ? (
-                      <span className="font-semibold text-[#2A4AA8]">In Review</span>
+                      <span className="font-semibold text-[#93C5FD]">In Review</span>
                     ) : (
-                      <span className="text-[#94A3B8]">Pending</span>
+                      <span className="text-white/50">Pending</span>
                     )}
                   </div>
                 </div>
@@ -418,8 +451,8 @@ export default function TrackingPage() {
                 };
                 const Icon = domain.icon;
                 const file = s.files?.[0];
-                const score = s.final_score?.final_score ?? s.ai_assessment?.score;
-                const isGraded = s.status === "graded" || s.status === "confirmed";
+                const confirmedScore = getConfirmedScore(s);
+                const isGraded = ["graded", "confirmed"].includes(s.status);
 
                 return (
                   <div
@@ -428,8 +461,8 @@ export default function TrackingPage() {
                   >
                     {/* Left: Domain icon & Details */}
                     <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#2A4AA8]/10 text-[#2A4AA8]">
-                        <Icon size={20} />
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white border border-[#E4E7EE] p-1.5 shadow-xs">
+                        <SkillIcon skill={s.skill_area} className="h-8 w-8 object-contain" />
                       </div>
 
                       <div className="min-w-0">
@@ -463,13 +496,13 @@ export default function TrackingPage() {
 
                     {/* Right: Scores & Action Buttons */}
                     <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0 border-t sm:border-t-0 pt-3 sm:pt-0 border-[#F1F5F9]">
-                      {score != null && (
+                      {confirmedScore !== null && (
                         <div className="text-right">
                           <div className="text-xs text-[#667085] font-semibold">
-                            {isGraded ? "Confirmed Score" : "Provisional"}
+                            Confirmed Score
                           </div>
                           <div className="font-mono text-base font-extrabold text-[#0A6B0A] tabular-nums">
-                            {Number(score).toFixed(1)}{" "}
+                            {confirmedScore.toFixed(1)}{" "}
                             <span className="text-xs text-[#64748B]">/ 100</span>
                           </div>
                         </div>
@@ -507,6 +540,7 @@ export default function TrackingPage() {
 
   const currentStep = stepIndex(submission?.status ?? "submitted");
   const domainInfo = submission?.skill_area ? ASSESSMENT_DOMAINS[submission.skill_area] : null;
+  const confirmedScore = getConfirmedScore(submission);
 
   return (
     <AppShell role="student" title="Submission Tracking">
@@ -609,7 +643,14 @@ export default function TrackingPage() {
         <div className="space-y-4">
           <div className="rounded-xl border border-[#E4E7EE] bg-white p-5 shadow-xs">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-[#1D2433]">Assessment Details</h3>
+              <div className="flex items-center gap-2">
+                {submission?.skill_area && (
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-white border border-[#E4E7EE] p-1 shadow-xs">
+                    <SkillIcon skill={submission.skill_area} className="h-5 w-5 object-contain" />
+                  </div>
+                )}
+                <h3 className="text-sm font-bold text-[#1D2433]">Assessment Details</h3>
+              </div>
               {domainInfo && (
                 <span className="rounded bg-[#F1F5F9] px-2 py-0.5 text-xs font-mono font-semibold text-[#475569] border border-[#E2E8F0]">
                   {domainInfo.badge}
@@ -647,19 +688,11 @@ export default function TrackingPage() {
                 <span className="text-[#667085]">Evaluation Status</span>
                 <StatusChip status={submission?.status} />
               </div>
-              {submission?.ai_assessment?.score != null && (
-                <div className="flex justify-between items-center">
-                  <span className="text-[#667085]">AI Score</span>
-                  <span className="font-mono font-bold text-[#1D2433] tabular-nums">
-                    {submission.ai_assessment.score} <span className="text-xs text-[#94A3B8]">/100</span>
-                  </span>
-                </div>
-              )}
-              {submission?.final_score?.final_score != null && (
+              {confirmedScore !== null && (
                 <div className="flex justify-between items-center">
                   <span className="text-[#667085]">Confirmed Score</span>
                   <span className="font-mono font-extrabold text-[#0A6B0A] tabular-nums">
-                    {submission.final_score.final_score} <span className="text-xs text-[#94A3B8]">/100</span>
+                    {confirmedScore} <span className="text-xs text-[#94A3B8]">/100</span>
                   </span>
                 </div>
               )}

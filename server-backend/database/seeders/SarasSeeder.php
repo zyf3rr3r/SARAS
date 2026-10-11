@@ -33,7 +33,7 @@ class SarasSeeder extends Seeder
             [
                 'name'     => 'Prof. Rowena Dela Cruz',
                 'password' => bcrypt('faculty123'),
-                'role'     => 'faculty',
+                'role'     => 'proctor',
             ]
         );
         User::updateOrCreate(
@@ -41,7 +41,7 @@ class SarasSeeder extends Seeder
             [
                 'name'     => 'Prof. Rowena Dela Cruz (Proctor)',
                 'password' => bcrypt('proctor123'),
-                'role'     => 'faculty',
+                'role'     => 'proctor',
             ]
         );
         User::updateOrCreate(
@@ -49,41 +49,53 @@ class SarasSeeder extends Seeder
             [
                 'name'     => 'Faculty Member',
                 'password' => bcrypt('faculty123'),
-                'role'     => 'faculty',
+                'role'     => 'proctor',
             ]
         );
 
         // 3. Create student user
         $student = User::updateOrCreate(
+            ['email' => '2022-01438@smccnasipit.edu.ph'],
+            [
+                'name'       => 'Frenzel RG T. Ferrer',
+                'student_id' => '2022-01438',
+                'password'   => bcrypt('student123'),
+                'role'       => 'student',
+            ]
+        );
+        User::updateOrCreate(
             ['email' => 'fferrer@smccnasipit.edu.ph'],
             [
-                'name'     => 'Frenzel RG T. Ferrer',
-                'password' => bcrypt('student123'),
-                'role'     => 'student',
+                'name'       => 'Frenzel RG T. Ferrer',
+                'student_id' => '2022-01438',
+                'password'   => bcrypt('student123'),
+                'role'       => 'student',
             ]
         );
         User::updateOrCreate(
             ['email' => 'student@smccnasipit.edu.ph'],
             [
-                'name'     => 'Student Candidate',
-                'password' => bcrypt('student123'),
-                'role'     => 'student',
+                'name'       => 'Student Candidate',
+                'student_id' => '2022-01430',
+                'password'   => bcrypt('student123'),
+                'role'       => 'student',
             ]
         );
 
         // Additional sample students
         $students = [
-            ['email' => 'jdelacruz@smccnasipit.edu.ph', 'name' => 'Juan Dela Cruz'],
-            ['email' => 'mreyes@smccnasipit.edu.ph', 'name' => 'Maria Reyes'],
-            ['email' => 'pbautista@smccnasipit.edu.ph', 'name' => 'Pedro Bautista'],
+            ['email' => 'jdelacruz@smccnasipit.edu.ph', 'name' => 'Juan Dela Cruz', 'student_id' => '2022-01431'],
+            ['email' => 'mreyes@smccnasipit.edu.ph', 'name' => 'Maria Reyes', 'student_id' => '2022-01432'],
+            ['email' => 'pbautista@smccnasipit.edu.ph', 'name' => 'Pedro Bautista', 'student_id' => '2022-01433'],
         ];
         foreach ($students as $s) {
             User::updateOrCreate(
                 ['email' => $s['email']],
                 [
-                    'name'     => $s['name'],
-                    'password' => bcrypt('student123'),
-                    'role'     => 'student',
+                    'name'       => $s['name'],
+                    'student_id' => $s['student_id'],
+                    'password'   => bcrypt('student123'),
+                    'role'       => 'student',
                 ]
             );
         }
@@ -108,6 +120,7 @@ class SarasSeeder extends Seeder
             ['student_id' => '2022-01438'],
             [
                 'student_name'  => 'Frenzel RG T. Ferrer',
+                'student_user_id' => $student->id,
                 'section'       => 'BSIT 4-A',
                 'room_id'       => $room->id,
                 'instructor_id' => $instructor->id,
@@ -117,31 +130,107 @@ class SarasSeeder extends Seeder
         );
 
         // 7. Create exam
+        // 7. Create Institutional Year-Level Exams
+        $y1a = Exam::updateOrCreate(
+            ['code' => 'REV-2026-Y1A'],
+            [
+                'name'                  => '1st Year Practical Revalida — Word Track',
+                'year_level'            => '1st Year',
+                'track'                 => 'word_track',
+                'required_skills_count' => 3,
+                'date'                  => '2026-07-21',
+                'deadline'              => '2026-07-25 17:00:00',
+                'status'                => 'active',
+                'created_by'            => $faculty->id,
+            ]
+        );
+        ExamSkill::updateOrCreate(['exam_id' => $y1a->id, 'skill_type' => 'word'], ['task_description' => 'Document Formatting & Typography', 'enabled' => true]);
+        ExamSkill::updateOrCreate(['exam_id' => $y1a->id, 'skill_type' => 'database'], ['task_description' => 'Database Design & SQL', 'enabled' => true]);
+        ExamSkill::updateOrCreate(['exam_id' => $y1a->id, 'skill_type' => 'programming'], ['task_description' => 'C Language Problem Solving', 'programming_language' => 'c', 'enabled' => true]);
+
+        $y1b = Exam::updateOrCreate(
+            ['code' => 'REV-2026-Y1B'],
+            [
+                'name'                  => '1st Year Practical Revalida — Excel Track',
+                'year_level'            => '1st Year',
+                'track'                 => 'excel_track',
+                'required_skills_count' => 3,
+                'date'                  => '2026-07-21',
+                'deadline'              => '2026-07-25 17:00:00',
+                'status'                => 'active',
+                'created_by'            => $faculty->id,
+            ]
+        );
+        ExamSkill::updateOrCreate(['exam_id' => $y1b->id, 'skill_type' => 'spreadsheet'], ['task_description' => 'Spreadsheet Modeling & Formulas', 'enabled' => true]);
+        ExamSkill::updateOrCreate(['exam_id' => $y1b->id, 'skill_type' => 'database'], ['task_description' => 'Database Design & SQL', 'enabled' => true]);
+        ExamSkill::updateOrCreate(['exam_id' => $y1b->id, 'skill_type' => 'programming'], ['task_description' => 'C Language Problem Solving', 'programming_language' => 'c', 'enabled' => true]);
+
+        $y2a = Exam::updateOrCreate(
+            ['code' => 'REV-2026-Y2A'],
+            [
+                'name'                  => '2nd Year Practical Revalida — Word Track',
+                'year_level'            => '2nd Year',
+                'track'                 => 'word_track',
+                'required_skills_count' => 3,
+                'date'                  => '2026-07-21',
+                'deadline'              => '2026-07-25 17:00:00',
+                'status'                => 'active',
+                'created_by'            => $faculty->id,
+            ]
+        );
+        ExamSkill::updateOrCreate(['exam_id' => $y2a->id, 'skill_type' => 'word'], ['task_description' => 'Document Formatting & Layout', 'enabled' => true]);
+        ExamSkill::updateOrCreate(['exam_id' => $y2a->id, 'skill_type' => 'database'], ['task_description' => 'Database Design & SQL Queries', 'enabled' => true]);
+        ExamSkill::updateOrCreate(['exam_id' => $y2a->id, 'skill_type' => 'programming'], ['task_description' => 'Java Object-Oriented Programming', 'programming_language' => 'java', 'enabled' => true]);
+
+        $y3 = Exam::updateOrCreate(
+            ['code' => 'REV-2026-Y3'],
+            [
+                'name'                  => '3rd Year Practical Revalida — Web Systems',
+                'year_level'            => '3rd Year',
+                'track'                 => 'standard',
+                'required_skills_count' => 2,
+                'date'                  => '2026-07-21',
+                'deadline'              => '2026-07-25 17:00:00',
+                'status'                => 'active',
+                'created_by'            => $faculty->id,
+            ]
+        );
+        ExamSkill::updateOrCreate(['exam_id' => $y3->id, 'skill_type' => 'spreadsheet'], ['task_description' => 'Advanced Spreadsheet Modeling & Analytics', 'enabled' => true]);
+        ExamSkill::updateOrCreate(['exam_id' => $y3->id, 'skill_type' => 'web_development'], ['task_description' => 'Full-Stack Web Development (HTML, CSS, JS, PHP with MySQL)', 'programming_language' => 'php', 'enabled' => true]);
+
+        // Default Active Exam: 4th Year Practical Revalida
         $exam = Exam::updateOrCreate(
             ['code' => 'REV-2026-MY'],
             [
-                'name'       => 'Practical Revalida Examination 2026 — Midyear',
-                'year_level' => 'BSIT 4',
-                'date'       => '2026-07-21',
-                'deadline'   => '2026-07-25 17:00:00',
-                'status'     => 'active',
-                'created_by' => $faculty->id,
+                'name'                  => 'Practical Revalida Examination 2026 — 4th Year',
+                'year_level'            => '4th Year',
+                'track'                 => 'standard',
+                'required_skills_count' => 2,
+                'date'                  => '2026-07-21',
+                'deadline'              => '2026-07-25 17:00:00',
+                'status'                => 'active',
+                'created_by'            => $faculty->id,
             ]
         );
 
-        // 8. Create exam skills
-        foreach (['word', 'spreadsheet', 'programming', 'database'] as $skill) {
-            ExamSkill::updateOrCreate(
-                ['exam_id' => $exam->id, 'skill_type' => $skill],
-                ['enabled' => true]
-            );
-        }
+        // 4th Year Skills: Spreadsheet + Web Development
+        ExamSkill::updateOrCreate(
+            ['exam_id' => $exam->id, 'skill_type' => 'spreadsheet'],
+            ['task_description' => 'Spreadsheet Modeling & Pivot Analysis', 'enabled' => true]
+        );
+        ExamSkill::updateOrCreate(
+            ['exam_id' => $exam->id, 'skill_type' => 'web_development'],
+            ['task_description' => 'Full-Stack Web Application (HTML, CSS, JS, PHP with MySQL)', 'programming_language' => 'php', 'enabled' => true]
+        );
 
-        // 9. Create Comprehensive Rubric
+        // Link sample student room assignment to active exam
+        RoomAssignment::where('student_id', '2022-01438')->update(['exam_id' => $exam->id]);
+
+        // 8. Create Comprehensive Rubrics for the Active Exam
         $rubric = Rubric::updateOrCreate(
             ['exam_id' => $exam->id],
             [
-                'name'       => 'CCIS Practical Revalida 2026 Assessment Rubric',
+                'name'       => 'CCIS Practical Revalida Assessment Rubric',
                 'created_by' => $faculty->id,
                 'version'    => 1,
             ]
@@ -315,6 +404,57 @@ class SarasSeeder extends Seeder
             'eval_type'   => 'manual',
             'criteria'    => 'Visual Formatting & Hierarchy',
             'description' => 'Font hierarchy and margins',
+            'max_points'  => 20,
+            'weight'      => 20,
+        ]);
+
+        // ── Web Development Criteria (HTML, CSS, JS, PHP, SQL) ──
+        RubricCriterion::create([
+            'rubric_id'   => $rubric->id,
+            'skill_type'  => 'web_development',
+            'eval_type'   => 'deterministic',
+            'criteria'    => 'Frontend HTML5 Semantic Markup & Forms',
+            'description' => 'Presence of semantic layout elements, functional input forms, and data controls',
+            'max_points'  => 20,
+            'weight'      => 20,
+        ]);
+
+        RubricCriterion::create([
+            'rubric_id'   => $rubric->id,
+            'skill_type'  => 'web_development',
+            'eval_type'   => 'deterministic',
+            'criteria'    => 'Visual Styling & Responsive CSS Design',
+            'description' => 'External stylesheet linkage, UI box model hierarchy, and responsive layout styling',
+            'max_points'  => 20,
+            'weight'      => 20,
+        ]);
+
+        RubricCriterion::create([
+            'rubric_id'   => $rubric->id,
+            'skill_type'  => 'web_development',
+            'eval_type'   => 'deterministic',
+            'criteria'    => 'Client-Side Interactivity & JavaScript Logic',
+            'description' => 'DOM event listeners, client-side validation routines, and dynamic manipulation',
+            'max_points'  => 15,
+            'weight'      => 15,
+        ]);
+
+        RubricCriterion::create([
+            'rubric_id'   => $rubric->id,
+            'skill_type'  => 'web_development',
+            'eval_type'   => 'deterministic',
+            'criteria'    => 'Backend PHP Architecture & Request Handling',
+            'description' => 'Zero PHP syntax errors, clean request routing, and session state management',
+            'max_points'  => 25,
+            'weight'      => 25,
+        ]);
+
+        RubricCriterion::create([
+            'rubric_id'   => $rubric->id,
+            'skill_type'  => 'web_development',
+            'eval_type'   => 'ai_assisted',
+            'criteria'    => 'Relational Database Schema & CRUD Integration',
+            'description' => 'Database persistence layer using PDO/MySQLi and SQL data operations',
             'max_points'  => 20,
             'weight'      => 20,
         ]);

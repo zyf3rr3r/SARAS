@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Rubric;
 use App\Models\RubricCriterion;
 use App\Models\TestCase;
+use App\Support\ProctorAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
@@ -12,7 +13,11 @@ class RubricController extends Controller
 {
     public function index()
     {
-        return response()->json(Rubric::with(['criteria.testCases', 'exam'])->latest()->get());
+        $query = Rubric::with(['criteria.testCases', 'exam']);
+        if (auth('api')->user()?->role !== 'admin') {
+            $query->whereIn('exam_id', ProctorAccess::examsFor(auth('api')->user())->select('id'));
+        }
+        return response()->json($query->latest()->get());
     }
 
     public function store(Request $request)
@@ -23,6 +28,7 @@ class RubricController extends Controller
             'criteria' => 'nullable|array',
         ]);
         if ($validator->fails()) return response()->json($validator->errors(), 400);
+        ProctorAccess::requireExam(auth('api')->user(), \App\Models\Exam::findOrFail($request->exam_id));
 
         $rubric = Rubric::create([
             'exam_id'    => $request->exam_id,
@@ -58,19 +64,24 @@ class RubricController extends Controller
 
     public function show($id)
     {
-        return response()->json(Rubric::with(['criteria.testCases', 'exam'])->findOrFail($id));
+        $rubric = Rubric::with(['criteria.testCases', 'exam'])->findOrFail($id);
+        ProctorAccess::requireExam(auth('api')->user(), $rubric->exam);
+        return response()->json($rubric);
     }
 
     public function update(Request $request, $id)
     {
         $rubric = Rubric::findOrFail($id);
+        ProctorAccess::requireExam(auth('api')->user(), $rubric->exam);
         $rubric->update($request->only(['name']));
         return response()->json($rubric->load('criteria.testCases'));
     }
 
     public function destroy($id)
     {
-        Rubric::findOrFail($id)->delete();
+        $rubric = Rubric::findOrFail($id);
+        ProctorAccess::requireExam(auth('api')->user(), $rubric->exam);
+        $rubric->delete();
         return response()->json(['message' => 'Rubric deleted']);
     }
 
@@ -216,6 +227,7 @@ class RubricController extends Controller
     public function bulkCriteria(Request $request, $id)
     {
         $rubric = Rubric::findOrFail($id);
+        ProctorAccess::requireExam(auth('api')->user(), $rubric->exam);
         $criteria = $request->input('criteria', []);
 
         // Delete existing criteria and their test cases

@@ -4,7 +4,8 @@
  */
 import AppShell from "@/components/saras/AppShell";
 import StatusChip from "@/components/saras/StatusChip";
-import { facultyApi, gradingApi, submissionsApi } from "@/api/services";
+import SkillIcon from "@/components/saras/SkillIcon";
+import { proctorApi, gradingApi, submissionsApi, resultsApi } from "@/api/services";
 import { Link, useLocation, useSearchParams } from "wouter";
 import {
   ChevronRight,
@@ -26,10 +27,30 @@ import {
   CheckCheck,
   AlertTriangle,
   ArrowLeft,
+  Send,
 } from "lucide-react";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { toast } from "sonner";
 import { downloadBlob } from "@/lib/utils";
+
+const DOMAIN_FILTER_OPTIONS = [
+  { key: "all", label: "All" },
+  { key: "word", label: "Word" },
+  { key: "spreadsheet", label: "Spreadsheet" },
+  { key: "programming", label: "Programming" },
+  { key: "database", label: "Database" },
+  { key: "web_development", label: "Web Dev" },
+];
+
+function formatDomainName(domain?: string | null): string {
+  if (!domain) return "-";
+  if (domain === "web_development") return "Web Development";
+  if (domain === "word") return "Word Processing";
+  if (domain === "spreadsheet") return "Spreadsheet Modeling";
+  if (domain === "programming") return "Programming & Logic";
+  if (domain === "database") return "Database Design & SQL";
+  return domain.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
 
 export default function FacultyReview() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -39,12 +60,26 @@ export default function FacultyReview() {
   const [submission, setSubmission] = useState<any>(null);
   const [queue, setQueue] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [score, setScore] = useState("");
   const [feedback, setFeedback] = useState("");
   const [saving, setSaving] = useState(false);
+  const [startingGrading, setStartingGrading] = useState(false);
   const [downloading, setDownloading] = useState<number | null>(null);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [releasingResults, setReleasingResults] = useState(false);
+  const [downloadingFullPdf, setDownloadingFullPdf] = useState(false);
   const [activeQueueFilter, setActiveQueueFilter] = useState<string>("all");
+
+  const domainCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: queue.length };
+    for (const item of queue) {
+      if (item.skill_area) {
+        counts[item.skill_area] = (counts[item.skill_area] || 0) + 1;
+      }
+    }
+    return counts;
+  }, [queue]);
 
   useEffect(() => {
     const qId = searchParams.get("id") || (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("id") : null);
@@ -87,87 +122,26 @@ export default function FacultyReview() {
   };
 
   useEffect(() => {
+    setLoadError(null);
     if (submissionId) {
       setLoading(true);
-      facultyApi
+      proctorApi
         .getSubmission(Number(submissionId))
         .then(({ data }) => {
           setSubmission(data);
           setScore(String(data.final_score?.faculty_score ?? data.ai_assessment?.score ?? ""));
           setFeedback(data.final_score?.faculty_feedback ?? data.ai_assessment?.feedback ?? "");
         })
-        .catch(() => {
-          // Fallback mock submission for standalone preview
-          const mockSub = {
-            id: Number(submissionId),
-            skill_area: "programming",
-            status: "provisional",
-            student: { name: "Frenzel RG T. Ferrer", email: "student@smccnasipit.edu.ph" },
-            files: [
-              {
-                id: 1,
-                original_name: "FERRER_Revalida_InventoryQueue.zip",
-                mime_type: "application/zip",
-                file_size: 42000,
-              },
-            ],
-            deterministic_checks: [
-              {
-                id: 1,
-                check_type: "syntax_validation",
-                status: "passed",
-                score: 10,
-                details: { message: "Compiled cleanly with zero syntax errors." },
-              },
-              {
-                id: 2,
-                check_type: "test_suite",
-                status: "passed",
-                score: 25,
-                details: {
-                  message: "Test Cases: 2/2 passed (100%)",
-                  passed_tests: 2,
-                  total_tests: 2,
-                  pass_rate: 100,
-                  results: [
-                    {
-                      description: "Standard input addition test",
-                      passed: true,
-                      status: "Passed",
-                      execution_time: "0.02s",
-                      input: "5\n10",
-                      expected_output: "15",
-                      actual_output: "15",
-                    },
-                    {
-                      description: "Boundary condition negative test",
-                      passed: true,
-                      status: "Passed",
-                      execution_time: "0.01s",
-                      input: "-10\n25",
-                      expected_output: "15",
-                      actual_output: "15",
-                    },
-                  ],
-                },
-              },
-            ],
-            ai_assessment: {
-              score: 88,
-              confidence: 94,
-              model_used: "qwen2.5-coder",
-              feedback:
-                "Good modular implementation with clear OOP conventions and structured error handling. Algorithmic complexity is within O(n) bounds.",
-            },
-          };
-          setSubmission(mockSub);
-          setScore(String(mockSub.ai_assessment.score));
-          setFeedback(mockSub.ai_assessment.feedback);
+        .catch((error: any) => {
+          setSubmission(null);
+          setScore("");
+          setFeedback("");
+          setLoadError(error?.response?.status === 403 ? "This submission is outside your assigned roster." : "This submission could not be loaded. Check your connection and try again.");
         })
         .finally(() => setLoading(false));
     } else {
       setLoading(true);
-      facultyApi
+      proctorApi
         .getReviewQueue()
         .then(({ data }) => {
           const list = Array.isArray(data)
@@ -177,31 +151,9 @@ export default function FacultyReview() {
             : [];
           setQueue(list);
         })
-        .catch(() => {
-          const mockQueue = [
-            {
-              id: 1,
-              skill_area: "programming",
-              status: "provisional",
-              student: { name: "Frenzel RG T. Ferrer", email: "student@smccnasipit.edu.ph" },
-              ai_assessment: { score: 78, confidence: 88, model_used: "qwen2.5-coder" },
-            },
-            {
-              id: 2,
-              skill_area: "database",
-              status: "provisional",
-              student: { name: "Maria Angelica P. Sabornido", email: "sabornido.m@smccnasipit.edu.ph" },
-              ai_assessment: { score: 85, confidence: 91, model_used: "qwen2.5-coder" },
-            },
-            {
-              id: 3,
-              skill_area: "networking",
-              status: "reviewing",
-              student: { name: "Christian Paul D. Alcano", email: "alcano.c@smccnasipit.edu.ph" },
-              ai_assessment: { score: 92, confidence: 96, model_used: "deepseek-coder" },
-            },
-          ];
-          setQueue(mockQueue);
+        .catch((error: any) => {
+          setQueue([]);
+          setLoadError(error?.response?.status === 403 ? "You do not have permission to view this review queue." : "The review queue could not be loaded. Check your connection and try again.");
         })
         .finally(() => setLoading(false));
     }
@@ -215,7 +167,7 @@ export default function FacultyReview() {
         faculty_score: override ? Number(score) : Number(submission?.ai_assessment?.score ?? score),
         feedback,
       });
-      toast.success(override ? "Proctor override saved and released!" : "Score confirmed and released!");
+      toast.success(override ? "Proctor override saved. Result release is still required." : "Score confirmed. Result release is still required.");
       setSubmission((prev: any) => ({
         ...prev,
         status: "graded",
@@ -224,12 +176,30 @@ export default function FacultyReview() {
           faculty_score: override ? Number(score) : Number(submission?.ai_assessment?.score ?? score),
           final_score: override ? Number(score) : Number(submission?.ai_assessment?.score ?? score),
           status: override ? "overridden" : "confirmed",
+          is_released: false,
         },
       }));
     } catch {
       toast.error("Failed to confirm score.");
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleStartGrading = async () => {
+    if (!submissionId) return;
+    setStartingGrading(true);
+    try {
+      await gradingApi.startGrading(Number(submissionId));
+      const { data } = await proctorApi.getSubmission(Number(submissionId));
+      setSubmission(data);
+      setScore(String(data.final_score?.faculty_score ?? data.ai_assessment?.score ?? ""));
+      setFeedback(data.final_score?.faculty_feedback ?? data.ai_assessment?.feedback ?? "");
+      toast.success("Automated checks and provisional scoring completed for Proctor review.");
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Unable to start the scoring pipeline.");
+    } finally {
+      setStartingGrading(false);
     }
   };
 
@@ -248,12 +218,69 @@ export default function FacultyReview() {
     }
   };
 
+  const handleReleaseStudentResults = async () => {
+    const cycleId = submission?.exam?.revalida_cycle_id;
+    const examId = submission?.exam_id;
+    if (!submission?.student_id || !cycleId || !examId) {
+      toast.error("This result does not have an unambiguous Revalida cycle and examination scope.");
+      return;
+    }
+    setReleasingResults(true);
+    try {
+      const res = await resultsApi.releaseResults(submission.student_id, cycleId, examId);
+      toast.success(res.data?.message || "Assessment results officially released to student.");
+      setSubmission((prev: any) => ({
+        ...prev,
+        final_score: {
+          ...prev?.final_score,
+          is_released: true,
+        },
+      }));
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Failed to release student results.");
+    } finally {
+      setReleasingResults(false);
+    }
+  };
+
+  const handleDownloadFullStudentPdf = async () => {
+    const cycleId = submission?.exam?.revalida_cycle_id;
+    const examId = submission?.exam_id;
+    if (!submission?.student_id || !cycleId || !examId) {
+      toast.error("This result does not have an unambiguous Revalida cycle and examination scope.");
+      return;
+    }
+    setDownloadingFullPdf(true);
+    try {
+      const res = await resultsApi.downloadIndividualPdf(submission.student_id, cycleId, examId);
+      const candidateName = submission.student?.name || `Student_${submission.student_id}`;
+      const filename = `SARAS_Revalida_Result_${candidateName.replace(/\s+/g, "_")}.pdf`;
+      await downloadBlob(res.data, filename);
+      toast.success("Individual Revalida Result PDF exported.");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to export complete result PDF.");
+    } finally {
+      setDownloadingFullPdf(false);
+    }
+  };
+
   if (loading) {
     return (
-      <AppShell role="faculty" title="Proctor Evaluation Panel">
+      <AppShell role="proctor" title="Proctor Evaluation Panel">
         <div className="flex h-64 items-center justify-center gap-2.5 text-[#64748B]">
           <Loader2 size={20} className="animate-spin text-[#2A4AA8]" />
           <span className="text-sm font-medium">Loading evaluation workstation...</span>
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <AppShell role="proctor" title="Proctor Review">
+        <div className="mx-auto max-w-3xl space-y-4 rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">
+          <p role="alert">{loadError}</p>
+          <button onClick={handleBackToQueue} className="min-h-10 rounded-lg border border-red-300 px-3 font-semibold hover:bg-red-100">Return to review queue</button>
         </div>
       </AppShell>
     );
@@ -267,37 +294,71 @@ export default function FacultyReview() {
         : queue.filter(q => q.skill_area === activeQueueFilter);
 
     return (
-      <AppShell role="faculty" title="Proctor Review Queue">
+      <AppShell role="proctor" title="Proctor Review Queue">
         <div className="space-y-6">
           {/* Queue Header & Filters */}
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="text-xl font-bold tracking-tight text-[#1D2433]">
-                Candidate Submissions for Evaluation
-              </h2>
-              <p className="mt-1 text-xs text-[#64748B]">
-                Review deterministic execution test evidence, inspect AI rubric assessments, and record official proctor grades.
-              </p>
+          <div className="rounded-2xl border border-[#2A4AA8]/40 bg-gradient-to-br from-[#1E3576] via-[#1B3270] to-[#2A4AA8] p-5 sm:p-6 shadow-sm text-white space-y-4">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+                    Candidate Submissions for Evaluation
+                  </h2>
+                  <span className="rounded-full bg-[#10B981]/25 px-2.5 py-0.5 text-xs font-bold text-[#34D399] border border-[#10B981]/40">
+                    Active Queue
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-white/75 max-w-2xl">
+                  Review deterministic execution test evidence, inspect AI rubric assessments, and record official proctor grades.
+                </p>
+              </div>
+
+              <div className="hidden lg:flex items-center gap-2 rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-xs font-semibold text-white/90 shrink-0">
+                <span className="h-2 w-2 rounded-full bg-[#34D399]" />
+                <span>{queue.length} Submissions in Queue</span>
+              </div>
             </div>
 
-            <div className="flex items-center gap-2">
-              <span className="flex items-center gap-1.5 text-xs font-semibold text-[#64748B]">
-                <Filter size={14} /> Domain:
-              </span>
-              <div className="inline-flex rounded-xl border border-[#E4E7EE] bg-white p-1 shadow-xs">
-                {["all", "programming", "database", "networking"].map(filter => (
-                  <button
-                    key={filter}
-                    onClick={() => setActiveQueueFilter(filter)}
-                    className={`rounded-lg px-3 py-1 text-xs font-semibold capitalize transition-colors ${
-                      activeQueueFilter === filter
-                        ? "bg-[#2A4AA8] text-white"
-                        : "text-[#64748B] hover:text-[#1D2433]"
-                    }`}
-                  >
-                    {filter}
-                  </button>
-                ))}
+            {/* Dedicated Domain Filter Bar */}
+            <div className="border-t border-white/15 pt-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs font-bold text-white/90 shrink-0">
+                <Filter size={14} className="text-[#93C5FD]" />
+                <span>Domain:</span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 p-1 shadow-2xs backdrop-blur-xs w-full md:w-auto">
+                {DOMAIN_FILTER_OPTIONS.map((opt) => {
+                  const isActive = activeQueueFilter === opt.key;
+                  const count = domainCounts[opt.key] ?? 0;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setActiveQueueFilter(opt.key)}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                        isActive
+                          ? "bg-white text-[#1E3576] shadow-xs font-bold"
+                          : "text-white/80 hover:text-white hover:bg-white/10"
+                      }`}
+                    >
+                      {opt.key !== "all" && (
+                        <div className="flex h-4 w-4 items-center justify-center rounded bg-white p-0.5 shrink-0 shadow-2xs">
+                          <SkillIcon skill={opt.key} className="h-3 w-3 object-contain" />
+                        </div>
+                      )}
+                      <span>{opt.label}</span>
+                      <span
+                        className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold ${
+                          isActive
+                            ? "bg-[#1E3576]/10 text-[#1E3576]"
+                            : "bg-white/15 text-white/90"
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -313,8 +374,8 @@ export default function FacultyReview() {
                 </p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+              <div className="overflow-x-auto w-full min-w-0">
+                <table className="w-full min-w-[620px] text-left text-xs">
                   <thead>
                     <tr className="border-b border-[#E4E7EE] bg-[#F8FAFC] text-xs font-bold text-[#64748B] uppercase tracking-wider">
                       <th className="px-5 py-3.5">Candidate</th>
@@ -344,19 +405,24 @@ export default function FacultyReview() {
                           </div>
                         </td>
                         <td className="px-4 py-3.5">
-                          <span className="capitalize font-medium text-[#475569]">
-                            {item.skill_area}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-white border border-[#E4E7EE] p-1 shrink-0 shadow-2xs">
+                              <SkillIcon skill={item.skill_area} className="h-5 w-5 object-contain" />
+                            </div>
+                            <span className="font-medium text-[#475569]">
+                              {formatDomainName(item.skill_area)}
+                            </span>
+                          </div>
                         </td>
                         <td className="px-4 py-3.5">
                           <div className="font-mono font-bold text-sm text-[#1D2433] tabular-nums">
-                            {item.ai_assessment?.score ?? "—"}{" "}
+                            {item.ai_assessment?.score ?? "-"}{" "}
                             <span className="text-xs font-normal text-[#94A3B8]">/ 100</span>
                           </div>
                         </td>
                         <td className="px-4 py-3.5">
                           <div className="font-mono text-xs font-semibold text-[#64748B] tabular-nums">
-                            {item.ai_assessment?.confidence ? `${item.ai_assessment.confidence}%` : "—"}
+                            {item.ai_assessment?.confidence ? `${item.ai_assessment.confidence}%` : "-"}
                           </div>
                         </td>
                         <td className="px-4 py-3.5">
@@ -366,7 +432,7 @@ export default function FacultyReview() {
                           <button
                             type="button"
                             onClick={() => handleSelectSubmission(item.id)}
-                            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2A4AA8] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-[#1E3576] transition-colors cursor-pointer"
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#2A4AA8] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-[#1E3576] transition-colors cursor-pointer"
                           >
                             <span>Evaluate</span>
                             <ArrowRight size={13} />
@@ -390,7 +456,7 @@ export default function FacultyReview() {
   const scoreDiff = !isNaN(facultyNumericScore) && aiScore != null ? facultyNumericScore - Number(aiScore) : 0;
 
   return (
-    <AppShell role="faculty" title="Submission Review & Final Scoring">
+    <AppShell role="proctor" title="Submission Review & Final Scoring">
       <div className="space-y-6">
         {/* Breadcrumb & Action Strip */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[#E4E7EE] pb-4">
@@ -405,12 +471,22 @@ export default function FacultyReview() {
             </button>
             <ChevronRight size={14} className="text-[#94A3B8]" />
             <span className="font-bold text-[#1D2433]">
-              Submission #{submissionId} &middot; {submission?.student?.name} ({submission?.skill_area})
+              Submission #{submissionId} &middot; {submission?.student?.name} ({formatDomainName(submission?.skill_area)})
             </span>
           </div>
 
           <div className="flex items-center gap-3">
             <StatusChip status={submission?.status} />
+            {['submitted', 'grading_failed'].includes(submission?.status) && (
+              <button
+                onClick={handleStartGrading}
+                disabled={startingGrading}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#2A4AA8] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors"
+              >
+                {startingGrading ? <Loader2 size={13} className="animate-spin" /> : <Cpu size={13} />}
+                <span>{startingGrading ? "Running Checks..." : "Start Evaluation"}</span>
+              </button>
+            )}
             <button
               onClick={handleDownloadAssessmentSheetPdf}
               disabled={downloadingPdf}
@@ -427,26 +503,29 @@ export default function FacultyReview() {
           {/* Left Column (8 cols): Evidence, Test Suites, Artifacts */}
           <div className="space-y-6 lg:col-span-8">
             {/* Candidate Metadata Banner */}
-            <div className="rounded-2xl border border-[#E4E7EE] bg-white p-5 shadow-xs">
+            <div className="rounded-2xl border border-[#2A4AA8]/40 bg-gradient-to-br from-[#1E3576] via-[#1B3270] to-[#2A4AA8] p-5 sm:p-6 shadow-sm text-white">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3.5">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#2A4AA8] text-sm font-bold text-white shadow-xs">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15 text-sm font-bold text-white shadow-xs border border-white/20">
                     {submission?.student?.name?.charAt(0) ?? "C"}
                   </div>
                   <div>
-                    <h3 className="text-base font-bold text-[#1D2433]">
+                    <h3 className="text-base sm:text-lg font-bold text-white">
                       {submission?.student?.name ?? "Candidate"}
                     </h3>
-                    <p className="text-xs text-[#64748B]">
+                    <p className="text-xs text-white/75">
                       {submission?.student?.email} &middot; Revalida Assessment #{submissionId}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-3 text-xs">
-                  <div className="rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] px-3 py-1.5">
-                    <span className="text-[#64748B]">Domain: </span>
-                    <span className="font-bold text-[#1D2433] capitalize">{submission?.skill_area}</span>
+                  <div className="flex items-center gap-2 rounded-xl border border-white/25 bg-white/10 px-3 py-1.5 backdrop-blur-xs text-white">
+                    <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-white p-0.5 shrink-0 shadow-2xs">
+                      <SkillIcon skill={submission?.skill_area} className="h-4.5 w-4.5 object-contain" />
+                    </div>
+                    <span className="text-white/80">Domain:</span>
+                    <span className="font-bold text-white">{formatDomainName(submission?.skill_area)}</span>
                   </div>
                 </div>
               </div>
@@ -469,14 +548,14 @@ export default function FacultyReview() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
                 <div className="rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-4 text-center">
                   <div className="text-2xl font-mono font-extrabold text-[#2A4AA8] tabular-nums">
-                    {submission?.ai_assessment?.score ?? "—"}
+                    {submission?.ai_assessment?.score ?? "-"}
                   </div>
                   <div className="mt-1 text-xs font-semibold text-[#64748B]">Provisional Score</div>
                 </div>
 
                 <div className="rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-4 text-center">
                   <div className="text-2xl font-mono font-extrabold text-[#1D2433] tabular-nums">
-                    {submission?.ai_assessment?.confidence ?? "—"}%
+                    {submission?.ai_assessment?.confidence ?? "-"}%
                   </div>
                   <div className="mt-1 text-xs font-semibold text-[#64748B]">Model Confidence</div>
                 </div>
@@ -585,14 +664,14 @@ export default function FacultyReview() {
                                   </div>
 
                                   {(tr.input || tr.expected_output) && (
-                                    <div className="grid grid-cols-2 gap-2 text-xs font-mono bg-[#F8FAFC] p-2 rounded-lg border border-[#E4E7EE]">
+                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono bg-[#F8FAFC] p-2 rounded-lg border border-[#E4E7EE]">
                                       <div>
                                         <div className="text-xs uppercase font-bold text-[#64748B]">Input</div>
-                                        <div className="text-[#1D2433] whitespace-pre-wrap">{tr.input || "—"}</div>
+                                        <div className="text-[#1D2433] whitespace-pre-wrap">{tr.input || "-"}</div>
                                       </div>
                                       <div>
                                         <div className="text-xs uppercase font-bold text-[#64748B]">Expected Output</div>
-                                        <div className="text-[#1D2433] whitespace-pre-wrap">{tr.expected_output || "—"}</div>
+                                        <div className="text-[#1D2433] whitespace-pre-wrap">{tr.expected_output || "-"}</div>
                                       </div>
                                     </div>
                                   )}
@@ -704,7 +783,7 @@ export default function FacultyReview() {
                 <button
                   onClick={() => handleConfirm(false)}
                   disabled={saving}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#0A6B0A] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#085508] disabled:opacity-50 transition-colors"
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#0A6B0A] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#085508] disabled:opacity-50 transition-colors cursor-pointer"
                 >
                   {saving ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
                   <span>Confirm AI Score</span>
@@ -713,7 +792,7 @@ export default function FacultyReview() {
                 <button
                   onClick={() => handleConfirm(true)}
                   disabled={saving}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#2A4AA8] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors"
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#2A4AA8] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors cursor-pointer"
                 >
                   {saving ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
                   <span>Record Proctor Override</span>
@@ -721,13 +800,42 @@ export default function FacultyReview() {
               </div>
 
               {submission?.final_score && (
-                <div className="rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-3 text-xs text-[#64748B]">
-                  <div className="font-bold text-[#1D2433] flex items-center gap-1.5">
-                    <CheckCheck size={14} className="text-[#0A6B0A]" />
-                    Status: Score Finalized
+                <div className="rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-3 text-xs text-[#64748B] space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="font-bold text-[#1D2433] flex items-center gap-1.5">
+                      <CheckCheck size={14} className="text-[#0A6B0A]" />
+                      <span>Status: Score Finalized</span>
+                    </div>
+                    {submission.final_score.is_released && (
+                      <span className="rounded-full bg-[#BFF5D9]/60 px-2 py-0.5 text-[10px] font-bold text-[#0A6B0A]">
+                        Released
+                      </span>
+                    )}
                   </div>
-                  <div className="mt-1 text-xs">
+                  <div className="text-xs">
                     Current recorded grade: <span className="font-mono font-bold text-[#1D2433] tabular-nums">{submission.final_score.faculty_score ?? submission.final_score.final_score}</span> / 100
+                  </div>
+
+                  <div className="pt-2 border-t border-[#E4E7EE] space-y-2">
+                    <button
+                      type="button"
+                      onClick={handleReleaseStudentResults}
+                      disabled={releasingResults}
+                      className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-[#0A6B0A]/30 bg-[#0A6B0A]/10 py-2 text-xs font-bold text-[#0A6B0A] hover:bg-[#0A6B0A]/20 disabled:opacity-50 transition-colors"
+                    >
+                      {releasingResults ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
+                      <span>{submission.final_score.is_released ? "Re-Release Results" : "Release Results to Candidate"}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleDownloadFullStudentPdf}
+                      disabled={downloadingFullPdf}
+                      className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-[#E4E7EE] bg-white py-2 text-xs font-bold text-[#1D2433] hover:bg-[#F6F7FB] disabled:opacity-50 transition-colors"
+                    >
+                      {downloadingFullPdf ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} className="text-[#2A4AA8]" />}
+                      <span>Download Complete Result PDF</span>
+                    </button>
                   </div>
                 </div>
               )}

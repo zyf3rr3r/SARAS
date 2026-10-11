@@ -9,12 +9,16 @@ use App\Http\Controllers\SubmissionController;
 use App\Http\Controllers\RubricController;
 use App\Http\Controllers\GradingController;
 use App\Http\Controllers\FacultyController;
+use App\Http\Controllers\ProctorController;
 use App\Http\Controllers\AnalyticsController;
 use App\Http\Controllers\AdminController;
+use App\Http\Controllers\RevalidaCycleController;
+use App\Http\Controllers\AssessmentSessionController;
+use App\Http\Controllers\ResultPdfController;
 
 /*
 |--------------------------------------------------------------------------
-| SARAS API Routes
+| SARAS API Routes — Skill-Based Automated Revalida Assessment System
 |--------------------------------------------------------------------------
 */
 
@@ -36,13 +40,43 @@ Route::prefix('auth')->group(function () {
 // ─── Protected Routes ──────────────────────────────────────────────────────
 Route::middleware('auth:api')->group(function () {
 
-    // ── Exams (faculty + admin) ──────────────────────────────────────────
+    // ── Revalida School Year / Cycles ────────────────────────────────────
+    Route::get('revalida-cycles',                      [RevalidaCycleController::class, 'index']);
+    Route::get('revalida-cycles/my-cycles',            [RevalidaCycleController::class, 'myCycles']);
+    Route::get('revalida-cycles/student/check-access', [RevalidaCycleController::class, 'checkAccess']);
+
+    Route::middleware('role:admin')->group(function () {
+        Route::post('revalida-cycles',                 [RevalidaCycleController::class, 'store']);
+        Route::put('revalida-cycles/{id}',             [RevalidaCycleController::class, 'update']);
+        Route::delete('revalida-cycles/{id}',          [RevalidaCycleController::class, 'destroy']);
+    });
+
+    // ── Active Assessment Sessions (Single Active Session Enforcement) ───
+    Route::post('assessment-sessions/start',           [AssessmentSessionController::class, 'start']);
+    Route::match(['get', 'post'], 'assessment-sessions/heartbeat', [AssessmentSessionController::class, 'heartbeat']);
+    Route::post('assessment-sessions/complete',        [AssessmentSessionController::class, 'complete']);
+
+    Route::middleware('role:proctor,admin')->group(function () {
+        Route::get('assessment-sessions/active',       [AssessmentSessionController::class, 'activeSessions']);
+        Route::post('assessment-sessions/{id}/reset',  [AssessmentSessionController::class, 'reset']);
+        Route::post('assessment-sessions/{id}/terminate', [AssessmentSessionController::class, 'terminate']);
+    });
+
+    // ── Official Individual Revalida Results & PDF ────────────────────────
+    Route::get('results/student/{studentId}/summary',  [ResultPdfController::class, 'getSummary']);
+    Route::get('results/student/{studentId}/pdf',      [ResultPdfController::class, 'downloadPdf']);
+
+    Route::middleware('role:proctor')->group(function () {
+        Route::post('proctor/students/{studentId}/release', [ResultPdfController::class, 'releaseResults']);
+    });
+
+    // ── Exams (Proctor + Admin) ──────────────────────────────────────────
     Route::get('exams',                                 [ExamController::class, 'index']);
     Route::get('exams/{id}',                            [ExamController::class, 'show']);
     Route::get('exams/{id}/skills',                     [ExamController::class, 'skills']);
     Route::get('exams/{id}/skills/{skill}/starter-file', [ExamController::class, 'getStarterFile']);
 
-    Route::middleware('role:faculty,admin')->group(function () {
+    Route::middleware('role:admin')->group(function () {
         Route::post('exams',               [ExamController::class, 'store']);
         Route::put('exams/{id}',           [ExamController::class, 'update']);
         Route::delete('exams/{id}',        [ExamController::class, 'destroy']);
@@ -50,7 +84,7 @@ Route::middleware('auth:api')->group(function () {
         Route::post('exams/{id}/close',    [ExamController::class, 'close']);
     });
 
-    // ── Submissions (students) ───────────────────────────────────────────
+    // ── Submissions (Students) ───────────────────────────────────────────
     Route::get('submissions',                           [SubmissionController::class, 'index']);
     Route::post('submissions',                          [SubmissionController::class, 'store']);
     Route::get('submissions/{id}',                      [SubmissionController::class, 'show']);
@@ -61,23 +95,23 @@ Route::middleware('auth:api')->group(function () {
     Route::get('submissions/{id}/export-pdf',           [SubmissionController::class, 'exportPdf']);
 
     // ── Grading Pipeline ─────────────────────────────────────────────────
-    Route::post('submissions/{id}/run-checks',          [GradingController::class, 'runChecks']);
     Route::get('submissions/{id}/checks',               [GradingController::class, 'getChecks']);
-    Route::post('submissions/{id}/run-ai-assessment',   [GradingController::class, 'runAiAssessment']);
     Route::get('submissions/{id}/ai-assessment',        [GradingController::class, 'getAiAssessment']);
-    Route::post('submissions/{id}/grade',               [GradingController::class, 'startGrading']);
     Route::get('submissions/{id}/grading-status',       [GradingController::class, 'gradingStatus']);
 
-    Route::middleware('role:faculty,admin')->group(function () {
-        Route::post('submissions/{id}/confirm-score', [GradingController::class, 'confirmScore']);
+    Route::middleware('role:proctor')->group(function () {
+        Route::post('submissions/{id}/run-checks',      [GradingController::class, 'runChecks']);
+        Route::post('submissions/{id}/run-ai-assessment', [GradingController::class, 'runAiAssessment']);
+        Route::post('submissions/{id}/grade',           [GradingController::class, 'startGrading']);
+        Route::post('submissions/{id}/confirm-score',   [GradingController::class, 'confirmScore']);
     });
 
-    // ── Rubrics (faculty) ────────────────────────────────────────────────
+    // ── Rubrics (Proctor & Admin) ─────────────────────────────────────────
     Route::get('rubrics',                [RubricController::class, 'index']);
     Route::get('rubrics/templates',      [RubricController::class, 'templates']);
     Route::get('rubrics/{id}',           [RubricController::class, 'show']);
 
-    Route::middleware('role:faculty,admin')->group(function () {
+    Route::middleware('role:proctor,admin')->group(function () {
         Route::post('rubrics',               [RubricController::class, 'store']);
         Route::put('rubrics/{id}',           [RubricController::class, 'update']);
         Route::delete('rubrics/{id}',        [RubricController::class, 'destroy']);
@@ -85,32 +119,40 @@ Route::middleware('auth:api')->group(function () {
         Route::post('rubrics/{id}/criteria/bulk', [RubricController::class, 'bulkCriteria']);
     });
 
-    // ── Faculty Dashboard ────────────────────────────────────────────────
-    Route::middleware('role:faculty,admin')->group(function () {
-        Route::get('faculty/review-queue',              [FacultyController::class, 'reviewQueue']);
-        Route::get('faculty/dashboard',                 [FacultyController::class, 'dashboard']);
-        Route::get('faculty/submissions/{id}/review',   [FacultyController::class, 'getReview']);
-        Route::post('faculty/submissions/{id}/review',  [FacultyController::class, 'submitReview']);
-        Route::put('faculty/submissions/{id}/review',   [FacultyController::class, 'updateReview']);
+    // ── Proctor & Faculty Dashboard (Dual mapped) ────────────────────────
+    Route::middleware('role:proctor')->group(function () {
+        foreach (['proctor', 'faculty'] as $prefix) {
+            Route::get("{$prefix}/review-queue",            [ProctorController::class, 'reviewQueue']);
+            Route::get("{$prefix}/dashboard",               [ProctorController::class, 'dashboard']);
+            Route::get("{$prefix}/submissions/{id}/review", [ProctorController::class, 'getReview']);
+            Route::post("{$prefix}/submissions/{id}/review", [ProctorController::class, 'submitReview']);
+            Route::put("{$prefix}/submissions/{id}/review",  [ProctorController::class, 'updateReview']);
+        }
     });
 
     // ── Analytics ────────────────────────────────────────────────────────
-    Route::middleware('role:faculty,admin')->group(function () {
-        Route::get('analytics/exam/{id}/overview',    [AnalyticsController::class, 'examOverview']);
-        Route::get('analytics/exam/{id}/by-skill',    [AnalyticsController::class, 'bySkill']);
-        Route::get('analytics/exam/{id}/by-section',  [AnalyticsController::class, 'bySection']);
+    Route::middleware('role:proctor,admin')->group(function () {
+        Route::get('analytics/exam/{id}/overview',          [AnalyticsController::class, 'examOverview']);
+        Route::get('analytics/exam/{id}/by-skill',          [AnalyticsController::class, 'bySkill']);
+        Route::get('analytics/exam/{id}/by-section',        [AnalyticsController::class, 'bySection']);
         Route::get('analytics/student/{id}/history',        [AnalyticsController::class, 'studentHistory']);
         Route::get('analytics/exam/{id}/export-roster-pdf', [AnalyticsController::class, 'exportRosterPdf']);
         Route::get('analytics/export',                      [AnalyticsController::class, 'export']);
     });
 
+    // Room Assignment Student Lookup (Accessible to examinees & supervisors)
+    Route::get('admin/room-assignments/lookup/{studentId}', [RoomAssignmentController::class, 'lookup']);
+
     // ── Admin Panel ───────────────────────────────────────────────────────
     Route::middleware('role:admin')->group(function () {
         // Room Assignments
+        Route::get('admin/proctors',                         [RoomAssignmentController::class, 'proctors']);
+        Route::get('admin/proctor-rosters',                  [RoomAssignmentController::class, 'proctorRosters']);
+        Route::post('admin/proctor-rosters/bulk-assign',     [RoomAssignmentController::class, 'bulkAssignProctor']);
+        Route::get('admin/room-assignments/template-csv',    [RoomAssignmentController::class, 'downloadTemplateCsv']);
         Route::post('admin/room-assignments/upload',         [RoomAssignmentController::class, 'upload']);
         Route::get('admin/room-assignments',                 [RoomAssignmentController::class, 'index']);
         Route::get('admin/room-assignments/{id}',            [RoomAssignmentController::class, 'show']);
-        Route::get('admin/room-assignments/lookup/{studentId}', [RoomAssignmentController::class, 'lookup']);
         Route::post('admin/room-assignments/{id}/check-in',  [RoomAssignmentController::class, 'checkIn']);
         Route::put('admin/room-assignments/{id}',            [RoomAssignmentController::class, 'update']);
         Route::delete('admin/room-assignments/{id}',         [RoomAssignmentController::class, 'destroy']);
@@ -127,9 +169,17 @@ Route::middleware('auth:api')->group(function () {
         Route::get('admin/audit-logs/{id}', [AdminController::class, 'auditLog']);
 
         // User Management
-        Route::get('admin/users',           [AdminController::class, 'users']);
-        Route::post('admin/users',          [AdminController::class, 'createUser']);
-        Route::put('admin/users/{id}',      [AdminController::class, 'updateUser']);
-        Route::delete('admin/users/{id}',   [AdminController::class, 'deleteUser']);
+        Route::get('admin/users/template-csv', [AdminController::class, 'downloadTemplateCsv']);
+        Route::post('admin/users/bulk-import', [AdminController::class, 'bulkImportUsers']);
+        Route::get('admin/users',              [AdminController::class, 'users']);
+        Route::post('admin/users',             [AdminController::class, 'createUser']);
+        Route::put('admin/users/{id}',         [AdminController::class, 'updateUser']);
+        Route::delete('admin/users/{id}',      [AdminController::class, 'deleteUser']);
+    });
+
+    // ── Proctor Supervised Roster ─────────────────────────────────────────
+    Route::middleware('role:proctor')->group(function () {
+        Route::get('proctor/roster',                         [RoomAssignmentController::class, 'proctorRoster']);
+        Route::post('proctor/room-assignments/{id}/check-in', [RoomAssignmentController::class, 'proctorCheckIn']);
     });
 });

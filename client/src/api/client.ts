@@ -40,12 +40,27 @@ const api: AxiosInstance = axios.create({
   timeout: 10000,
 });
 
-// ── Request interceptor: inject JWT ───────────────────────────────────────
+const ASSESSMENT_SESSION_KEY = 'saras_assessment_session_token';
+export const getAssessmentSessionToken = (): string | null =>
+  sessionStorage.getItem(ASSESSMENT_SESSION_KEY) || localStorage.getItem(ASSESSMENT_SESSION_KEY);
+export const setAssessmentSessionToken = (token: string): void => {
+  sessionStorage.setItem(ASSESSMENT_SESSION_KEY, token);
+};
+export const removeAssessmentSessionToken = (): void => {
+  sessionStorage.removeItem(ASSESSMENT_SESSION_KEY);
+  localStorage.removeItem(ASSESSMENT_SESSION_KEY);
+};
+
+// ── Request interceptor: inject JWT & Assessment Session Token ───────────────
 api.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const token = getToken();
-    if (token) {
+    if (token && !token.startsWith('demo-token-')) {
       config.headers.Authorization = `Bearer ${token}`;
+    }
+    const sessionToken = getAssessmentSessionToken();
+    if (sessionToken) {
+      config.headers['X-Assessment-Session-Token'] = sessionToken;
     }
     return config;
   },
@@ -80,6 +95,7 @@ api.interceptors.response.use(
     if (
       error.response?.status === 401 &&
       storedToken &&
+      !storedToken.startsWith('demo-token-') &&
       !originalRequest._retry &&
       !isPublicAuthRequest &&
       requestUrl !== '/auth/refresh'

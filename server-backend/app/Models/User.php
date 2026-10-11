@@ -21,6 +21,7 @@ class User extends Authenticatable implements JWTSubject
     protected $fillable = [
         'name',
         'email',
+        'student_id',
         'password',
         'role',
     ];
@@ -46,6 +47,26 @@ class User extends Authenticatable implements JWTSubject
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
         ];
+    }
+
+    public function proctorAssignments()
+    {
+        return $this->hasMany(RoomAssignment::class, 'proctor_user_id');
+    }
+
+    public function roomAssignments()
+    {
+        return $this->hasMany(RoomAssignment::class, 'student_user_id');
+    }
+
+    public function revalidaAssignments()
+    {
+        return $this->hasMany(StudentRevalidaAssignment::class, 'student_id');
+    }
+
+    public function activeAssessmentSessions()
+    {
+        return $this->hasMany(ActiveAssessmentSession::class, 'student_id');
     }
 
     public function getJWTIdentifier()

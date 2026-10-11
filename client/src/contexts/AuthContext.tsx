@@ -14,7 +14,7 @@ interface AuthContextType {
   token: string | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<User>;
+  login: (identifier: string, password: string) => Promise<User>;
   logout: () => Promise<void>;
   hasRole: (role: string | string[]) => boolean;
 }
@@ -28,28 +28,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Demo users for panel reviewers and offline prototype testing
   const DEMO_ACCOUNTS: Record<string, { user: User; passwords: string[] }> = {
-    "student@smccnasipit.edu.ph": {
-      user: { id: 1, name: "Frenzel RG T. Ferrer", email: "student@smccnasipit.edu.ph", role: "student" },
+    "2022-01438": {
+      user: { id: 11, name: "Frenzel RG T. Ferrer", email: "2022-01438@smccnasipit.edu.ph", role: "student", student_id: "2022-01438" },
       passwords: ["student123", "Student@123"],
     },
     "proctor@smccnasipit.edu.ph": {
-      user: { id: 2, name: "Prof. Rowena Dela Cruz (Proctor)", email: "proctor@smccnasipit.edu.ph", role: "faculty" },
+      user: { id: 2, name: "Prof. Rowena Dela Cruz (Proctor)", email: "proctor@smccnasipit.edu.ph", role: "proctor" },
       passwords: ["proctor123", "Proctor@123", "faculty123"],
     },
     "faculty@smccnasipit.edu.ph": {
-      user: { id: 2, name: "Prof. Rowena Dela Cruz (Proctor)", email: "faculty@smccnasipit.edu.ph", role: "faculty" },
+      user: { id: 2, name: "Prof. Rowena Dela Cruz (Proctor)", email: "faculty@smccnasipit.edu.ph", role: "proctor" },
       passwords: ["faculty123", "Faculty@123", "proctor123"],
     },
     "admin@smccnasipit.edu.ph": {
       user: { id: 3, name: "SARAS Administrator", email: "admin@smccnasipit.edu.ph", role: "admin" },
       passwords: ["admin123", "Admin@123"],
     },
-    "fferrer@smccnasipit.edu.ph": {
-      user: { id: 1, name: "Frenzel RG T. Ferrer", email: "fferrer@smccnasipit.edu.ph", role: "student" },
-      passwords: ["student123", "Student@123"],
-    },
     "rdelacruz@smccnasipit.edu.ph": {
-      user: { id: 2, name: "Prof. Rowena Dela Cruz", email: "rdelacruz@smccnasipit.edu.ph", role: "faculty" },
+      user: { id: 2, name: "Prof. Rowena Dela Cruz", email: "rdelacruz@smccnasipit.edu.ph", role: "proctor" },
       passwords: ["faculty123", "Faculty@123"],
     },
   };
@@ -97,12 +93,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     restoreSession();
   }, []);
 
-  const login = useCallback(async (email: string, password: string): Promise<User> => {
-    const normalizedEmail = email.trim().toLowerCase();
-    const demo = DEMO_ACCOUNTS[normalizedEmail];
+  const login = useCallback(async (identifier: string, password: string): Promise<User> => {
+    const normalizedIdentifier = identifier.trim();
+    const demoKey = normalizedIdentifier.includes("@")
+      ? normalizedIdentifier.toLowerCase()
+      : normalizedIdentifier;
+    const demo = DEMO_ACCOUNTS[demoKey];
 
     try {
-      const { data } = await authApi.login(email, password);
+      const { data } = await authApi.login(normalizedIdentifier, password);
       setToken(data.access_token);
       setTokenState(data.access_token);
       setUser(data.user);

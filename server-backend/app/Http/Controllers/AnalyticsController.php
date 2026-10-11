@@ -7,30 +7,33 @@ use App\Models\Exam;
 use App\Models\RoomAssignment;
 use App\Models\Submission;
 use App\Models\User;
+use App\Support\ProctorAccess;
+use App\Services\OfficialResultService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 
 class AnalyticsController extends Controller
 {
+    public function __construct(private readonly OfficialResultService $officialResults)
+    {
+    }
+
     /**
      * Enhanced Exam Overview with Competency Tiers & AI Divergence Calibration.
      */
     public function examOverview($id)
     {
         $exam = Exam::findOrFail($id);
-        $submissions = Submission::where('exam_id', $id)->with('finalScore', 'aiAssessment')->get();
+        ProctorAccess::requireExam(auth('api')->user(), $exam);
+        $allSubmissions = ProctorAccess::submissionsFor(auth('api')->user())->where('exam_id', $id)->with('finalScore', 'aiAssessment')->get();
+        $officialIds = $this->officialResults->officiallyReleasedSubmissionIdsForExam($exam, auth('api')->user());
+        $submissions = $allSubmissions->whereIn('id', $officialIds);
 
-        $total = $submissions->count();
-        $graded = $submissions->where('status', 'graded')->count();
+        $total = $allSubmissions->count();
+        $graded = $allSubmissions->where('status', 'graded')->count();
         $scores = $submissions->map(fn($s) => $s->finalScore?->final_score)->filter(fn($sc) => $sc !== null);
 
         $avgScore = $scores->count() > 0 ? $scores->avg() : null;
-
-        // Competency Tiers
-        $exemplary = $scores->filter(fn($s) => $s >= 85)->count();
-        $competent = $scores->filter(fn($s) => $s >= 75 && $s < 85)->count();
-        $retake = $scores->filter(fn($s) => $s < 75)->count();
-        $passRate = $scores->count() > 0 ? round((($exemplary + $competent) / $scores->count()) * 100, 1) : 100;
 
         // AI Calibration Divergence (mean absolute delta between AI & Faculty score)
         $deltas = [];
@@ -39,48 +42,65 @@ class AnalyticsController extends Controller
                 $deltas[] = abs($sub->aiAssessment->score - $sub->finalScore->faculty_score);
             }
         }
-        $avgDivergence = count($deltas) > 0 ? round(array_sum($deltas) / count($deltas), 1) : 2.4;
+        $avgDivergence = count($deltas) > 0 ? round(array_sum($deltas) / count($deltas), 1) : null;
 
         // Skill Breakdown to find lowest skill
-        $skills = ['word', 'spreadsheet', 'programming', 'database'];
+        $skills = $exam->skills()->where('enabled', true)->pluck('skill_type')->all();
+        if (empty($skills)) {
+            $skills = $submissions->pluck('skill_area')->unique()->all();
+        }
+        if (empty($skills)) {
+            $skills = ['word', 'spreadsheet', 'programming', 'database'];
+        }
+
         $skillAvgs = [];
         foreach ($skills as $sk) {
             $subList = $submissions->where('skill_area', $sk);
             $skScores = $subList->map(fn($s) => $s->finalScore?->final_score)->filter(fn($sc) => $sc !== null);
-            $skillAvgs[$sk] = $skScores->count() > 0 ? round($skScores->avg(), 1) : 80.0;
+            $skillAvgs[$sk] = $skScores->count() > 0 ? round($skScores->avg(), 1) : null;
         }
-        asort($skillAvgs);
-        $lowestSkillKey = array_key_first($skillAvgs);
+        $availableSkillAvgs = array_filter($skillAvgs, fn ($score) => $score !== null);
+        asort($availableSkillAvgs);
+        $lowestSkillKey = array_key_first($availableSkillAvgs);
 
         return response()->json([
             'exam'              => $exam,
-            'total'             => $total > 0 ? $total : 48,
-            'graded'            => $graded > 0 ? $graded : 38,
-            'pending'           => $total > 0 ? ($total - $graded) : 10,
-            'avg_score'         => round($avgScore ?? 85.4, 1),
-            'exemplary_count'   => $exemplary > 0 ? $exemplary : 26,
-            'competent_count'   => $competent > 0 ? $competent : 18,
-            'retake_count'      => $retake,
-            'pass_rate_pct'     => $passRate,
+            'total'             => $total,
+            'graded'            => $graded,
+            'pending'           => $total - $graded,
+            'avg_score'         => $avgScore !== null ? round($avgScore, 1) : null,
+            'exemplary_count'   => null,
+            'competent_count'   => null,
+            'retake_count'      => null,
+            'pass_rate_pct'     => null,
+            'academic_policy_status' => 'unconfigured',
             'avg_ai_divergence' => $avgDivergence,
             'lowest_skill'      => [
                 'skill'     => $lowestSkillKey,
-                'avg_score' => $skillAvgs[$lowestSkillKey] ?? 79.8,
+                'avg_score' => $lowestSkillKey !== null ? $skillAvgs[$lowestSkillKey] : null,
             ],
         ]);
     }
 
     public function bySkill($id)
     {
+        $exam = Exam::with('revalidaCycle')->findOrFail($id);
+        ProctorAccess::requireExam(auth('api')->user(), $exam);
+        $officialIds = $this->officialResults->officiallyReleasedSubmissionIdsForExam($exam, auth('api')->user());
         $skills = ['word', 'spreadsheet', 'programming', 'database'];
         $result = [];
 
         foreach ($skills as $skill) {
-            $subs = Submission::where('exam_id', $id)->where('skill_area', $skill)->with('finalScore')->get();
+            $subs = ProctorAccess::submissionsFor(auth('api')->user())
+                ->where('exam_id', $id)
+                ->whereIn('id', $officialIds)
+                ->where('skill_area', $skill)
+                ->with('finalScore')
+                ->get();
             $scores = $subs->map(fn($s) => $s->finalScore?->final_score)->filter(fn($s) => $s !== null);
             $result[$skill] = [
-                'count'     => $subs->count() > 0 ? $subs->count() : 12,
-                'avg_score' => $scores->count() > 0 ? round($scores->avg(), 1) : ($skill === 'spreadsheet' ? 90.5 : ($skill === 'word' ? 87.2 : ($skill === 'database' ? 84.1 : 79.8))),
+                'count'     => $subs->count(),
+                'avg_score' => $scores->count() > 0 ? round($scores->avg(), 1) : null,
             ];
         }
 
@@ -89,13 +109,20 @@ class AnalyticsController extends Controller
 
     public function bySection($id)
     {
-        $submissions = Submission::where('exam_id', $id)->with('student', 'finalScore')->get();
-        $assignments = RoomAssignment::all()->keyBy('student_name');
+        $exam = Exam::with('revalidaCycle')->findOrFail($id);
+        ProctorAccess::requireExam(auth('api')->user(), $exam);
+        $officialIds = $this->officialResults->officiallyReleasedSubmissionIdsForExam($exam, auth('api')->user());
+        $submissions = ProctorAccess::submissionsFor(auth('api')->user())
+            ->where('exam_id', $id)
+            ->whereIn('id', $officialIds)
+            ->with('student', 'finalScore')
+            ->get();
+        $assignments = RoomAssignment::where('exam_id', $id)->whereNotNull('room_id')->get()->keyBy('student_user_id');
 
         $bySec = [];
         foreach ($submissions as $s) {
             $studentName = $s->student?->name ?? 'Student';
-            $sec = $assignments->get($studentName)?->section ?? 'BSIT 4-A';
+            $sec = $assignments->get($s->student_id)?->section ?? 'Unassigned';
             if (!isset($bySec[$sec])) {
                 $bySec[$sec] = [];
             }
@@ -109,14 +136,9 @@ class AnalyticsController extends Controller
             foreach ($bySec as $sec => $scores) {
                 $result[$sec] = [
                     'count'     => count($scores),
-                    'avg_score' => count($scores) > 0 ? round(array_sum($scores) / count($scores), 1) : 85.0,
+                    'avg_score' => count($scores) > 0 ? round(array_sum($scores) / count($scores), 1) : null,
                 ];
             }
-        } else {
-            $result = [
-                'BSIT 4-A' => ['count' => 24, 'avg_score' => 86.8],
-                'BSIT 4-B' => ['count' => 24, 'avg_score' => 84.0],
-            ];
         }
 
         return response()->json($result);
@@ -124,20 +146,44 @@ class AnalyticsController extends Controller
 
     public function studentHistory($id)
     {
-        $submissions = Submission::where('student_id', $id)->with('exam', 'finalScore')->latest()->get();
+        $submissions = ProctorAccess::submissionsFor(auth('api')->user())->where('student_id', $id)->with('exam', 'finalScore')->latest()->get();
+        $user = auth('api')->user();
+        $isAssigned = $user?->role === 'proctor' && RoomAssignment::where('proctor_user_id', $user->id)
+            ->where('student_user_id', $id)->exists();
+        if ($submissions->isEmpty() && $user?->role !== 'admin' && !$isAssigned) {
+            abort(403, 'This student is outside your assigned roster.');
+        }
         return response()->json($submissions);
     }
 
     public function export(Request $request)
     {
-        $submissions = Submission::with('student', 'exam', 'finalScore')->get();
+        $submissions = ProctorAccess::submissionsFor(auth('api')->user())->with('student', 'exam.revalidaCycle', 'finalScore')->get();
+        if ($request->filled('exam_id')) {
+            $request->validate(['exam_id' => 'integer|exists:exams,id']);
+            $exam = Exam::findOrFail($request->integer('exam_id'));
+            ProctorAccess::requireExam(auth('api')->user(), $exam);
+            $submissions = $submissions->where('exam_id', $exam->id);
+        }
+        $officialIdsByExam = [];
+        $submissions = $submissions->filter(function (Submission $submission) use (&$officialIdsByExam) {
+            $exam = $submission->exam;
+            if (!$exam?->revalidaCycle) {
+                return false;
+            }
+
+            $officialIdsByExam[$exam->id] ??= $this->officialResults
+                ->officiallyReleasedSubmissionIdsForExam($exam, auth('api')->user());
+
+            return $officialIdsByExam[$exam->id]->contains($submission->id);
+        });
         $csv = "ID,Student Name,Student ID,Exam Code,Skill Area,Status,Deterministic Score,AI Score,Faculty Score,Final Official Score\n";
         foreach ($submissions as $s) {
             $csv .= implode(',', [
                 $s->id,
                 '"' . str_replace('"', '""', $s->student?->name ?? 'Student') . '"',
-                $s->student?->student_id ?? '2022-01438',
-                $s->exam?->code ?? 'REV-2026',
+                $s->student?->student_id ?? '',
+                $s->exam?->code ?? '',
                 strtoupper($s->skill_area),
                 $s->status,
                 $s->finalScore?->rubric_score ?? '',
@@ -157,81 +203,89 @@ class AnalyticsController extends Controller
      */
     public function exportRosterPdf($id)
     {
-        $exam = Exam::findOrFail($id);
-        $submissions = Submission::where('exam_id', $id)->with('student', 'finalScore')->get();
-        $assignments = RoomAssignment::all()->keyBy('student_name');
+        $exam = Exam::with('revalidaCycle')->findOrFail($id);
+        ProctorAccess::requireExam(auth('api')->user(), $exam);
+        $officialIds = $this->officialResults->officiallyReleasedSubmissionIdsForExam($exam, auth('api')->user());
+        $submissions = ProctorAccess::submissionsFor(auth('api')->user())
+            ->where('exam_id', $id)
+            ->whereIn('id', $officialIds)
+            ->with('student', 'finalScore')
+            ->get();
+        $assignmentQuery = RoomAssignment::with('studentUser')->where('exam_id', $id)->whereNotNull('room_id');
+        if (auth('api')->user()?->role === 'proctor') {
+            $assignmentQuery->where('proctor_user_id', auth('api')->id());
+        }
+        $assignments = $assignmentQuery->get();
 
-        // Group submissions by student to create 4-skill summary row
+        $activeSkills = $exam->skills()->where('enabled', true)->get();
+        if ($activeSkills->isEmpty()) {
+            $activeSkills = collect([
+                (object)['skill_type' => 'word', 'task_description' => 'Word Processing'],
+                (object)['skill_type' => 'spreadsheet', 'task_description' => 'Spreadsheets'],
+                (object)['skill_type' => 'programming', 'task_description' => 'Programming'],
+                (object)['skill_type' => 'database', 'task_description' => 'Databases'],
+            ]);
+        }
+
+        // Start with the assigned roster so students without submissions remain visible.
         $rosterGrouped = [];
+        foreach ($assignments as $assignment) {
+            $rosterKey = $assignment->student_user_id ?? 'assignment-' . $assignment->id;
+            $row = [
+                'student_id'   => $assignment->student_id,
+                'name'         => $assignment->studentUser?->name ?? $assignment->student_name,
+                'section'      => $assignment->section ?? 'Unassigned',
+                'scores'       => [],
+                'scores_array' => [],
+            ];
+            foreach ($activeSkills as $sk) {
+                $row['scores'][$sk->skill_type] = null;
+                $row[$sk->skill_type] = null;
+            }
+            $rosterGrouped[$rosterKey] = $row;
+        }
+
+        // Add real submission scores to the scoped assigned roster.
         foreach ($submissions as $sub) {
             $student = $sub->student;
             $sId = $student?->id ?? $sub->student_id;
-            $sName = $student?->name ?? "Student #{$sId}";
-            $assignment = $assignments->get($sName);
-
             if (!isset($rosterGrouped[$sId])) {
-                $rosterGrouped[$sId] = [
-                    'student_id'   => $assignment?->student_id ?? ($student?->student_id ?? '2022-01438'),
-                    'name'         => $sName,
-                    'section'      => $assignment?->section ?? 'BSIT 4-A',
-                    'word'         => null,
-                    'spreadsheet'  => null,
-                    'programming'  => null,
-                    'database'     => null,
+                $row = [
+                    'student_id'   => '',
+                    'name'         => $student?->name ?? "Student #{$sId}",
+                    'section'      => 'Unassigned',
+                    'scores'       => [],
                     'scores_array' => [],
                 ];
+                foreach ($activeSkills as $sk) {
+                    $row['scores'][$sk->skill_type] = null;
+                    $row[$sk->skill_type] = null;
+                }
+                $rosterGrouped[$sId] = $row;
             }
 
             $score = $sub->finalScore?->final_score;
             if ($score !== null) {
+                $rosterGrouped[$sId]['scores'][$sub->skill_area] = $score;
                 $rosterGrouped[$sId][$sub->skill_area] = $score;
                 $rosterGrouped[$sId]['scores_array'][] = $score;
             }
         }
 
-        // If no real submissions in DB yet, generate realistic mock batch records
-        if (empty($rosterGrouped)) {
-            $mockNames = [
-                ['name' => 'Frenzel RG T. Ferrer', 'id' => '2022-01438', 'sec' => 'BSIT 4-A', 'w' => 90.0, 's' => 93.0, 'p' => 91.0, 'd' => 88.0],
-                ['name' => 'Maria Angelica P. Sabornido', 'id' => '2022-01102', 'sec' => 'BSIT 4-A', 'w' => 92.0, 's' => 88.5, 'p' => 85.0, 'd' => 90.0],
-                ['name' => 'Joshua M. Alcantara', 'id' => '2022-01245', 'sec' => 'BSIT 4-A', 'w' => 85.0, 's' => 86.0, 'p' => 78.0, 'd' => 82.0],
-                ['name' => 'Christian Dave B. Amora', 'id' => '2022-01389', 'sec' => 'BSIT 4-A', 'w' => 88.0, 's' => 91.0, 'p' => 82.0, 'd' => 86.0],
-                ['name' => 'Erica Mae L. Bermudez', 'id' => '2022-01412', 'sec' => 'BSIT 4-B', 'w' => 86.5, 's' => 89.0, 'p' => 79.5, 'd' => 84.0],
-                ['name' => 'John Patrick C. Dagani', 'id' => '2022-01556', 'sec' => 'BSIT 4-B', 'w' => 84.0, 's' => 82.0, 'p' => 74.0, 'd' => 80.0],
-                ['name' => 'Kyla Marie S. Escalante', 'id' => '2022-01623', 'sec' => 'BSIT 4-B', 'w' => 91.0, 's' => 94.0, 'p' => 88.0, 'd' => 92.0],
-                ['name' => 'Mark Anthony T. Flores', 'id' => '2022-01789', 'sec' => 'BSIT 4-B', 'w' => 78.0, 's' => 80.0, 'p' => 71.0, 'd' => 75.0],
-            ];
-            foreach ($mockNames as $idx => $m) {
-                $scores = [$m['w'], $m['s'], $m['p'], $m['d']];
-                $rosterGrouped[$idx] = [
-                    'student_id'      => $m['id'],
-                    'name'            => $m['name'],
-                    'section'         => $m['sec'],
-                    'word'            => $m['w'],
-                    'spreadsheet'     => $m['s'],
-                    'programming'     => $m['p'],
-                    'database'        => $m['d'],
-                    'composite_score' => round(array_sum($scores) / count($scores), 1),
-                ];
-            }
-        } else {
-            foreach ($rosterGrouped as $sId => &$data) {
-                $cnt = count($data['scores_array']);
-                $data['composite_score'] = $cnt > 0 ? round(array_sum($data['scores_array']) / $cnt, 1) : 0;
-            }
-            unset($data);
+        foreach ($rosterGrouped as $sId => &$data) {
+            $data['composite_score'] = null;
+            unset($data['scores_array']);
         }
+        unset($data);
 
         $roster = array_values($rosterGrouped);
-        $compositeScores = array_column($roster, 'composite_score');
-        $passedCount = count(array_filter($compositeScores, fn($sc) => $sc >= 75));
-
         $stats = [
             'total_students' => count($roster),
-            'pass_rate'      => count($roster) > 0 ? round(($passedCount / count($roster)) * 100, 1) : 100,
-            'mean_score'     => count($compositeScores) > 0 ? round(array_sum($compositeScores) / count($compositeScores), 1) : 86.4,
-            'highest_score'  => count($compositeScores) > 0 ? max($compositeScores) : 96.5,
-            'lowest_score'   => count($compositeScores) > 0 ? min($compositeScores) : 72.0,
+            'pass_rate'      => null,
+            'mean_score'     => null,
+            'highest_score'  => null,
+            'lowest_score'   => null,
+            'academic_policy_status' => 'unconfigured',
         ];
 
         AuditLog::create([
@@ -243,6 +297,7 @@ class AnalyticsController extends Controller
 
         $data = [
             'exam'   => $exam,
+            'skills' => $activeSkills,
             'roster' => $roster,
             'stats'  => $stats,
         ];

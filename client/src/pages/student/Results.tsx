@@ -11,8 +11,11 @@
  */
 import AppShell from "@/components/saras/AppShell";
 import StatusChip from "@/components/saras/StatusChip";
-import { submissionsApi, gradingApi } from "@/api/services";
-import type { Submission, FinalScore, AiAssessment, DeterministicCheck } from "@/api/services";
+import SkillIcon from "@/components/saras/SkillIcon";
+import { submissionsApi, gradingApi, resultsApi, examsApi } from "@/api/services";
+import { useAuth } from "@/contexts/AuthContext";
+import { useSchoolYear } from "@/contexts/SchoolYearContext";
+import type { Submission, FinalScore, AiAssessment, DeterministicCheck, StudentResultSummary } from "@/api/services";
 import { useEffect, useState, useMemo } from "react";
 import {
   Check,
@@ -51,13 +54,15 @@ const SKILL_LABELS: Record<string, string> = {
   spreadsheet: "Spreadsheet Modeling",
   programming: "Programming & Logic",
   database: "Database Design & SQL",
+  web_development: "Full-Stack Web Development",
 };
 
 const SKILL_ICONS: Record<string, React.ReactNode> = {
-  word: <FileText size={18} />,
-  spreadsheet: <Table2 size={18} />,
-  programming: <Code2 size={18} />,
-  database: <Database size={18} />,
+  word: <SkillIcon skill="word" className="h-6 w-6 object-contain" />,
+  spreadsheet: <SkillIcon skill="spreadsheet" className="h-6 w-6 object-contain" />,
+  programming: <SkillIcon skill="programming" className="h-6 w-6 object-contain" />,
+  database: <SkillIcon skill="database" className="h-6 w-6 object-contain" />,
+  web_development: <SkillIcon skill="web_development" className="h-6 w-6 object-contain" />,
 };
 
 const SKILL_COLORS: Record<string, { bg: string; text: string; border: string }> = {
@@ -65,6 +70,7 @@ const SKILL_COLORS: Record<string, { bg: string; text: string; border: string }>
   spreadsheet: { bg: "bg-[#0A6B0A]/10", text: "text-[#0A6B0A]", border: "border-[#0A6B0A]/20" },
   programming: { bg: "bg-[#6D28D9]/10", text: "text-[#6D28D9]", border: "border-[#6D28D9]/20" },
   database: { bg: "bg-[#B45309]/10", text: "text-[#B45309]", border: "border-[#B45309]/20" },
+  web_development: { bg: "bg-[#0284C7]/10", text: "text-[#0284C7]", border: "border-[#0284C7]/20" },
 };
 
 interface RubricCriterionItem {
@@ -82,25 +88,11 @@ function getCompetencyRating(score: number): {
   badgeCls: string;
   textCls: string;
 } {
-  const num = Number(score);
-  if (num >= 90) {
-    return {
-      rating: "Passed — Advanced",
-      badgeCls: "bg-[#0A6B0A]/10 text-[#0A6B0A] border-[#0A6B0A]/30",
-      textCls: "text-[#0A6B0A]",
-    };
-  }
-  if (num >= 75) {
-    return {
-      rating: "Passed — Competent",
-      badgeCls: "bg-[#2A4AA8]/10 text-[#2A4AA8] border-[#2A4AA8]/30",
-      textCls: "text-[#2A4AA8]",
-    };
-  }
+  void score;
   return {
-    rating: "Retake Required",
-    badgeCls: "bg-[#D92D20]/10 text-[#D92D20] border-[#D92D20]/30",
-    textCls: "text-[#D92D20]",
+    rating: "Proctor-confirmed",
+    badgeCls: "bg-[#2A4AA8]/10 text-[#2A4AA8] border-[#2A4AA8]/30",
+    textCls: "text-[#2A4AA8]",
   };
 }
 
@@ -247,6 +239,36 @@ function getRubricCriteria(sub: SubmissionDetail): RubricCriterionItem[] {
         observationTemplate: "Appropriate column data types and indexing applied to primary and foreign key columns.",
       },
     ],
+    web_development: [
+      {
+        id: "wd1",
+        name: "HTML Markup Structure & Semantic Geometry",
+        requirement: "Valid HTML5 structure with semantic elements (header, main, nav, form) and proper DOCTYPE.",
+        maxScore: 25,
+        observationTemplate: "Semantic markup verified with clean layout architecture.",
+      },
+      {
+        id: "wd2",
+        name: "CSS Styling & Responsive Layout",
+        requirement: "External CSS styling with coherent colors, typography, flexbox/grid layout and viewport responsiveness.",
+        maxScore: 25,
+        observationTemplate: "CSS presentation adheres to interface design guidelines with responsive rules.",
+      },
+      {
+        id: "wd3",
+        name: "JavaScript Client Interactivity & Validation",
+        requirement: "Working JavaScript event handling, form validation, and DOM manipulation without uncaught errors.",
+        maxScore: 25,
+        observationTemplate: "Client-side interactivity and event listeners validated.",
+      },
+      {
+        id: "wd4",
+        name: "PHP Backend Endpoints & Database Integration",
+        requirement: "Clean PHP syntax (syntax-checked), request processing, and SQL data queries/schema.",
+        maxScore: 25,
+        observationTemplate: "Server-side scripts and database persistence queries confirmed.",
+      },
+    ],
   };
 
   const defs = domainDefs[sub.skill_area] ?? domainDefs.word;
@@ -329,6 +351,18 @@ function getDomainInsights(sub: SubmissionDetail): {
       recommendations: [
         "Add indexes on foreign key columns frequently used in JOIN operations.",
         "Include brief SQL comments explaining the purpose of multi-table views.",
+      ],
+    },
+    web_development: {
+      strengths: [
+        "HTML semantic structure and navigation hierarchy are clean and valid.",
+        "External CSS provides responsive styling with consistent typography and color palette.",
+        "JavaScript event listeners and form input validations function without errors.",
+        "Server-side PHP endpoints and SQL queries connect and process data properly.",
+      ],
+      recommendations: [
+        "Sanitize and validate all incoming request parameters in PHP before running SQL queries.",
+        "Ensure responsive layout scales gracefully on narrow mobile display viewports.",
       ],
     },
   };
@@ -431,27 +465,27 @@ function DetailedAssessmentTable({
   return (
     <div className="space-y-5">
       {/* 1. SKILL RESULT HEADER BAR */}
-      <div className="rounded-2xl border border-[#E4E7EE] bg-white p-5 sm:p-6 shadow-xs">
+      <div className="rounded-2xl border border-[#2A4AA8]/40 bg-gradient-to-br from-[#1E3576] via-[#1B3270] to-[#2A4AA8] p-5 sm:p-6 shadow-sm text-white">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           {/* Skill Title & Meta */}
           <div className="flex items-start sm:items-center gap-4 min-w-0">
-            <div className="flex h-12 w-12 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-2xl bg-[#2A4AA8]/10 text-[#2A4AA8]">
-              {SKILL_ICONS[sub.skill_area]}
+            <div className="flex h-12 w-12 sm:h-14 sm:w-14 shrink-0 items-center justify-center rounded-2xl bg-white p-2 shadow-sm">
+              <SkillIcon skill={sub.skill_area} className="h-8 w-8 sm:h-9 sm:w-9 object-contain" />
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-lg sm:text-xl font-extrabold text-[#1D2433]">
+                <h3 className="text-lg sm:text-xl font-extrabold text-white">
                   {SKILL_LABELS[sub.skill_area] ?? sub.skill_area}
                 </h3>
-                <span className="inline-flex items-center gap-1 rounded-full bg-[#0A6B0A]/10 px-2.5 py-0.5 text-xs font-bold text-[#0A6B0A] border border-[#0A6B0A]/20">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#0A6B0A]" /> Verified
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#10B981]/25 px-2.5 py-0.5 text-xs font-bold text-[#34D399] border border-[#10B981]/40">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" /> Verified
                 </span>
-                <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold ${ratingInfo.badgeCls}`}>
+                <span className="inline-flex items-center rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-xs font-bold text-white">
                   {ratingInfo.rating}
                 </span>
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[#667085]">
-                <span className="font-mono font-medium text-[#1D2433]">{fileName}</span>
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-white/75">
+                <span className="font-mono font-medium text-white">{fileName}</span>
                 {fileSize && <span>({fileSize})</span>}
                 <span>&middot;</span>
                 <span>
@@ -468,22 +502,22 @@ function DetailedAssessmentTable({
           </div>
 
           {/* Score & Action Button */}
-          <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-[#E4E7EE]">
+          <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-white/15">
             <div className="text-left sm:text-right">
-              <div className="text-xs font-bold text-[#667085] uppercase tracking-wider">Score Earned</div>
-              <div className="font-mono text-2xl sm:text-3xl font-extrabold text-[#2A4AA8] tabular-nums">
+              <div className="text-xs font-bold text-white/75 uppercase tracking-wider">Score Earned</div>
+              <div className="font-mono text-2xl sm:text-3xl font-extrabold text-white tabular-nums">
                 {finalScore.toFixed(1)}
-                <span className="text-xs font-sans font-normal text-[#667085]"> / 100 pts</span>
+                <span className="text-xs font-sans font-normal text-white/75"> / 100 pts</span>
               </div>
             </div>
 
             <button
               onClick={() => onDownloadPdf(sub)}
               disabled={isDownloadingPdf}
-              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#2A4AA8] px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-all cursor-pointer"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#1E3576] shadow-xs hover:bg-white/90 disabled:opacity-50 transition-all cursor-pointer"
             >
               {isDownloadingPdf ? (
-                <Loader2 size={15} className="animate-spin" />
+                <Loader2 size={15} className="animate-spin text-[#1E3576]" />
               ) : (
                 <Download size={15} />
               )}
@@ -547,7 +581,7 @@ function DetailedAssessmentTable({
               <span>Competency Rubric Breakdown</span>
             </h4>
             <p className="text-xs text-[#667085] mt-0.5">
-              Points earned across required evaluation areas. Passing benchmark is 75%.
+              Points recorded across the required evaluation areas. No academic classification policy is applied.
             </p>
           </div>
           <div className="flex items-center gap-2 self-start sm:self-auto">
@@ -580,7 +614,7 @@ function DetailedAssessmentTable({
                           : "bg-amber-100 text-amber-800"
                       }`}
                     >
-                      {c.status === "full" ? "Full Marks ✓" : c.status === "partial" ? "Competent ✓" : "Needs Review"}
+                      {c.status === "full" ? "Full Marks" : c.status === "partial" ? "Partial Points" : "Review Note"}
                     </span>
                   </div>
                   <p className="text-xs text-[#667085] mt-1 line-clamp-2">
@@ -600,7 +634,7 @@ function DetailedAssessmentTable({
                   <div className="h-2 w-full rounded-full bg-[#E4E7EE] overflow-hidden">
                     <div
                       className={`h-full rounded-full transition-all duration-300 ${
-                        pct >= 90 ? "bg-[#0A6B0A]" : pct >= 75 ? "bg-[#2A4AA8]" : "bg-amber-500"
+                        "bg-[#2A4AA8]"
                       }`}
                       style={{ width: `${pct}%` }}
                     />
@@ -617,7 +651,7 @@ function DetailedAssessmentTable({
         {/* Rubric Summary Footer */}
         <div className="rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] px-4 py-3 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
           <span className="text-[#667085]">
-            Passing threshold: <span className="font-bold text-[#1D2433]">75.0 pts</span> &middot; Passing standard: <span className="font-bold text-[#0A6B0A]">Competent or higher</span>
+            Academic classification: <span className="font-bold text-[#1D2433]">Not configured</span>
           </span>
           <div className="font-mono font-bold text-[#1D2433]">
             Total Rubric Points: <span className="text-[#2A4AA8] font-extrabold text-sm">{finalScore.toFixed(1)}</span> / 100.0 pts
@@ -703,25 +737,90 @@ function DetailedAssessmentTable({
 }
 
 export default function Results() {
+  const { user } = useAuth();
+  const { selectedCycle } = useSchoolYear();
   const [submissions, setSubmissions] = useState<SubmissionDetail[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedSkillTab, setSelectedSkillTab] = useState<string>("all");
   const [expandedSubId, setExpandedSubId] = useState<number | null>(null);
   const [downloadingPdfId, setDownloadingPdfId] = useState<number | null>(null);
+  const [downloadingComprehensivePdf, setDownloadingComprehensivePdf] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [summary, setSummary] = useState<StudentResultSummary | null>(null);
+  const [scopedExamId, setScopedExamId] = useState<number | null>(null);
+
+  const handleDownloadComprehensivePdf = async () => {
+    if (!user?.id || !selectedCycle?.id || !scopedExamId || !summary?.can_download_pdf) return;
+    setDownloadingComprehensivePdf(true);
+    try {
+      const res = await resultsApi.downloadIndividualPdf(user.id, selectedCycle.id, scopedExamId);
+      const blob = new Blob([res.data], { type: "application/pdf" });
+      const url = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.setAttribute("download", `SARAS_Revalida_Result_${user.name.replace(/\s+/g, "_")}.pdf`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(url);
+      toast.success("Individual Revalida Result PDF downloaded successfully.");
+    } catch (err: any) {
+      if (err.response?.status === 403) {
+        toast.error("Your assessment results have not yet been officially released by your Proctor.");
+      } else {
+        toast.error("Failed to download result PDF. Please try again.");
+      }
+    } finally {
+      setDownloadingComprehensivePdf(false);
+    }
+  };
 
   useEffect(() => {
     const load = async () => {
       try {
         setLoading(true);
-        const { data: subs } = await submissionsApi.list();
+        setLoadError(null);
+        setSummary(null);
+        setScopedExamId(null);
+
+        if (!user?.id || !selectedCycle?.id) {
+          setSubmissions([]);
+          setLoadError("Select an assigned Revalida cycle before viewing results.");
+          return;
+        }
+
+        const [{ data: subs }, { data: exams }] = await Promise.all([
+          submissionsApi.list(),
+          examsApi.list(),
+        ]);
         const rawSubs = Array.isArray(subs)
           ? subs
           : subs && Array.isArray((subs as any).data)
           ? (subs as any).data
           : [];
 
+        const examList = Array.isArray(exams) ? exams : [];
+        const scopedExams = examList.filter(
+          (exam) => Number(exam.revalida_cycle_id) === Number(selectedCycle.id)
+        );
+        if (scopedExams.length !== 1) {
+          setSubmissions([]);
+          setLoadError(
+            scopedExams.length === 0
+              ? "No examination assignment was found for the selected Revalida cycle."
+              : "More than one examination assignment exists for this cycle. Select an exact examination before viewing an official result."
+          );
+          return;
+        }
+
+        const examId = scopedExams[0].id;
+        setScopedExamId(examId);
+        const exactSubmissions = (rawSubs as Submission[]).filter(
+          (submission) => Number(submission.exam_id) === Number(examId)
+        );
+
         const detailed = await Promise.all(
-          rawSubs.map(async (sub: Submission) => {
+          exactSubmissions.map(async (sub: Submission) => {
             try {
               const { data: status } = await gradingApi.getStatus(sub.id);
               return {
@@ -742,368 +841,27 @@ export default function Results() {
           // Set initial expanded item
           setExpandedSubId(detailed[0].id);
         } else {
-          loadMockResults();
+          setSubmissions([]);
         }
-      } catch {
-        loadMockResults();
+
+        const { data: resultSummary } = await resultsApi.getStudentSummary(
+          user.id,
+          selectedCycle.id,
+          examId
+        );
+        setSummary(resultSummary);
+      } catch (err: any) {
+        console.error("Failed to load revalida assessment records:", err);
+        setLoadError("Unable to retrieve verified assessment records. Please check your connection or contact CCIS assessment support.");
+        setSubmissions([]);
+        setSummary(null);
       } finally {
         setLoading(false);
       }
     };
 
-    function loadMockResults() {
-      const mockDetailed: SubmissionDetail[] = [
-        {
-          id: 412,
-          student_id: 1,
-          exam_id: 1,
-          skill_area: "word",
-          status: "graded",
-          submitted_at: "2026-07-21T09:14:00",
-          files: [
-            {
-              id: 1,
-              submission_id: 412,
-              file_type: "docx",
-              original_name: "FERRER_Revalida_WordTask.docx",
-              file_size: 64200,
-            },
-          ],
-          exam: {
-            id: 1,
-            name: "Practical Revalida Examination 2026",
-            code: "REV-2026",
-            year_level: "4",
-            date: "2026-07-21",
-            deadline: "2026-07-25",
-            status: "active",
-            skills: [],
-          },
-          final_score: {
-            id: 1,
-            submission_id: 412,
-            rubric_score: 85,
-            ai_score: 86,
-            faculty_score: 89,
-            final_score: 87,
-            status: "confirmed",
-            faculty_feedback:
-              "Demonstrated strong command of technical formatting, structured section hierarchy, and academic document standards.",
-            confirmed_at: "2026-07-21T11:00:00",
-          },
-          ai_assessment: {
-            id: 1,
-            submission_id: 412,
-            model_used: "Llama 3.1 70B",
-            score: 86,
-            confidence: 93,
-            feedback:
-              "Complies with SMCC CCIS style guide. Heading hierarchy, margins, and bibliography citations are properly aligned.",
-            rubric_breakdown: { Typography: 28, Structure: 29, Compliance: 29 },
-            assessed_at: "2026-07-21T09:16:00",
-          },
-          deterministic_checks: [
-            {
-              id: 101,
-              submission_id: 412,
-              check_type: "format_compliance",
-              status: "passed",
-              score: 20,
-              details: {
-                message: "Document margins (1 inch), line spacing (1.5), and font families verified.",
-              },
-            },
-            {
-              id: 102,
-              submission_id: 412,
-              check_type: "document_structure",
-              status: "passed",
-              score: 20,
-              details: {
-                message: "Heading 1, 2, 3 styles and automated Table of Contents detected.",
-              },
-            },
-            {
-              id: 103,
-              submission_id: 412,
-              check_type: "required_sections",
-              status: "passed",
-              score: 20,
-              details: {
-                message: "All mandatory sections (Introduction, Methodology, Results, Conclusion) present.",
-              },
-            },
-          ],
-        },
-        {
-          id: 428,
-          student_id: 1,
-          exam_id: 1,
-          skill_area: "spreadsheet",
-          status: "graded",
-          submitted_at: "2026-07-21T13:47:00",
-          files: [
-            {
-              id: 2,
-              submission_id: 428,
-              file_type: "xlsx",
-              original_name: "FERRER_Revalida_SalesSummary.xlsx",
-              file_size: 142800,
-            },
-          ],
-          exam: {
-            id: 1,
-            name: "Practical Revalida Examination 2026",
-            code: "REV-2026",
-            year_level: "4",
-            date: "2026-07-21",
-            deadline: "2026-07-25",
-            status: "active",
-            skills: [],
-          },
-          final_score: {
-            id: 2,
-            submission_id: 428,
-            rubric_score: 92,
-            ai_score: 90,
-            faculty_score: 91,
-            final_score: 91,
-            status: "confirmed",
-            faculty_feedback:
-              "Exceptional financial data modeling with dynamic lookup formulas and analytical pivot charts.",
-            confirmed_at: "2026-07-21T15:30:00",
-          },
-          ai_assessment: {
-            id: 2,
-            submission_id: 428,
-            model_used: "Qwen 2.5 Coder",
-            score: 90,
-            confidence: 96,
-            feedback:
-              "Dynamic lookup formulas accurately link cross-sheet data models. Pivot summaries and conditional formatting applied effectively without hardcoded values.",
-            rubric_breakdown: { Formulas: 30, DataModeling: 30, Visuals: 30 },
-            assessed_at: "2026-07-21T13:49:00",
-          },
-          deterministic_checks: [
-            {
-              id: 201,
-              submission_id: 428,
-              check_type: "formula_accuracy",
-              status: "passed",
-              score: 25,
-              details: {
-                message: "All lookup and conditional calculations validated dynamically.",
-                used: ["VLOOKUP", "XLOOKUP", "SUMIF", "IF", "AVERAGE"],
-              },
-            },
-            {
-              id: 202,
-              submission_id: 428,
-              check_type: "data_types_validation",
-              status: "passed",
-              score: 20,
-              details: {
-                message: "Currency, percentage, and date data formats strictly verified across all cells.",
-              },
-            },
-            {
-              id: 203,
-              submission_id: 428,
-              check_type: "chart_visualization",
-              status: "passed",
-              score: 25,
-              details: {
-                message: "Clustered bar chart and pivot summary dynamically bound to underlying data table.",
-              },
-            },
-          ],
-        },
-        {
-          id: 441,
-          student_id: 1,
-          exam_id: 1,
-          skill_area: "programming",
-          status: "graded",
-          submitted_at: "2026-07-21T09:45:00",
-          files: [
-            {
-              id: 3,
-              submission_id: 441,
-              file_type: "zip",
-              original_name: "FERRER_Revalida_InventoryQueue.zip",
-              file_size: 312000,
-            },
-          ],
-          exam: {
-            id: 1,
-            name: "Practical Revalida Examination 2026",
-            code: "REV-2026",
-            year_level: "4",
-            date: "2026-07-21",
-            deadline: "2026-07-25",
-            status: "active",
-            skills: [],
-          },
-          final_score: {
-            id: 3,
-            submission_id: 441,
-            rubric_score: 90,
-            ai_score: 88,
-            faculty_score: 92,
-            final_score: 90,
-            status: "confirmed",
-            faculty_feedback: "Demonstrated exemplary algorithmic logic, clean modular structure, and robust edge handling.",
-            confirmed_at: "2026-07-21T11:00:00",
-          },
-          ai_assessment: {
-            id: 3,
-            submission_id: 441,
-            model_used: "Qwen 2.5 Coder",
-            score: 88,
-            confidence: 94,
-            feedback:
-              "Clean object-oriented design and error handling. Meets all functional specs. Queue dequeue and enqueue edge conditions handled gracefully.",
-            rubric_breakdown: { Correctness: 30, Modularity: 30, Complexity: 28 },
-            assessed_at: "2026-07-21T09:47:00",
-          },
-          deterministic_checks: [
-            {
-              id: 301,
-              submission_id: 441,
-              check_type: "syntax_validation",
-              status: "passed",
-              score: 10,
-              details: { message: "Compiled cleanly without warnings or runtime errors." },
-            },
-            {
-              id: 302,
-              submission_id: 441,
-              check_type: "test_suite",
-              status: "passed",
-              score: 30,
-              details: {
-                total_tests: 4,
-                passed_tests: 4,
-                pass_rate: 100,
-                results: [
-                  {
-                    description: "Standard FIFO enqueue & dequeue",
-                    passed: true,
-                    status: "Passed",
-                    execution_time: "0.02s",
-                  },
-                  {
-                    description: "Boundary: Queue capacity overflow rejection",
-                    passed: true,
-                    status: "Passed",
-                    execution_time: "0.01s",
-                  },
-                  {
-                    description: "Negative stock quantity validation",
-                    passed: true,
-                    status: "Passed",
-                    execution_time: "0.01s",
-                  },
-                  {
-                    description: "High-throughput sequential batch processing",
-                    passed: true,
-                    status: "Passed",
-                    execution_time: "0.04s",
-                  },
-                ],
-              },
-            },
-          ],
-        },
-        {
-          id: 450,
-          student_id: 1,
-          exam_id: 1,
-          skill_area: "database",
-          status: "graded",
-          submitted_at: "2026-07-22T14:30:00",
-          files: [
-            {
-              id: 4,
-              submission_id: 450,
-              file_type: "sql",
-              original_name: "FERRER_Revalida_EnrollmentDB.sql",
-              file_size: 98000,
-            },
-          ],
-          exam: {
-            id: 1,
-            name: "Practical Revalida Examination 2026",
-            code: "REV-2026",
-            year_level: "4",
-            date: "2026-07-21",
-            deadline: "2026-07-25",
-            status: "active",
-            skills: [],
-          },
-          final_score: {
-            id: 4,
-            submission_id: 450,
-            rubric_score: 86,
-            ai_score: 85,
-            faculty_score: 88,
-            final_score: 88,
-            status: "confirmed",
-            faculty_feedback:
-              "Clean schema normalization up to 3NF and well-optimized multi-table analytical queries.",
-            confirmed_at: "2026-07-22T16:00:00",
-          },
-          ai_assessment: {
-            id: 4,
-            submission_id: 450,
-            model_used: "Qwen 2.5 Coder",
-            score: 85,
-            confidence: 91,
-            feedback:
-              "Normalized table schema up to 3NF. Proper composite keys and indices on foreign key relationships.",
-            rubric_breakdown: { DDL: 30, DML: 30, Constraints: 25 },
-            assessed_at: "2026-07-22T14:32:00",
-          },
-          deterministic_checks: [
-            {
-              id: 401,
-              submission_id: 450,
-              check_type: "syntax_validation",
-              status: "passed",
-              score: 20,
-              details: {
-                message: "DDL statements executed without syntax errors or warnings.",
-              },
-            },
-            {
-              id: 402,
-              submission_id: 450,
-              check_type: "foreign_key_integrity",
-              status: "passed",
-              score: 25,
-              details: {
-                message: "Referential integrity constraints and cascade behaviors validated.",
-              },
-            },
-            {
-              id: 403,
-              submission_id: 450,
-              check_type: "analytical_queries",
-              status: "passed",
-              score: 25,
-              details: {
-                message: "Cross-table JOINs and GROUP BY queries matched expected benchmark dataset results.",
-              },
-            },
-          ],
-        },
-      ];
-      setSubmissions(mockDetailed);
-      setExpandedSubId(mockDetailed[0].id);
-    }
-
     load();
-  }, []);
+  }, [user?.id, selectedCycle?.id]);
 
   // Synchronize URL query parameters (?skill=... or ?id=...)
   useEffect(() => {
@@ -1147,37 +905,18 @@ export default function Results() {
     return submissions.filter((s) => s.skill_area === selectedSkillTab);
   }, [submissions, selectedSkillTab]);
 
-  // Overall Statistics
-  const stats = useMemo(() => {
-    if (submissions.length === 0) {
-      return { total: 0, average: 0, allPassed: false };
-    }
-    const scores = submissions
-      .map((s) => s.final_score?.final_score)
-      .filter((sc): sc is number => sc != null && !isNaN(Number(sc)));
-
-    const average =
-      scores.length > 0
-        ? scores.reduce((acc, curr) => acc + Number(curr), 0) / scores.length
-        : 0;
-
-    const allPassed = scores.length === 4 && scores.every((sc) => Number(sc) >= 75);
-
-    return { total: submissions.length, average, allPassed };
-  }, [submissions]);
-
-  const overallRating = getCompetencyRating(stats.average);
-
   const assessmentButtons = useMemo(() => {
+    const required = new Set(summary?.required_competencies ?? []);
     return [
-      { key: "word", label: "Word Processing", subLabel: "Document Standards", icon: <FileText size={18} /> },
-      { key: "spreadsheet", label: "Spreadsheet Modeling", subLabel: "Dynamic Formulas", icon: <Table2 size={18} /> },
-      { key: "database", label: "Database Design & SQL", subLabel: "Schema & Queries", icon: <Database size={18} /> },
-      { key: "programming", label: "Programming & Logic", subLabel: "Code & Test Cases", icon: <Code2 size={18} /> },
-    ].map((btn) => {
+      { key: "word", label: "Word Processing", subLabel: "Document Standards", icon: <SkillIcon skill="word" className="h-5 w-5 object-contain" /> },
+      { key: "spreadsheet", label: "Spreadsheet Modeling", subLabel: "Dynamic Formulas", icon: <SkillIcon skill="spreadsheet" className="h-5 w-5 object-contain" /> },
+      { key: "database", label: "Database Design & SQL", subLabel: "Schema & Queries", icon: <SkillIcon skill="database" className="h-5 w-5 object-contain" /> },
+      { key: "programming", label: "Programming & Logic", subLabel: "Code & Test Cases", icon: <SkillIcon skill="programming" className="h-5 w-5 object-contain" /> },
+    ].filter((btn) => required.has(btn.key)).map((btn) => {
       const sub = submissions.find((s) => s.skill_area === btn.key);
-      const score = sub
-        ? Number(sub.final_score?.final_score ?? sub.ai_assessment?.score ?? null)
+      const releasedCompetency = summary?.competencies.find((item) => item.key === btn.key);
+      const score = summary?.is_released && releasedCompetency?.score != null
+        ? Number(releasedCompetency.score)
         : null;
       const rating = score != null ? getCompetencyRating(score) : null;
       return {
@@ -1187,7 +926,7 @@ export default function Results() {
         rating,
       };
     });
-  }, [submissions]);
+  }, [submissions, summary]);
 
   const activeAssessment = useMemo(() => {
     if (submissions.length === 0) return null;
@@ -1212,59 +951,79 @@ export default function Results() {
               Revalida Competency Assessment Results
             </h2>
             <p className="text-xs text-[#667085] mt-1">
-              Official SMCC CCIS Practical Revalida academic records, criteria score breakdowns, and evaluator feedback.
+              Assessment progress and released SMCC CCIS Revalida evaluation records.
             </p>
           </div>
 
-          <div className="flex items-center gap-2 self-start md:self-auto">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0A6B0A]/10 px-3.5 py-1 text-xs font-bold text-[#0A6B0A] border border-[#0A6B0A]/20">
-              <CheckCircle size={14} /> Official Record Validated
+          <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+            <button
+              type="button"
+              onClick={handleDownloadComprehensivePdf}
+              disabled={downloadingComprehensivePdf || !summary?.can_download_pdf}
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#2A4AA8] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8]"
+            >
+              {downloadingComprehensivePdf ? (
+                <Loader2 size={14} className="animate-spin text-white" />
+              ) : (
+                <Download size={14} />
+              )}
+              <span>Download Individual Revalida Result (PDF)</span>
+            </button>
+            <span className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-bold border ${
+              summary?.is_released
+                ? "bg-[#0A6B0A]/10 text-[#0A6B0A] border-[#0A6B0A]/20"
+                : "bg-[#F1F5F9] text-[#64748B] border-[#CBD5E1]"
+            }`}>
+              {summary?.is_released ? <CheckCircle size={14} /> : <Clock size={14} />}
+              {summary?.is_released ? "Official Result Released" : "Official Result Not Released"}
             </span>
           </div>
         </div>
 
-        {/* 1. OVERALL REVALIDA STANDING (Clean, Arranged & Compact) */}
-        <div className="rounded-2xl border border-[#0A6B0A]/20 bg-gradient-to-r from-[#0A6B0A]/5 via-white to-[#2A4AA8]/5 p-5 sm:p-6 shadow-xs">
+        {/* Official result release state. Academic classifications remain unset until policy approval. */}
+        <div className="rounded-2xl border border-[#2A4AA8]/40 bg-gradient-to-br from-[#1E3576] via-[#1B3270] to-[#2A4AA8] p-5 sm:p-6 shadow-sm text-white">
           <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5 sm:gap-6">
-            {/* Score Ring */}
-            <div className="flex h-20 w-20 sm:h-24 sm:w-24 shrink-0 flex-col items-center justify-center rounded-full border-4 border-[#2A4AA8] bg-white shadow-xs">
-              <span className="font-mono text-2xl sm:text-3xl font-extrabold text-[#2A4AA8] tabular-nums">
-                {stats.average > 0 ? stats.average.toFixed(0) : "—"}
+            <div className="flex h-20 w-20 sm:h-24 sm:w-24 shrink-0 flex-col items-center justify-center rounded-full border-4 border-[#F5D000] bg-white shadow-xs">
+              <span className="font-mono text-2xl sm:text-3xl font-extrabold text-[#1E3576] tabular-nums">
+                {summary?.required_competencies.length ?? 0}
               </span>
               <span className="text-xs font-bold uppercase tracking-wider text-[#667085]">
-                Avg Pts
+                Assigned
               </span>
             </div>
 
             <div className="min-w-0 flex-1 text-center sm:text-left space-y-2.5">
               <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0A6B0A]/10 px-2.5 py-0.5 text-xs font-bold text-[#0A6B0A] border border-[#0A6B0A]/20">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#0A6B0A]" /> Official Record Confirmed
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#10B981]/25 px-2.5 py-0.5 text-xs font-bold text-[#34D399] border border-[#10B981]/40">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#34D399]" />
+                  {summary?.is_released ? "Official Result Released" : "Assessment Status"}
                 </span>
-                <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold ${overallRating.badgeCls}`}>
-                  {overallRating.rating}
-                </span>
+                {!summary?.is_released && (
+                  <span className="inline-flex items-center rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-xs font-bold text-white">
+                    {summary?.result_status === "ready_for_release" ? "Awaiting explicit release" : "Evaluation incomplete"}
+                  </span>
+                )}
               </div>
 
               <div>
-                <h2 className="text-lg sm:text-2xl font-extrabold text-[#1D2433]">
-                  Practical Revalida Competency Standing
+                <h2 className="text-lg sm:text-2xl font-black text-white tracking-tight">
+                  Individual Revalida Result Status
                 </h2>
-                <p className="text-xs text-[#667085] mt-0.5">
-                  Student Candidate &middot; Practical Revalida Examination 2026 &mdash; Midyear &middot; SMCC CCIS
+                <p className="text-xs text-white/75 mt-0.5">
+                  {summary?.school_year ?? selectedCycle?.school_year_label ?? "Revalida cycle not selected"} &middot; SMCC CCIS
                 </p>
               </div>
 
               {/* 3 Summary Badges */}
               <div className="pt-1 flex flex-wrap items-center justify-center sm:justify-start gap-2.5 text-xs">
-                <span className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#E4E7EE] px-3 py-1.5 text-[#1D2433] shadow-2xs font-semibold">
-                  Overall Average: <strong className="text-[#2A4AA8] font-mono font-extrabold">{stats.average > 0 ? stats.average.toFixed(1) : "—"} / 100 pts</strong>
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.08] border border-white/15 px-3 py-1.5 text-white shadow-2xs font-semibold">
+                  Scope: <strong className="text-[#93C5FD] font-mono font-extrabold">Exam #{scopedExamId ?? "—"}</strong>
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#E4E7EE] px-3 py-1.5 text-[#1D2433] shadow-2xs font-semibold">
-                  Assessments: <strong className="text-[#0A6B0A] font-bold">{stats.total} of 4 Completed &amp; Passed</strong>
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.08] border border-white/15 px-3 py-1.5 text-white shadow-2xs font-semibold">
+                  Confirmed: <strong className="text-[#34D399] font-bold">{summary?.competencies.filter((item) => item.is_verified).length ?? 0} of {summary?.required_competencies.length ?? 0}</strong>
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-[#E4E7EE] px-3 py-1.5 text-[#1D2433] shadow-2xs font-semibold">
-                  Passing Threshold: <strong className="text-[#1D2433] font-bold">75.0 pts (Competent)</strong>
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.08] border border-white/15 px-3 py-1.5 text-white shadow-2xs font-semibold">
+                  Academic classification: <strong className="text-white font-bold">Not configured</strong>
                 </span>
               </div>
             </div>
@@ -1275,10 +1034,10 @@ export default function Results() {
         <div className="space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-[#667085]">
-              Competency Assessments &mdash; Click each button to view score &amp; breakdown
+              Competency Assessments : Click each button to view score &amp; breakdown
             </span>
             <span className="text-xs text-[#2A4AA8] font-bold">
-              {assessmentButtons.length} Competencies Ready
+              {assessmentButtons.length} Assigned Competencies
             </span>
           </div>
 
@@ -1300,8 +1059,8 @@ export default function Results() {
                 >
                   <div className="flex items-center justify-between w-full">
                     <div
-                      className={`flex h-9 w-9 items-center justify-center rounded-xl ${
-                        isSelected ? "bg-white/20 text-white" : "bg-[#2A4AA8]/10 text-[#2A4AA8]"
+                      className={`flex h-9 w-9 items-center justify-center rounded-xl p-1.5 shrink-0 ${
+                        isSelected ? "bg-white shadow-xs" : "bg-white border border-[#E4E7EE]"
                       }`}
                     >
                       {btn.icon}
@@ -1341,7 +1100,7 @@ export default function Results() {
             <Loader2 size={20} className="animate-spin text-[#2A4AA8]" />
             <span className="text-sm font-semibold">Loading revalida assessment records...</span>
           </div>
-        ) : activeAssessment ? (
+        ) : summary?.is_released && activeAssessment ? (
           <div className="space-y-4">
             <DetailedAssessmentTable
               sub={activeAssessment}
@@ -1349,7 +1108,37 @@ export default function Results() {
               isDownloadingPdf={downloadingPdfId === activeAssessment.id}
             />
           </div>
-        ) : null}
+        ) : (
+          <div className="rounded-2xl border border-[#E4E7EE] bg-white p-10 text-center space-y-3 shadow-xs">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#2A4AA8]/10 text-[#2A4AA8]">
+              <FileText size={28} />
+            </div>
+            <h3 className="text-base font-bold text-[#1D2433]">
+              No Verified Evaluation Records Found
+            </h3>
+            <p className="text-xs text-[#667085] max-w-md mx-auto leading-relaxed">
+              {loadError
+                ? loadError
+                : summary?.result_status === "ready_for_release"
+                ? "All assigned competency scores are confirmed and are awaiting explicit release by your authorized Proctor Evaluator."
+                : "Your assigned competency evaluations are incomplete. Official scores, feedback, and the Individual Revalida Result will remain unavailable until the complete result is confirmed and released."}
+            </p>
+            <div className="pt-2 flex justify-center gap-3">
+              <a
+                href="/student/submit"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#2A4AA8] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] transition-colors"
+              >
+                Submit Competency Output &rarr;
+              </a>
+              <a
+                href="/student/tracking"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#E4E7EE] bg-white px-4 py-2 text-xs font-bold text-[#1D2433] shadow-xs hover:bg-[#F8FAFC] transition-colors"
+              >
+                Check Pipeline Tracking
+              </a>
+            </div>
+          </div>
+        )}
       </div>
     </AppShell>
   );

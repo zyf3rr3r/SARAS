@@ -11,7 +11,8 @@ export interface User {
   id: number;
   name: string;
   email: string;
-  role: "student" | "faculty" | "admin";
+  role: "student" | "proctor" | "admin";
+  student_id?: string;
 }
 
 export interface AuthResponse {
@@ -23,9 +24,14 @@ export interface AuthResponse {
 
 export interface Exam {
   id: number;
+  revalida_cycle_id?: number | null;
+  revalida_cycle?: RevalidaCycle;
   name: string;
   code: string;
-  year_level: string | null;
+  year_level: string | number | null;
+  track?: string | null;
+  required_skills_count?: number | null;
+  target_skills_count?: number;
   date: string | null;
   deadline: string | null;
   status: "draft" | "active" | "closed" | "archived";
@@ -35,7 +41,8 @@ export interface Exam {
 export interface ExamSkill {
   id: number;
   exam_id: number;
-  skill_type: "word" | "spreadsheet" | "programming" | "database";
+  skill_type: "word" | "spreadsheet" | "programming" | "database" | "web_development" | string;
+  programming_language?: string | null;
   task_description: string | null;
   enabled: boolean;
 }
@@ -44,9 +51,11 @@ export interface Submission {
   id: number;
   student_id: number;
   exam_id: number;
-  skill_area: "word" | "spreadsheet" | "programming" | "database";
+  skill_area: "word" | "spreadsheet" | "programming" | "database" | "web_development" | string;
   status: string;
   submitted_at: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
   student?: User;
   exam?: Exam;
   files?: SubmissionFile[];
@@ -89,20 +98,30 @@ export interface FinalScore {
   rubric_score: number | null;
   ai_score: number | null;
   faculty_score: number | null;
+  proctor_score?: number | null;
   final_score: number | null;
   faculty_feedback: string | null;
+  proctor_feedback?: string | null;
   status: "provisional" | "confirmed" | "overridden";
   confirmed_at: string | null;
+  is_released?: boolean;
+  released_at?: string | null;
 }
 
 export interface RoomAssignment {
   id: number;
   student_id: string;
   student_name: string;
+  exam_id?: number | null;
+  student_user_id?: number | null;
+  proctor_user_id?: number | null;
   section: string | null;
   attendance_status?: "pending" | "present" | "absent";
   seat_number?: string | null;
   room?: { id: number; name: string; time_slot: string | null };
+  exam?: Exam | null;
+  studentUser?: User | null;
+  proctor?: User | null;
   instructor?: { id: number; name: string };
   time_slot: string | null;
   date: string | null;
@@ -158,8 +177,8 @@ export const authApi = {
       password,
       password_confirmation,
     }),
-  login: (email: string, password: string) =>
-    api.post<AuthResponse>("/auth/login", { email, password }),
+  login: (identifier: string, password: string) =>
+    api.post<AuthResponse>("/auth/login", { identifier, password }),
 
   register: (data: {
     name: string;
@@ -175,7 +194,6 @@ export const authApi = {
 
   refresh: () => api.post<AuthResponse>("/auth/refresh"),
 };
-
 // ─── Exams ────────────────────────────────────────────────────────────────
 
 export const examsApi = {
@@ -197,9 +215,13 @@ export const examsApi = {
 export const submissionsApi = {
   list: () => api.get<Submission[]>("/submissions"),
   get: (id: number) => api.get<Submission>(`/submissions/${id}`),
-  create: (formData: FormData) =>
+  create: (
+    formData: FormData,
+    onUploadProgress?: (loaded: number, total?: number) => void
+  ) =>
     api.post<Submission>("/submissions", formData, {
       headers: { "Content-Type": "multipart/form-data" },
+      onUploadProgress: ({ loaded, total }) => onUploadProgress?.(loaded, total),
     }),
   update: (id: number, data: Partial<Submission>) =>
     api.put<Submission>(`/submissions/${id}`, data),
@@ -226,12 +248,28 @@ export const gradingApi = {
   confirmScore: (
     id: number,
     data: { faculty_score?: number; feedback?: string }
-  ) => api.post(`/faculty/submissions/${id}/review`, data),
+  ) => api.post(`/proctor/submissions/${id}/review`, data),
   getStatus: (id: number) => api.get(`/submissions/${id}/grading-status`),
 };
 
 // ─── Faculty ──────────────────────────────────────────────────────────────
 
+export const proctorApi = {
+  roster: (params?: { exam_id?: number; room_id?: number }) => api.get<RoomAssignment[]>("/proctor/roster", { params }),
+  checkIn: (id: number, data: { attendance_status?: "pending" | "present" | "absent"; seat_number?: string | null }) =>
+    api.post<RoomAssignment>(`/proctor/room-assignments/${id}/check-in`, data),
+  reviewQueue: () => api.get<Submission[]>("/proctor/review-queue"),
+  dashboard: () => api.get("/proctor/dashboard"),
+  getReview: (id: number) => api.get<Submission>(`/proctor/submissions/${id}/review`),
+  submitReview: (id: number, data: { faculty_score: number; feedback: string }) =>
+    api.post(`/proctor/submissions/${id}/review`, data),
+  updateReview: (id: number, data: { faculty_score?: number; faculty_feedback?: string }) =>
+    api.put(`/proctor/submissions/${id}/review`, data),
+  getReviewQueue: () => api.get("/proctor/review-queue"),
+  getSubmission: (id: number) => api.get(`/proctor/submissions/${id}/review`),
+};
+
+// Kept for older UI integrations; new screens use Proctor terminology and paths.
 export const facultyApi = {
   reviewQueue: () => api.get<Submission[]>("/faculty/review-queue"),
   dashboard: () => api.get("/faculty/dashboard"),
@@ -284,6 +322,11 @@ export const analyticsApi = {
 export const adminApi = {
   // Room assignments
   listAssignments: () => api.get<RoomAssignment[]>("/admin/room-assignments"),
+  getProctors: () => api.get<User[]>("/admin/proctors"),
+  getProctorRosters: (exam_id: number, room_id: number) =>
+    api.get<RoomAssignment[]>("/admin/proctor-rosters", { params: { exam_id, room_id } }),
+  bulkAssignProctor: (data: { exam_id: number; room_id: number; proctor_user_id: number | null; assignment_ids: number[] }) =>
+    api.post("/admin/proctor-rosters/bulk-assign", data),
   getAssignment: (id: number) =>
     api.get<RoomAssignment>(`/admin/room-assignments/${id}`),
   lookupAssignment: (studentId: string) =>
@@ -298,6 +341,8 @@ export const adminApi = {
   exportDoorSignagePdf: (roomId: number) =>
     api.get(`/admin/rooms/${roomId}/export-door-signage-pdf`, { responseType: "blob" }),
   deleteAssignment: (id: number) => api.delete(`/admin/room-assignments/${id}`),
+  downloadRoomAssignmentsTemplateCsv: () =>
+    api.get("/admin/room-assignments/template-csv", { responseType: "blob" }),
   uploadAssignments: (formData: FormData) =>
     api.post("/admin/room-assignments/upload", formData, {
       headers: { "Content-Type": "multipart/form-data" },
@@ -317,6 +362,14 @@ export const adminApi = {
 
   // Users
   getUsers: () => api.get<User[]>("/admin/users"),
+  downloadUsersTemplateCsv: () =>
+    api.get("/admin/users/template-csv", { responseType: "blob" }),
+  bulkImportUsers: (formData: FormData) =>
+    api.post<{ message: string; imported: number; created?: number; updated?: number; warnings?: string[] }>(
+      "/admin/users/bulk-import",
+      formData,
+      { headers: { "Content-Type": "multipart/form-data" } }
+    ),
   createUser: (data: Partial<User> & { password: string }) =>
     api.post<User>("/admin/users", data),
   updateUser: (id: number, data: Partial<User>) =>
@@ -334,4 +387,117 @@ export const rubricApi = {
   fromTemplate: (data: any) => api.post<Rubric>("/rubrics/from-template", data),
   saveCriteria: (rubricId: number, criteria: any[]) =>
     api.post(`/rubrics/${rubricId}/criteria/bulk`, { criteria }),
+};
+
+// ─── Revalida School Year / Cycles ────────────────────────────────────────
+
+export interface RevalidaCycle {
+  id: number;
+  school_year_label: string;
+  start_date: string | null;
+  end_date: string | null;
+  status: "active" | "inactive" | "archived";
+  is_active: boolean;
+  description?: string | null;
+}
+
+export const revalidaApi = {
+  list: (params?: { active_only?: boolean }) =>
+    api.get<RevalidaCycle[]>("/revalida-cycles", { params }),
+  myCycles: () => api.get<RevalidaCycle[]>("/revalida-cycles/my-cycles"),
+  checkAccess: (params: { cycle_id?: number; school_year_label?: string }) =>
+    api.get<{ authorized: boolean; cycle?: RevalidaCycle; message?: string }>("/revalida-cycles/student/check-access", { params }),
+  create: (data: Partial<RevalidaCycle>) =>
+    api.post<RevalidaCycle>("/revalida-cycles", data),
+  update: (id: number, data: Partial<RevalidaCycle>) =>
+    api.put<RevalidaCycle>(`/revalida-cycles/${id}`, data),
+  delete: (id: number) => api.delete(`/revalida-cycles/${id}`),
+};
+
+// ─── Active Assessment Sessions ───────────────────────────────────────────
+
+export interface ActiveAssessmentSession {
+  id: number;
+  student_id: number;
+  exam_id?: number | null;
+  revalida_cycle_id?: number | null;
+  session_token: string;
+  started_at: string;
+  last_activity_at: string;
+  ended_at?: string | null;
+  status: "ACTIVE" | "COMPLETED" | "EXPIRED" | "TERMINATED" | "RESET_BY_PROCTOR" | "RESET_BY_ADMIN";
+  ip_address?: string | null;
+  device_info?: string | null;
+  termination_reason?: string | null;
+  student?: User;
+  exam?: Exam;
+  revalidaCycle?: RevalidaCycle;
+}
+
+export const sessionApi = {
+  start: (examId?: number) =>
+    api.post<{ message: string; session: ActiveAssessmentSession; is_new_session: boolean }>("/assessment-sessions/start", { exam_id: examId }),
+  heartbeat: () =>
+    api.post<{ valid: boolean; status: string; session?: ActiveAssessmentSession }>("/assessment-sessions/heartbeat"),
+  complete: () =>
+    api.post<{ message: string }>("/assessment-sessions/complete"),
+  listActive: (params?: { status?: string; school_year_id?: number }) =>
+    api.get<ActiveAssessmentSession[]>("/assessment-sessions/active", { params }),
+  reset: (id: number, reason?: string) =>
+    api.post<{ message: string; session: ActiveAssessmentSession }>(`/assessment-sessions/${id}/reset`, { reason }),
+  terminate: (id: number, reason?: string) =>
+    api.post<{ message: string; session: ActiveAssessmentSession }>(`/assessment-sessions/${id}/terminate`, { reason }),
+};
+
+// ─── Individual Revalida Result & PDF ─────────────────────────────────────
+
+export interface StudentCompetencyResult {
+  key: string;
+  name: string;
+  desc: string;
+  score: number | null;
+  max_score: number;
+  is_verified: boolean;
+  is_released: boolean;
+  status: string;
+  feedback?: string | null;
+}
+
+export interface StudentResultSummary {
+  student_id: number;
+  student_name: string;
+  cycle_id: number;
+  exam_id: number;
+  school_year: string;
+  result_status: "incomplete" | "ready_for_release" | "released";
+  is_complete: boolean;
+  is_released: boolean;
+  overall_score: number | null;
+  academic_standing: string | null;
+  required_competencies: string[];
+  competencies: StudentCompetencyResult[];
+  blockers: Array<{ code: string; message: string; competency?: string }>;
+  can_download_pdf: boolean;
+}
+
+export const resultsApi = {
+  getStudentSummary: (studentId: number, cycleId: number, examId: number) =>
+    api.get<StudentResultSummary>(`/results/student/${studentId}/summary`, {
+      params: { cycle_id: cycleId, exam_id: examId },
+    }),
+  downloadIndividualPdf: (studentId: number, cycleId: number, examId: number) =>
+    api.get(`/results/student/${studentId}/pdf`, {
+      params: { cycle_id: cycleId, exam_id: examId },
+      responseType: "blob",
+    }),
+  releaseResults: (studentId: number, cycleId: number, examId: number) =>
+    api.post<{
+      message: string;
+      released_count: number;
+      already_released: boolean;
+      required_competencies: string[];
+    }>(`/proctor/students/${studentId}/release`, {
+      cycle_id: cycleId,
+      exam_id: examId,
+    }),
 };

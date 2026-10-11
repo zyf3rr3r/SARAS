@@ -1,9 +1,11 @@
 /**
- * Exams.tsx — Admin Exam Lifecycle Management.
- * Manages institutional revalida cycles, scheduling, duration, and access control.
+ * Exams.tsx - Admin Exam Lifecycle Management.
+ * Manages institutional revalida cycles, scheduling, year level configurations (BSIT 1-4),
+ * Word vs. Excel tracks, and access control.
  */
 import AppShell from "@/components/saras/AppShell";
 import StatusChip from "@/components/saras/StatusChip";
+import SkillIcon from "@/components/saras/SkillIcon";
 import { examsApi } from "@/api/services";
 import {
   Plus,
@@ -18,52 +20,129 @@ import {
   Shield,
   Layers,
   X,
+  GraduationCap,
+  Sparkles,
+  Archive,
+  Check,
+  SlidersHorizontal,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
+import { useSchoolYear } from "@/contexts/SchoolYearContext";
+import SchoolYearManagementModal from "@/components/saras/SchoolYearManagementModal";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 export default function AdminExams() {
+  const { cycles, selectedCycle, selectCycle, updateCycle, deleteCycle } = useSchoolYear();
+  const [pageTab, setPageTab] = useState<"exams" | "school_years">("exams");
+  const [syModalOpen, setSyModalOpen] = useState(false);
+  const [syModalTab, setSyModalTab] = useState<"create" | "list">("create");
+  const [syActionLoadingId, setSyActionLoadingId] = useState<number | null>(null);
+
   const [exams, setExams] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(false);
+  const [deleteExamTarget, setDeleteExamTarget] = useState<any | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [saving, setSaving] = useState(false);
   const [customCodeTouched, setCustomCodeTouched] = useState(false);
+
+  useEffect(() => {
+    if (window.location.search.includes("tab=cycles") || window.location.search.includes("tab=school_years")) {
+      setPageTab("school_years");
+    }
+  }, []);
   const [form, setForm] = useState({
     name: "",
     code: "",
+    year_level: 1,
+    track: "word" as "word" | "excel",
     date: new Date().toISOString().split("T")[0],
     time_limit: 180,
     status: "active" as "active" | "draft",
-    instructions: "Complete all 4 practical assessment tasks within the allocated timeframe.",
+    instructions: "Complete Word Track, SQL Database, and Programming in C Language.",
   });
 
-  const generateExamCode = (title: string) => {
-    if (!title.trim()) return "";
+  const getInstructionsForYearAndTrack = (year: number, track: "word" | "excel") => {
+    if (year === 1) {
+      return `Complete ${track === "word" ? "Word Processing" : "Spreadsheet Modeling"} Track, Database Design & SQL, and Programming in C Language.`;
+    }
+    if (year === 2) {
+      return `Complete ${track === "word" ? "Word Processing" : "Spreadsheet Modeling"} Track, Database Design & SQL, and Programming in Java Language.`;
+    }
+    return `Complete Spreadsheet Modeling (Excel) and Full-Stack Web Development (HTML, CSS, JavaScript, PHP + MySQL Database).`;
+  };
+
+  const generateExamCode = (title: string, year?: number, track?: string) => {
+    const yrSuffix = year ? `Y${year}${year <= 2 ? (track === "excel" ? "B" : "A") : ""}` : "";
+    if (!title.trim()) {
+      return `REV-${new Date().getFullYear()}${yrSuffix ? `-${yrSuffix}` : ""}`;
+    }
     const clean = title
       .toUpperCase()
       .replace(/[^A-Z0-9\s]/g, "")
       .trim()
       .split(/\s+/)
-      .filter(w => !["THE", "OF", "AND", "FOR", "IN", "TO", "A", "AN", "ON"].includes(w));
+      .filter((w) => !["THE", "OF", "AND", "FOR", "IN", "TO", "A", "AN", "ON"].includes(w));
     const prefix = clean.slice(0, 3).join("-");
-    return prefix ? `REV-${prefix}` : `REV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    return prefix
+      ? `REV-${prefix}${yrSuffix ? `-${yrSuffix}` : ""}`
+      : `REV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
   };
 
   const handleNameChange = (val: string) => {
-    setForm(f => {
-      const newCode = customCodeTouched ? f.code : generateExamCode(val);
+    setForm((f) => {
+      const newCode = customCodeTouched ? f.code : generateExamCode(val, f.year_level, f.track);
       return { ...f, name: val, code: newCode };
+    });
+  };
+
+  const handleYearChange = (year: number) => {
+    setForm((f) => {
+      const inst = getInstructionsForYearAndTrack(year, f.track);
+      const newCode = customCodeTouched ? f.code : generateExamCode(f.name, year, f.track);
+      return {
+        ...f,
+        year_level: year,
+        instructions: inst,
+        code: newCode,
+      };
+    });
+  };
+
+  const handleTrackChange = (track: "word" | "excel") => {
+    setForm((f) => {
+      const inst = getInstructionsForYearAndTrack(f.year_level, track);
+      const newCode = customCodeTouched ? f.code : generateExamCode(f.name, f.year_level, track);
+      return {
+        ...f,
+        track,
+        instructions: inst,
+        code: newCode,
+      };
     });
   };
 
   const handleCodeChange = (val: string) => {
     setCustomCodeTouched(true);
-    setForm(f => ({ ...f, code: val.toUpperCase().replace(/\s+/g, "-") }));
+    setForm((f) => ({ ...f, code: val.toUpperCase().replace(/\s+/g, "-") }));
   };
 
   const handleRegenerateCode = () => {
-    const code = generateExamCode(form.name) || `REV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    setForm(f => ({ ...f, code }));
+    const code =
+      generateExamCode(form.name, form.year_level, form.track) ||
+      `REV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+    setForm((f) => ({ ...f, code }));
     setCustomCodeTouched(false);
   };
 
@@ -77,28 +156,8 @@ export default function AdminExams() {
         : [];
       setExams(list);
     } catch {
-      // Mock fallback for demo mode
-      const mockExams = [
-        {
-          id: 1,
-          name: "Practical Revalida Examination 2026 — Midyear",
-          code: "REV-2026-MY",
-          date: "2026-07-21",
-          time_limit: 180,
-          status: "active",
-          instructions: "Complete all 4 practical assessment tasks within the allocated timeframe.",
-        },
-        {
-          id: 2,
-          name: "BSIT Revalida Mock Trial 2026",
-          code: "REV-MOCK-2026",
-          date: "2026-06-15",
-          time_limit: 120,
-          status: "closed",
-          instructions: "Practice trial examination for graduating CCIS seniors.",
-        },
-      ];
-      setExams(mockExams);
+      // Demo fallback
+      setExams([]);
     } finally {
       setLoading(false);
     }
@@ -114,13 +173,19 @@ export default function AdminExams() {
       return;
     }
 
-    const codeToUse = (form.code.trim() || generateExamCode(form.name) || `REV-${Date.now().toString().slice(-4)}`).toUpperCase();
+    const codeToUse = (
+      form.code.trim() ||
+      generateExamCode(form.name, form.year_level, form.track) ||
+      `REV-${Date.now().toString().slice(-4)}`
+    ).toUpperCase();
 
     setSaving(true);
     try {
       const payload = {
         name: form.name.trim(),
         code: codeToUse,
+        year_level: Number(form.year_level),
+        track: form.year_level <= 2 ? form.track : "excel",
         date: form.date || new Date().toISOString().split("T")[0],
         time_limit: form.time_limit || 180,
         status: form.status,
@@ -133,50 +198,22 @@ export default function AdminExams() {
       setForm({
         name: "",
         code: "",
+        year_level: 1,
+        track: "word",
         date: new Date().toISOString().split("T")[0],
         time_limit: 180,
         status: "active",
-        instructions: "Complete all 4 practical assessment tasks within the allocated timeframe.",
+        instructions: "Complete Word Track, SQL Database, and Programming in C Language.",
       });
       setCustomCodeTouched(false);
       load();
     } catch (err: any) {
-      // Check if backend returned validation error
       const errData = err?.response?.data;
-      if (errData) {
-        let msg = errData.message;
-        if (!msg && typeof errData === "object") {
-          msg = Object.values(errData).flat().join(" ");
-        }
-        if (msg) {
-          toast.error(`Validation Error: ${msg}`);
-          setSaving(false);
-          return;
-        }
+      let msg = errData?.message;
+      if (!msg && typeof errData === "object") {
+        msg = Object.values(errData).flat().join(" ");
       }
-
-      // Offline / prototype fallback
-      const newExam = {
-        id: Date.now(),
-        name: form.name.trim(),
-        code: codeToUse,
-        date: form.date || new Date().toISOString().split("T")[0],
-        time_limit: form.time_limit || 180,
-        status: form.status,
-        instructions: form.instructions,
-      };
-      setExams(prev => [newExam, ...prev]);
-      toast.success(`Examination cycle "${newExam.name}" created! (Local Mode)`);
-      setModal(false);
-      setForm({
-        name: "",
-        code: "",
-        date: new Date().toISOString().split("T")[0],
-        time_limit: 180,
-        status: "active",
-        instructions: "Complete all 4 practical assessment tasks within the allocated timeframe.",
-      });
-      setCustomCodeTouched(false);
+      toast.error(msg || "Failed to create examination cycle.");
     } finally {
       setSaving(false);
     }
@@ -189,24 +226,67 @@ export default function AdminExams() {
       toast.success(`Exam cycle ${action === "activate" ? "activated" : "closed"}.`);
       load();
     } catch {
-      // Fallback for offline / demo mode
-      setExams(prev =>
-        prev.map(e => (e.id === id ? { ...e, status: action === "activate" ? "active" : "closed" } : e))
-      );
-      toast.success(`Exam cycle ${action === "activate" ? "activated" : "closed"}.`);
+      toast.error(`Failed to update exam status.`);
     }
   };
 
-  const handleDelete = async (id: number) => {
-    if (!confirm("Are you sure you want to permanently delete this examination cycle?")) return;
+  const confirmDelete = async () => {
+    if (!deleteExamTarget) return;
+    setDeleting(true);
     try {
-      await examsApi.delete(id);
+      await examsApi.delete(deleteExamTarget.id);
       toast.success("Examination cycle deleted.");
+      setExams((prev) => prev.filter((e) => e.id !== deleteExamTarget.id));
       load();
     } catch {
-      // Fallback for offline / demo mode
-      setExams(prev => prev.filter(e => e.id !== id));
-      toast.success("Examination cycle deleted.");
+      toast.error("Failed to delete exam cycle.");
+    } finally {
+      setDeleting(false);
+      setDeleteExamTarget(null);
+    }
+  };
+
+  const handleSetSyActive = async (cycle: any) => {
+    setSyActionLoadingId(cycle.id);
+    try {
+      await updateCycle(cycle.id, { is_active: true, status: "active" });
+      await selectCycle(cycle);
+      toast.success(`"${cycle.school_year_label}" is now the active School Year.`);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Failed to update active School Year.");
+    } finally {
+      setSyActionLoadingId(null);
+    }
+  };
+
+  const handleArchiveSy = async (cycle: any) => {
+    setSyActionLoadingId(cycle.id);
+    try {
+      await updateCycle(cycle.id, { is_active: false, status: "archived" });
+      toast.success(`"${cycle.school_year_label}" has been archived.`);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Failed to archive School Year.");
+    } finally {
+      setSyActionLoadingId(null);
+    }
+  };
+
+  const handleDeleteSy = async (cycle: any) => {
+    if (cycle.is_active) {
+      toast.error("Cannot delete the currently active School Year. Set another year as active first.");
+      return;
+    }
+    if (!confirm(`Are you sure you want to delete "${cycle.school_year_label}"? This action cannot be undone.`)) {
+      return;
+    }
+    setSyActionLoadingId(cycle.id);
+    try {
+      await deleteCycle(cycle.id);
+      toast.success(`"${cycle.school_year_label}" deleted successfully.`);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Failed to delete School Year.");
+    } finally {
+      setSyActionLoadingId(null);
     }
   };
 
@@ -221,141 +301,431 @@ export default function AdminExams() {
     );
   }
 
-  const activeCount = exams.filter(e => e.status === "active").length;
+  const activeCount = exams.filter((e) => e.status === "active").length;
 
   return (
     <AppShell role="admin" title="Exam Management">
       <div className="space-y-6">
-        {/* Header & New Exam Action */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-[#E4E7EE] pb-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-xl font-bold tracking-tight text-[#1D2433]">
-                Revalida Examination Cycles
-              </h2>
-              <span className="rounded-full bg-[#2A4AA8]/10 px-2.5 py-0.5 text-xs font-bold text-[#2A4AA8] tabular-nums">
-                {activeCount} Active Cycle{activeCount === 1 ? "" : "s"}
-              </span>
-            </div>
-            <p className="text-xs text-[#64748B] mt-1">
-              Configure scheduled examination cohorts, set session durations, and control candidate testing windows.
-            </p>
-          </div>
-
+        {/* Navigation Tabs between Examination Cohorts and Academic School Years */}
+        <div className="flex border-b border-[#E4E7EE] gap-6 text-sm font-bold">
           <button
-            onClick={() => setModal(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#2A4AA8] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] transition-colors"
+            type="button"
+            onClick={() => setPageTab("exams")}
+            className={cn(
+              "pb-3.5 relative transition-colors cursor-pointer min-h-[44px] flex items-center gap-2",
+              pageTab === "exams"
+                ? "text-[#2A4AA8] border-b-2 border-[#2A4AA8]"
+                : "text-[#64748B] hover:text-[#1D2433]"
+            )}
           >
-            <Plus size={15} />
-            <span>Create New Exam</span>
+            <GraduationCap size={16} />
+            <span>Examination Cohorts ({exams.length})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setPageTab("school_years")}
+            className={cn(
+              "pb-3.5 relative transition-colors cursor-pointer min-h-[44px] flex items-center gap-2",
+              pageTab === "school_years"
+                ? "text-[#2A4AA8] border-b-2 border-[#2A4AA8]"
+                : "text-[#64748B] hover:text-[#1D2433]"
+            )}
+          >
+            <Calendar size={16} />
+            <span>Academic School Years ({cycles.length})</span>
           </button>
         </div>
 
-        {/* Exams Table */}
-        <div className="overflow-hidden rounded-2xl border border-[#E4E7EE] bg-white shadow-xs">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-[#E4E7EE] bg-[#F8FAFC] text-xs font-bold text-[#64748B] uppercase tracking-wider">
-                  <th className="px-5 py-3.5">Examination Cycle</th>
-                  <th className="px-4 py-3.5">Scheduled Date</th>
-                  <th className="px-4 py-3.5">Duration</th>
-                  <th className="px-4 py-3.5">Status</th>
-                  <th className="px-5 py-3.5 text-right">Lifecycle Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E4E7EE]">
-                {exams.length === 0 ? (
-                  <tr>
-                    <td colSpan={5} className="px-6 py-12 text-center text-[#64748B]">
-                      No examination cycles registered yet. Click &quot;Create New Exam&quot; to initialize one.
-                    </td>
-                  </tr>
-                ) : (
-                  exams.map(e => (
-                    <tr key={e.id} className="hover:bg-[#F8FAFC] transition-colors">
-                      <td className="px-5 py-3.5">
-                        <div className="font-bold text-[#1D2433]">{e.name}</div>
-                        <div className="text-xs text-[#64748B] font-mono mt-0.5">{e.code || `EXAM-${e.id}`}</div>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="flex items-center gap-1.5 text-[#334155]">
-                          <Calendar size={13} className="text-[#64748B]" />
-                          <span className="font-medium">
-                            {e.date ? new Date(e.date).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : "—"}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <div className="flex items-center gap-1.5 text-[#334155]">
-                          <Clock size={13} className="text-[#64748B]" />
-                          <span className="font-mono font-medium tabular-nums">{e.time_limit || 180} min</span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5">
-                        <StatusChip status={e.status} />
-                      </td>
-                      <td className="px-5 py-3.5 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {e.status !== "active" && (
-                            <button
-                              onClick={() => handleStatus(e.id, "activate")}
-                              className="inline-flex items-center gap-1 rounded-lg border border-[#0A6B0A]/30 bg-[#0A6B0A]/10 px-2.5 py-1 text-xs font-bold text-[#0A6B0A] hover:bg-[#0A6B0A] hover:text-white transition-colors"
-                              title="Activate Exam Cycle"
-                            >
-                              <PlayCircle size={13} />
-                              <span>Activate</span>
-                            </button>
-                          )}
-                          {e.status === "active" && (
-                            <button
-                              onClick={() => handleStatus(e.id, "close")}
-                              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700 hover:bg-amber-600 hover:text-white transition-colors"
-                              title="Close Exam Cycle"
-                            >
-                              <StopCircle size={13} />
-                              <span>Close</span>
-                            </button>
-                          )}
-                          <button
-                            onClick={() => handleDelete(e.id)}
-                            className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#64748B] hover:bg-red-50 hover:text-red-600 transition-colors"
-                            title="Delete Exam Cycle"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </td>
+        {pageTab === "exams" ? (
+          <>
+            {/* Header & New Exam Action */}
+            <div className="rounded-2xl border border-[#2A4AA8]/40 bg-gradient-to-br from-[#1E3576] via-[#1B3270] to-[#2A4AA8] p-5 sm:p-6 shadow-sm text-white flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+                    Revalida Examination Cycles
+                  </h2>
+                  <span className="rounded-full bg-[#10B981]/25 px-2.5 py-0.5 text-xs font-bold text-[#34D399] border border-[#10B981]/40 tabular-nums">
+                    {activeCount} Active Cycle{activeCount === 1 ? "" : "s"}
+                  </span>
+                </div>
+                <p className="text-xs text-white/75 mt-1">
+                  Configure CCIS cohorts by Year Level (1st-4th Year), assign Word/Excel tracks, and control student examination sessions.
+                </p>
+              </div>
+
+              <button
+                onClick={() => setModal(true)}
+                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#1E3576] shadow-xs hover:bg-white/90 transition-colors cursor-pointer"
+              >
+                <Plus size={15} />
+                <span>Create New Exam</span>
+              </button>
+            </div>
+
+            {/* Exams Table */}
+            <div className="overflow-hidden rounded-2xl border border-[#E4E7EE] bg-white shadow-xs w-full min-w-0">
+              <div className="overflow-x-auto w-full min-w-0">
+                <table className="w-full min-w-[700px] text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E4E7EE] bg-[#F8FAFC] text-xs font-bold text-[#64748B] uppercase tracking-wider">
+                      <th className="px-5 py-3.5">Examination Cycle</th>
+                      <th className="px-4 py-3.5">Year Level &amp; Track</th>
+                      <th className="px-4 py-3.5">Scheduled Date</th>
+                      <th className="px-4 py-3.5">Duration</th>
+                      <th className="px-4 py-3.5">Status</th>
+                      <th className="px-5 py-3.5 text-right">Lifecycle Actions</th>
                     </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                  </thead>
+                  <tbody className="divide-y divide-[#E4E7EE]">
+                    {exams.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="px-6 py-12 text-center text-[#64748B]">
+                          No examination cycles registered yet. Click &quot;Create New Exam&quot; to initialize one.
+                        </td>
+                      </tr>
+                    ) : (
+                      exams.map((e) => (
+                        <tr key={e.id} className="hover:bg-[#F8FAFC] transition-colors">
+                          <td className="px-5 py-3.5">
+                            <div className="font-bold text-[#1D2433]">{e.name}</div>
+                            <div className="text-xs text-[#64748B] font-mono mt-0.5">{e.code || `EXAM-${e.id}`}</div>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex flex-col gap-1 items-start">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#1E3576]/10 px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#1E3576] border border-[#1E3576]/20">
+                                BSIT {e.year_level ?? 1}
+                                {e.year_level <= 2 && e.track ? ` · ${String(e.track).toUpperCase()}` : ""}
+                              </span>
+                              <span className="text-[11px] text-[#64748B]">
+                                {e.year_level >= 3
+                                  ? "Excel + Web Dev (2 Skills)"
+                                  : e.year_level === 2
+                                  ? `${e.track === "excel" ? "Excel" : "Word"} + SQL + Java (3 Skills)`
+                                  : `${e.track === "excel" ? "Excel" : "Word"} + SQL + C (3 Skills)`}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-center gap-1.5 text-[#334155]">
+                              <Calendar size={13} className="text-[#64748B]" />
+                              <span className="font-medium">
+                                {e.date
+                                  ? new Date(e.date).toLocaleDateString(undefined, {
+                                      month: "short",
+                                      day: "numeric",
+                                      year: "numeric",
+                                    })
+                                  : "-"}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <div className="flex items-center gap-1.5 text-[#334155]">
+                              <Clock size={13} className="text-[#64748B]" />
+                              <span className="font-mono font-medium tabular-nums">{e.time_limit || 180} min</span>
+                            </div>
+                          </td>
+                          <td className="px-4 py-3.5">
+                            <StatusChip status={e.status} />
+                          </td>
+                          <td className="px-5 py-3.5 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {e.status !== "active" && (
+                                <button
+                                  onClick={() => handleStatus(e.id, "activate")}
+                                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#0A6B0A]/30 bg-[#0A6B0A]/10 px-2.5 py-1 text-xs font-bold text-[#0A6B0A] hover:bg-[#0A6B0A] hover:text-white transition-colors cursor-pointer"
+                                  title="Activate Exam Cycle"
+                                >
+                                  <PlayCircle size={13} />
+                                  <span>Activate</span>
+                                </button>
+                              )}
+                              {e.status === "active" && (
+                                <button
+                                  onClick={() => handleStatus(e.id, "close")}
+                                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700 hover:bg-amber-600 hover:text-white transition-colors cursor-pointer"
+                                  title="Close Exam Cycle"
+                                >
+                                  <StopCircle size={13} />
+                                  <span>Close</span>
+                                </button>
+                              )}
+                              <button
+                                onClick={() => setDeleteExamTarget(e)}
+                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#64748B] hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                                title="Delete Exam Cycle"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        ) : (
+          <>
+            {/* School Years Header Banner */}
+            <div className="rounded-2xl border border-[#2A4AA8]/40 bg-gradient-to-br from-[#1E3576] via-[#1B3270] to-[#2A4AA8] p-5 sm:p-6 shadow-sm text-white flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+                    Revalida School Year Cycles
+                  </h2>
+                  {selectedCycle && (
+                    <span className="rounded-full bg-[#10B981]/25 px-2.5 py-0.5 text-xs font-bold text-[#34D399] border border-[#10B981]/40 tabular-nums">
+                      {selectedCycle.school_year_label} Active
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-white/75 mt-1">
+                  Manage institutional academic cohorts. School Years filter student rosters, Proctor supervision assignments, and final assessment score archives.
+                </p>
+              </div>
+
+              <button
+                onClick={() => {
+                  setSyModalTab("create");
+                  setSyModalOpen(true);
+                }}
+                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#1E3576] shadow-xs hover:bg-white/90 transition-colors cursor-pointer"
+              >
+                <Plus size={15} />
+                <span>Create School Year</span>
+              </button>
+            </div>
+
+            {/* School Years Table */}
+            <div className="overflow-hidden rounded-2xl border border-[#E4E7EE] bg-white shadow-xs w-full min-w-0">
+              <div className="overflow-x-auto w-full min-w-0">
+                <table className="w-full min-w-[700px] text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E4E7EE] bg-[#F8FAFC] text-xs font-bold text-[#64748B] uppercase tracking-wider">
+                      <th className="px-5 py-3.5">School Year Label</th>
+                      <th className="px-4 py-3.5">Academic Term Dates</th>
+                      <th className="px-4 py-3.5">Status</th>
+                      <th className="px-4 py-3.5">Description</th>
+                      <th className="px-5 py-3.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E4E7EE]">
+                    {cycles.length === 0 ? (
+                      <tr>
+                        <td colSpan={5} className="px-6 py-12 text-center text-[#64748B]">
+                          No Revalida School Years configured. Click &quot;Create School Year&quot; to initialize one.
+                        </td>
+                      </tr>
+                    ) : (
+                      cycles.map((c) => {
+                        const isSelected = selectedCycle?.id === c.id;
+                        const isProcessing = syActionLoadingId === c.id;
+
+                        return (
+                          <tr key={c.id} className="hover:bg-[#F8FAFC] transition-colors">
+                            <td className="px-5 py-3.5">
+                              <div className="flex items-center gap-2">
+                                <span className="font-bold text-[#1D2433] text-sm">
+                                  {c.school_year_label}
+                                </span>
+                                {c.is_active && (
+                                  <span className="rounded bg-[#BFF5D9] px-2 py-0.5 text-[10px] font-bold text-[#0A6B0A]">
+                                    Current Active
+                                  </span>
+                                )}
+                                {isSelected && (
+                                  <span className="rounded bg-[#2A4AA8]/10 px-2 py-0.5 text-[10px] font-bold text-[#2A4AA8]">
+                                    Selected View
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-4 py-3.5">
+                              <div className="flex items-center gap-1.5 text-[#334155]">
+                                <Calendar size={13} className="text-[#64748B]" />
+                                <span className="font-medium">
+                                  {c.start_date
+                                    ? new Date(c.start_date).toLocaleDateString(undefined, {
+                                        month: "short",
+                                        year: "numeric",
+                                      })
+                                    : "Start N/A"}{" "}
+                                  to{" "}
+                                  {c.end_date
+                                    ? new Date(c.end_date).toLocaleDateString(undefined, {
+                                        month: "short",
+                                        year: "numeric",
+                                      })
+                                    : "Present"}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-4 py-3.5">
+                              {c.is_active ? (
+                                <span className="inline-flex items-center rounded-full bg-[#10B981]/10 px-2.5 py-0.5 text-xs font-bold text-[#0A6B0A] border border-[#10B981]/20">
+                                  Active
+                                </span>
+                              ) : c.status === "archived" ? (
+                                <span className="inline-flex items-center rounded-full bg-[#F1F5F9] px-2.5 py-0.5 text-xs font-bold text-[#64748B] border border-[#E2E8F0]">
+                                  Archived
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-700 border border-amber-200">
+                                  Inactive
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3.5 text-[#64748B] max-w-xs truncate">
+                              {c.description || "CCIS Revalida cycle"}
+                            </td>
+                            <td className="px-5 py-3.5 text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                {!c.is_active && (
+                                  <button
+                                    type="button"
+                                    disabled={isProcessing}
+                                    onClick={() => handleSetSyActive(c)}
+                                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#0A6B0A]/30 bg-[#0A6B0A]/10 px-2.5 py-1 text-xs font-bold text-[#0A6B0A] hover:bg-[#0A6B0A] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                                    title="Set as Current Active School Year"
+                                  >
+                                    {isProcessing ? (
+                                      <Loader2 size={13} className="animate-spin" />
+                                    ) : (
+                                      <Check size={13} />
+                                    )}
+                                    <span>Set Active</span>
+                                  </button>
+                                )}
+
+                                {!c.is_active && c.status !== "archived" && (
+                                  <button
+                                    type="button"
+                                    disabled={isProcessing}
+                                    onClick={() => handleArchiveSy(c)}
+                                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#E4E7EE] bg-white px-2.5 py-1 text-xs font-semibold text-[#64748B] hover:bg-[#F1F5F9] transition-colors cursor-pointer disabled:opacity-50"
+                                    title="Archive this School Year"
+                                  >
+                                    <Archive size={13} />
+                                    <span>Archive</span>
+                                  </button>
+                                )}
+
+                                {!c.is_active && (
+                                  <button
+                                    type="button"
+                                    disabled={isProcessing}
+                                    onClick={() => handleDeleteSy(c)}
+                                    aria-label={`Delete ${c.school_year_label}`}
+                                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#64748B] hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer disabled:opacity-50"
+                                    title="Delete School Year"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </>
+        )}
 
         {/* Modal: New Exam Dialog */}
         {modal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs">
-            <div className="w-full max-w-md rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-xl space-y-4">
+            <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-xl space-y-4">
               <div className="flex items-center justify-between border-b border-[#E4E7EE] pb-3">
-                <h3 className="text-base font-bold text-[#1D2433]">Create Examination Cycle</h3>
+                <div className="flex items-center gap-2">
+                  <GraduationCap size={18} className="text-[#2A4AA8]" />
+                  <h3 className="text-base font-bold text-[#1D2433]">Create Revalida Examination Cycle</h3>
+                </div>
                 <button
                   onClick={() => setModal(false)}
-                  className="rounded-lg p-1 text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#1D2433] transition-colors"
+                  className="flex h-9 w-9 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#1D2433] transition-colors cursor-pointer"
                 >
                   <X size={16} />
                 </button>
               </div>
 
               <div className="space-y-3.5 text-xs">
+                {/* Year Level & Track Selector */}
+                <div className="rounded-xl border border-[#2A4AA8]/20 bg-[#2A4AA8]/5 p-3.5 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-[#1E3576]">Curriculum Year Level &amp; Track</span>
+                    <span className="text-[11px] font-semibold text-[#2A4AA8]">SMCC CCIS Standards</span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="font-bold text-[#1D2433]">Year Level *</label>
+                      <select
+                        value={form.year_level}
+                        onChange={(e) => handleYearChange(Number(e.target.value))}
+                        className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-bold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none"
+                      >
+                        <option value={1}>1st Year (BSIT 1)</option>
+                        <option value={2}>2nd Year (BSIT 2)</option>
+                        <option value={3}>3rd Year (BSIT 3)</option>
+                        <option value={4}>4th Year (BSIT 4)</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="font-bold text-[#1D2433]">Assigned Track *</label>
+                      {form.year_level <= 2 ? (
+                        <select
+                          value={form.track}
+                          onChange={(e) => handleTrackChange(e.target.value as "word" | "excel")}
+                          className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-bold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none"
+                        >
+                          <option value="word">Word Track (Word + SQL + Prog)</option>
+                          <option value="excel">Excel Track (Excel + SQL + Prog)</option>
+                        </select>
+                      ) : (
+                        <div className="flex h-10 items-center rounded-xl border border-[#E2E8F0] bg-white/70 px-3 font-semibold text-[#64748B]">
+                          Full-Stack Web Dev + Excel
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Skills Summary Banner */}
+                  <div className="rounded-lg bg-white p-2.5 border border-[#2A4AA8]/20 text-[11px] text-[#1E3576]">
+                    <strong>Assigned Competencies:</strong>{" "}
+                    {form.year_level === 1 && (
+                      <span>
+                        {form.track === "word" ? "Word Processing" : "Spreadsheet Modeling"} + Database Design (SQL) + Programming (<strong>C Language</strong>)
+                      </span>
+                    )}
+                    {form.year_level === 2 && (
+                      <span>
+                        {form.track === "word" ? "Word Processing" : "Spreadsheet Modeling"} + Database Design (SQL) + Programming (<strong>Java Language</strong>)
+                      </span>
+                    )}
+                    {form.year_level >= 3 && (
+                      <span>
+                        Spreadsheet Modeling (Excel) + Full-Stack Web Development (<strong>HTML, CSS, JS, PHP + MySQL</strong>)
+                      </span>
+                    )}
+                  </div>
+                </div>
+
                 <div className="space-y-1.5">
                   <label className="font-bold text-[#1D2433]">Examination Title *</label>
                   <input
                     value={form.name}
-                    onChange={e => handleNameChange(e.target.value)}
+                    onChange={(e) => handleNameChange(e.target.value)}
                     className="h-10 w-full rounded-xl border border-[#E4E7EE] px-3.5 text-xs text-[#1D2433] placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
-                    placeholder="e.g. Practical Revalida Examination 2026 — Midyear"
+                    placeholder="e.g. Practical Revalida Examination 2026 — BSIT 1 Word Track"
                   />
                 </div>
 
@@ -365,16 +735,16 @@ export default function AdminExams() {
                     <button
                       type="button"
                       onClick={handleRegenerateCode}
-                      className="text-[11px] font-semibold text-[#2A4AA8] hover:underline"
+                      className="text-[11px] font-semibold text-[#2A4AA8] hover:underline cursor-pointer"
                     >
                       Auto-Generate
                     </button>
                   </div>
                   <input
                     value={form.code}
-                    onChange={e => handleCodeChange(e.target.value)}
+                    onChange={(e) => handleCodeChange(e.target.value)}
                     className="h-10 w-full rounded-xl border border-[#E4E7EE] px-3.5 font-mono text-xs uppercase tracking-wide text-[#1D2433] placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
-                    placeholder="e.g. REV-2026-FINAL"
+                    placeholder="e.g. REV-2026-Y1A"
                   />
                   <p className="text-[11px] text-[#64748B]">
                     Unique code used for submission folders, scoring records, and starter files.
@@ -387,7 +757,7 @@ export default function AdminExams() {
                     <input
                       type="date"
                       value={form.date}
-                      onChange={e => setForm(f => ({ ...f, date: e.target.value }))}
+                      onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
                       className="h-10 w-full rounded-xl border border-[#E4E7EE] px-3 text-xs text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
                     />
                   </div>
@@ -397,7 +767,7 @@ export default function AdminExams() {
                     <input
                       type="number"
                       value={form.time_limit}
-                      onChange={e => setForm(f => ({ ...f, time_limit: Number(e.target.value) }))}
+                      onChange={(e) => setForm((f) => ({ ...f, time_limit: Number(e.target.value) }))}
                       className="h-10 w-full rounded-xl border border-[#E4E7EE] px-3 text-xs font-mono font-bold text-[#1D2433] tabular-nums focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
                     />
                   </div>
@@ -407,7 +777,7 @@ export default function AdminExams() {
                   <label className="font-bold text-[#1D2433]">Initial Status</label>
                   <select
                     value={form.status}
-                    onChange={e => setForm(f => ({ ...f, status: e.target.value as "active" | "draft" }))}
+                    onChange={(e) => setForm((f) => ({ ...f, status: e.target.value as "active" | "draft" }))}
                     className="h-10 w-full rounded-xl border border-[#E4E7EE] bg-white px-3 text-xs font-semibold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
                   >
                     <option value="active">Active (Available to examinees immediately)</option>
@@ -419,7 +789,7 @@ export default function AdminExams() {
                   <label className="font-bold text-[#1D2433]">Candidate Instructions</label>
                   <textarea
                     value={form.instructions}
-                    onChange={e => setForm(f => ({ ...f, instructions: e.target.value }))}
+                    onChange={(e) => setForm((f) => ({ ...f, instructions: e.target.value }))}
                     rows={3}
                     className="w-full rounded-xl border border-[#E4E7EE] p-3 text-xs leading-relaxed text-[#1D2433] placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors resize-none"
                     placeholder="Instructions shown to students at the beginning of the exam..."
@@ -431,7 +801,7 @@ export default function AdminExams() {
                 <button
                   type="button"
                   onClick={() => setModal(false)}
-                  className="flex-1 rounded-xl border border-[#E4E7EE] py-2.5 text-xs font-bold text-[#64748B] hover:bg-[#F8FAFC] transition-colors"
+                  className="flex-1 min-h-[44px] rounded-xl border border-[#E4E7EE] py-2.5 text-xs font-bold text-[#64748B] hover:bg-[#F8FAFC] transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -439,7 +809,7 @@ export default function AdminExams() {
                   type="button"
                   onClick={handleCreate}
                   disabled={saving || !form.name.trim()}
-                  className="flex-1 rounded-xl bg-[#2A4AA8] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors"
+                  className="flex-1 min-h-[44px] rounded-xl bg-[#2A4AA8] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors cursor-pointer"
                 >
                   {saving ? <Loader2 size={14} className="animate-spin mx-auto" /> : "Create Exam Cycle"}
                 </button>
@@ -447,6 +817,45 @@ export default function AdminExams() {
             </div>
           </div>
         )}
+
+        {/* Modal: Delete Confirmation Alert Dialog */}
+        <AlertDialog open={!!deleteExamTarget} onOpenChange={(open) => !open && setDeleteExamTarget(null)}>
+          <AlertDialogContent className="rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-2xl">
+            <AlertDialogHeader>
+              <AlertDialogTitle className="text-base font-bold text-[#1D2433]">
+                Delete Examination Cycle?
+              </AlertDialogTitle>
+              <AlertDialogDescription className="text-xs text-[#64748B] leading-relaxed">
+                Are you sure you want to permanently delete &quot;{deleteExamTarget?.name}&quot; ({deleteExamTarget?.code})? This action cannot be undone and will affect associated student records.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter className="mt-4 gap-2">
+              <AlertDialogCancel
+                disabled={deleting}
+                className="rounded-xl border-[#E4E7EE] text-xs font-bold text-[#64748B] hover:bg-[#F8FAFC]"
+              >
+                Cancel
+              </AlertDialogCancel>
+              <AlertDialogAction
+                disabled={deleting}
+                onClick={(e) => {
+                  e.preventDefault();
+                  confirmDelete();
+                }}
+                className="rounded-xl bg-[#D92D20] text-xs font-bold text-white hover:bg-[#B42318] shadow-xs"
+              >
+                {deleting ? <Loader2 size={14} className="animate-spin" /> : "Permanently Delete"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        {/* Modal: School Year Management */}
+        <SchoolYearManagementModal
+          open={syModalOpen}
+          onOpenChange={setSyModalOpen}
+          initialTab={syModalTab}
+        />
       </div>
     </AppShell>
   );

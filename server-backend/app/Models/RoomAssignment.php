@@ -8,6 +8,9 @@ class RoomAssignment extends Model
     protected $fillable = [
         'student_id',
         'student_name',
+        'exam_id',
+        'student_user_id',
+        'proctor_user_id',
         'section',
         'attendance_status',
         'seat_number',
@@ -19,4 +22,7 @@ class RoomAssignment extends Model
 
     public function room() { return $this->belongsTo(Room::class); }
     public function instructor() { return $this->belongsTo(Instructor::class); }
+    public function exam() { return $this->belongsTo(Exam::class); }
+    public function studentUser() { return $this->belongsTo(User::class, 'student_user_id'); }
+    public function proctor() { return $this->belongsTo(User::class, 'proctor_user_id'); }
 }

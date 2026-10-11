@@ -19,6 +19,7 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 
 class ProcessGradingJob implements ShouldQueue
 {
@@ -38,13 +39,17 @@ class ProcessGradingJob implements ShouldQueue
 
         // ── Step 1: Deterministic Checks ──────────────────────────────────────
         $submission->update(['status' => 'checking']);
-        event(new GradingStatusUpdated($submission));
+        $this->broadcastStatus($submission);
         DeterministicCheck::where('submission_id', $this->submissionId)->delete();
 
         $criteria = $this->getRubricCriteria($submission);
 
         foreach ($submission->files as $file) {
-            $fullPath = storage_path('app/' . $file->file_path);
+            $fullPath = Storage::disk('local')->path($file->file_path);
+            if (!file_exists($fullPath)) {
+                $fullPath = storage_path('app/' . $file->file_path);
+            }
+
             match ($submission->skill_area) {
                 'word'        => $this->runWordChecks($fullPath, $submission->id, $parser, $criteria),
                 'spreadsheet' => $this->runSpreadsheetChecks($fullPath, $submission->id, $parser, $criteria),
@@ -55,12 +60,12 @@ class ProcessGradingJob implements ShouldQueue
         }
 
         $submission->update(['status' => 'checked']);
-        event(new GradingStatusUpdated($submission));
+        $this->broadcastStatus($submission);
 
         // ── Step 2: AI Assessment ─────────────────────────────────────────────
         $submission->load('deterministicChecks');
         $submission->update(['status' => 'ai_grading']);
-        event(new GradingStatusUpdated($submission));
+        $this->broadcastStatus($submission);
 
         $modelMap = [
             'word'        => 'llama3.1',
@@ -73,7 +78,11 @@ class ProcessGradingJob implements ShouldQueue
         $fileContent = '';
         foreach ($submission->files as $file) {
             try {
-                $parsed = $parser->parseFile(storage_path('app/' . $file->file_path), $submission->skill_area);
+                $fullPath = Storage::disk('local')->path($file->file_path);
+                if (!file_exists($fullPath)) {
+                    $fullPath = storage_path('app/' . $file->file_path);
+                }
+                $parsed = $parser->parseFile($fullPath, $submission->skill_area);
                 $fileContent .= ($parsed['content'] ?? '') . "\n";
             } catch (\Exception $e) {
                 Log::warning("ProcessGradingJob: file parse for AI failed: " . $e->getMessage());
@@ -121,7 +130,7 @@ class ProcessGradingJob implements ShouldQueue
         );
 
         $submission->update(['status' => 'provisional']);
-        event(new GradingStatusUpdated($submission));
+        $this->broadcastStatus($submission);
 
         AuditLog::create([
             'user_id'       => $submission->student_id,
@@ -132,13 +141,22 @@ class ProcessGradingJob implements ShouldQueue
         ]);
     }
 
+    private function broadcastStatus(Submission $submission): void
+    {
+        try {
+            event(new GradingStatusUpdated($submission));
+        } catch (\Throwable $e) {
+            Log::debug("ProcessGradingJob: Broadcast skipped: " . $e->getMessage());
+        }
+    }
+
     public function failed(\Throwable $exception): void
     {
         Log::error("ProcessGradingJob failed for submission {$this->submissionId}: " . $exception->getMessage());
         $failed = Submission::find($this->submissionId);
         $failed?->update(['status' => 'grading_failed']);
         if ($failed) {
-            event(new GradingStatusUpdated($failed));
+            $this->broadcastStatus($failed);
         }
     }
 

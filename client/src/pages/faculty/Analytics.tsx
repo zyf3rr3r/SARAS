@@ -3,6 +3,7 @@
  * scoring calibration divergence, and Official SMCC CCIS Master Roster PDF export.
  */
 import AppShell from "@/components/saras/AppShell";
+import SkillIcon from "@/components/saras/SkillIcon";
 import { analyticsApi, examsApi } from "@/api/services";
 import type { Exam } from "@/api/services";
 import { useEffect, useState, useMemo } from "react";
@@ -68,54 +69,6 @@ const SKILL_LABELS: Record<string, string> = {
   database: "Databases",
 };
 
-const DEFAULT_OVERVIEW: ExamOverview = {
-  total: 48,
-  graded: 38,
-  pending: 10,
-  avg_score: 85.4,
-  exemplary_count: 26,
-  competent_count: 18,
-  retake_count: 4,
-  pass_rate_pct: 91.7,
-  avg_ai_divergence: 2.1,
-  lowest_skill: { skill: "programming", avg_score: 79.8 },
-};
-
-const DEFAULT_BY_SKILL: BySkill = {
-  word: { count: 12, avg_score: 87.2 },
-  spreadsheet: { count: 12, avg_score: 90.5 },
-  programming: { count: 12, avg_score: 79.8 },
-  database: { count: 12, avg_score: 84.1 },
-};
-
-const DEFAULT_BY_SECTION: BySection = {
-  "BSIT 4-A": { count: 24, avg_score: 86.8 },
-  "BSIT 4-B": { count: 24, avg_score: 84.0 },
-};
-
-const DEFAULT_EXAMS: Exam[] = [
-  {
-    id: 1,
-    name: "Practical Revalida Examination 2026 — Midyear",
-    code: "REV-2026-MY",
-    year_level: "4th Year",
-    date: "2026-07-21",
-    deadline: "2026-07-25",
-    status: "active",
-    skills: [],
-  },
-  {
-    id: 2,
-    name: "BSIT Revalida Mock Trial 2026",
-    code: "REV-MOCK-2026",
-    year_level: "4th Year",
-    date: "2026-06-15",
-    deadline: "2026-06-18",
-    status: "closed",
-    skills: [],
-  },
-];
-
 function KpiCard({
   label,
   value,
@@ -147,12 +100,13 @@ function KpiCard({
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 export default function Analytics() {
-  const [exams, setExams] = useState<Exam[]>(DEFAULT_EXAMS);
-  const [selectedExamId, setSelectedExamId] = useState<number>(1);
-  const [overview, setOverview] = useState<ExamOverview>(DEFAULT_OVERVIEW);
-  const [bySkill, setBySkill] = useState<BySkill>(DEFAULT_BY_SKILL);
-  const [bySection, setBySection] = useState<BySection>(DEFAULT_BY_SECTION);
-  const [loading, setLoading] = useState(false);
+  const [exams, setExams] = useState<Exam[]>([]);
+  const [selectedExamId, setSelectedExamId] = useState<number>(0);
+  const [overview, setOverview] = useState<ExamOverview>({ total: 0, graded: 0, pending: 0, avg_score: null });
+  const [bySkill, setBySkill] = useState<BySkill>({});
+  const [bySection, setBySection] = useState<BySection>({});
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [exportingCsv, setExportingCsv] = useState(false);
   const [exportingPdf, setExportingPdf] = useState(false);
@@ -174,8 +128,13 @@ export default function Analytics() {
           setSelectedExamId(list[0].id);
         }
       })
-      .catch(() => {
-        // Keep default mock exams
+      .catch((error: any) => {
+        setExams([]);
+        setSelectedExamId(0);
+        setLoadError(error?.response?.status === 403 ? "You do not have access to exam data." : "Your assigned exams could not be loaded.");
+      })
+      .finally(() => {
+        setLoading(false);
       });
     return () => {
       isMounted = false;
@@ -185,6 +144,8 @@ export default function Analytics() {
   // Load analytics when exam changes
   const loadAnalytics = async (examId: number) => {
     setIsRefreshing(true);
+    setLoading(true);
+    setLoadError(null);
     try {
       const [ovRes, skillRes, secRes] = await Promise.all([
         analyticsApi.examOverview(examId),
@@ -194,8 +155,11 @@ export default function Analytics() {
       if (ovRes?.data) setOverview(ovRes.data as ExamOverview);
       if (skillRes?.data && typeof skillRes.data === "object") setBySkill(skillRes.data as BySkill);
       if (secRes?.data && typeof secRes.data === "object") setBySection(secRes.data as BySection);
-    } catch {
-      // Retain fallback
+    } catch (error: any) {
+      setOverview({ total: 0, graded: 0, pending: 0, avg_score: null });
+      setBySkill({});
+      setBySection({});
+      setLoadError(error?.response?.status === 403 ? "This exam is outside your assigned roster." : "Analytics could not be loaded. Refresh to try again.");
     } finally {
       setIsRefreshing(false);
       setLoading(false);
@@ -245,7 +209,7 @@ export default function Analytics() {
     if (!bySkill || typeof bySkill !== "object") return [];
     return Object.entries(bySkill).map(([key, val]) => ({
       skill: SKILL_LABELS[key] ?? key,
-      score: val?.avg_score != null && !isNaN(Number(val.avg_score)) ? Number(val.avg_score) : 0,
+      score: val?.avg_score != null && !isNaN(Number(val.avg_score)) ? Number(val.avg_score) : null,
       submissions: val?.count ?? 0,
     }));
   }, [bySkill]);
@@ -254,81 +218,89 @@ export default function Analytics() {
     if (!bySection || typeof bySection !== "object") return [];
     return Object.entries(bySection).map(([section, val]) => ({
       section,
-      avg_score: val?.avg_score != null && !isNaN(Number(val.avg_score)) ? Number(val.avg_score) : 0,
+      avg_score: val?.avg_score != null && !isNaN(Number(val.avg_score)) ? Number(val.avg_score) : null,
       count: val?.count ?? 0,
     }));
   }, [bySection]);
 
-  const exemplary = overview.exemplary_count ?? 26;
-  const competent = overview.competent_count ?? 18;
-  const retake = overview.retake_count ?? 4;
+  const exemplary = overview.exemplary_count ?? 0;
+  const competent = overview.competent_count ?? 0;
+  const retake = overview.retake_count ?? 0;
   const totalEvaluated = exemplary + competent + retake;
+  const tierShare = (count: number) => totalEvaluated ? `${((count / totalEvaluated) * 100).toFixed(1)}%` : "—";
+  const tierWidth = (count: number) => totalEvaluated ? (count / totalEvaluated) * 100 : 0;
+
+  if (loading) return <AppShell role="proctor" title="Assigned Roster Analytics"><div className="flex min-h-64 items-center justify-center gap-2 text-sm text-[#64748B]"><Loader2 size={18} className="animate-spin"/>Loading assigned exam analytics…</div></AppShell>;
+  if (loadError) return <AppShell role="proctor" title="Assigned Roster Analytics"><div role="alert" className="mx-auto max-w-3xl rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800">{loadError}</div></AppShell>;
+  if (exams.length === 0) return <AppShell role="proctor" title="Assigned Roster Analytics"><div className="mx-auto max-w-3xl rounded-2xl border border-dashed border-[#CBD5E1] bg-white p-8 text-center text-sm text-[#64748B]">No exams are assigned to your Proctor account yet.</div></AppShell>;
 
   return (
-    <AppShell role="faculty" title="Analytics & Institutional Reports">
+    <AppShell role="proctor" title="Analytics & Roster Reports">
       <div className="space-y-6">
         {/* Header with responsive controls */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-[#E4E7EE] pb-4">
+        <div className="rounded-2xl border border-[#2A4AA8]/40 bg-gradient-to-br from-[#1E3576] via-[#1B3270] to-[#2A4AA8] p-5 sm:p-6 shadow-sm text-white flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <div className="flex items-center gap-2">
-              <h2 className="text-xl font-bold tracking-tight text-[#1D2433]">
+              <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
                 Revalida Competency Analytics
               </h2>
-              <span className="rounded-full bg-[#2A4AA8]/10 px-2.5 py-0.5 text-xs font-bold text-[#2A4AA8]">
+              <span className="rounded-full bg-[#10B981]/25 px-2.5 py-0.5 text-xs font-bold text-[#34D399] border border-[#10B981]/40">
                 SMCC CCIS
               </span>
             </div>
-            <p className="text-xs text-[#64748B] mt-1">
-              Institutional performance distributions, AI-proctor calibration, and official grade rosters.
+            <p className="text-xs text-white/75 mt-1">
+              Performance and score reports for exams and students assigned to your roster.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-col sm:flex-row flex-wrap sm:items-center gap-2 sm:gap-2.5 w-full lg:w-auto min-w-0">
             {/* Exam selector */}
             <select
               value={selectedExamId}
               onChange={(e) => setSelectedExamId(Number(e.target.value))}
               aria-label="Select exam"
-              className="h-9 rounded-xl border border-[#E4E7EE] bg-white px-3 text-xs font-bold text-[#1D2433] shadow-xs outline-none focus:border-[#2A4AA8]"
+              className="h-10 w-full sm:w-auto min-w-0 max-w-full truncate rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-bold text-white shadow-2xs outline-none focus:border-[#F5D000] focus:ring-1 focus:ring-[#F5D000] cursor-pointer backdrop-blur-xs"
             >
               {exams.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.code} — {e.name}
+                <option key={e.id} value={e.id} className="bg-[#1E3576] text-white">
+                  {e.code} - {e.name}
                 </option>
               ))}
             </select>
 
-            <button
-              onClick={() => loadAnalytics(selectedExamId)}
-              disabled={isRefreshing}
-              aria-label="Refresh analytics"
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#E4E7EE] bg-white px-3 text-xs font-semibold text-[#64748B] shadow-xs hover:bg-[#F8FAFC] disabled:opacity-50 transition-colors"
-            >
-              <RefreshCw size={13} className={isRefreshing ? "animate-spin text-[#2A4AA8]" : ""} />
-              <span className="hidden sm:inline">Refresh</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => loadAnalytics(selectedExamId)}
+                disabled={isRefreshing}
+                aria-label="Refresh analytics"
+                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-semibold text-white shadow-2xs hover:bg-white/15 disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                <RefreshCw size={13} className={isRefreshing ? "animate-spin text-[#F5D000]" : "text-white"} />
+                <span>Refresh</span>
+              </button>
 
-            {/* Official PDF Master Roster Export */}
-            <button
-              onClick={handleExportMasterRosterPdf}
-              disabled={exportingPdf}
-              aria-label="Export Master Roster PDF"
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl bg-[#2A4AA8] px-3.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors"
-            >
-              {exportingPdf ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-              <span>Export Master Roster (PDF)</span>
-            </button>
+              {/* Official PDF Master Roster Export */}
+              <button
+                onClick={handleExportMasterRosterPdf}
+                disabled={exportingPdf}
+                aria-label="Export Master Roster PDF"
+                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-white px-3.5 text-xs font-bold text-[#1E3576] shadow-xs hover:bg-white/90 disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                {exportingPdf ? <Loader2 size={13} className="animate-spin text-[#1E3576]" /> : <Download size={13} />}
+                <span>Export Master Roster (PDF)</span>
+              </button>
 
-            {/* CSV Export */}
-            <button
-              onClick={handleExportCsv}
-              disabled={exportingCsv}
-              aria-label="Export CSV report"
-              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-xl border border-[#E4E7EE] bg-white px-3 text-xs font-semibold text-[#1D2433] shadow-xs hover:bg-[#F8FAFC] disabled:opacity-50 transition-colors"
-            >
-              {exportingCsv ? <Loader2 size={13} className="animate-spin" /> : <FileSpreadsheet size={13} />}
-              <span>CSV</span>
-            </button>
+              {/* CSV Export */}
+              <button
+                onClick={handleExportCsv}
+                disabled={exportingCsv}
+                aria-label="Export CSV report"
+                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3 text-xs font-semibold text-white shadow-2xs hover:bg-white/15 disabled:opacity-50 transition-colors cursor-pointer"
+              >
+                {exportingCsv ? <Loader2 size={13} className="animate-spin text-[#F5D000]" /> : <FileSpreadsheet size={13} />}
+                <span>CSV</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -336,23 +308,23 @@ export default function Analytics() {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <KpiCard
             label="Total Submissions"
-            value={String(overview.total ?? 48)}
+            value={String(overview.total ?? 0)}
             icon={BarChart3}
             color="text-[#2A4AA8]"
-            sub={`${overview.graded ?? 38} confirmed / evaluated`}
+            sub={`${overview.graded ?? 0} confirmed / evaluated`}
           />
 
           <KpiCard
             label="Batch Pass Rate"
-            value={`${overview.pass_rate_pct ?? 91.7}%`}
+            value={overview.pass_rate_pct == null ? "-" : `${overview.pass_rate_pct}%`}
             icon={Award}
             color="text-[#0A6B0A]"
-            sub={`${exemplary + competent} / ${totalEvaluated} examinees passed`}
+            sub={totalEvaluated ? `${exemplary + competent} / ${totalEvaluated} scored submissions passed` : "No scored submissions yet"}
           />
 
           <KpiCard
-            label="Mean Composite Score"
-            value={overview.avg_score != null ? Number(overview.avg_score).toFixed(1) : "85.4"}
+            label="Average Final Score"
+            value={overview.avg_score != null ? Number(overview.avg_score).toFixed(1) : "-"}
             icon={TrendingUp}
             color="text-[#1D2433]"
             sub="Passing benchmark: 75.0 pts"
@@ -360,7 +332,7 @@ export default function Analytics() {
 
           <KpiCard
             label="AI-Proctor Divergence"
-            value={`±${overview.avg_ai_divergence ?? 2.1} pts`}
+            value={overview.avg_ai_divergence == null ? "-" : `±${overview.avg_ai_divergence} pts`}
             icon={Sparkles}
             color="text-[#2A4AA8]"
             sub="High calibration concordance"
@@ -391,13 +363,13 @@ export default function Analytics() {
                     <CheckCircle2 size={14} /> Exemplary Competency (&ge; 85 pts)
                   </span>
                   <span className="text-[#1D2433] tabular-nums font-mono">
-                    {exemplary} ({((exemplary / totalEvaluated) * 100).toFixed(1)}%)
+                    {exemplary} ({tierShare(exemplary)})
                   </span>
                 </div>
                 <div className="h-2 w-full rounded-full bg-[#F1F5F9] overflow-hidden">
                   <div
                     className="h-full rounded-full bg-[#0A6B0A] transition-all"
-                    style={{ width: `${(exemplary / totalEvaluated) * 100}%` }}
+                    style={{ width: `${tierWidth(exemplary)}%` }}
                   />
                 </div>
               </div>
@@ -409,13 +381,13 @@ export default function Analytics() {
                     <CheckCircle2 size={14} /> Competent (75.0 &ndash; 84.9 pts)
                   </span>
                   <span className="text-[#1D2433] tabular-nums font-mono">
-                    {competent} ({((competent / totalEvaluated) * 100).toFixed(1)}%)
+                    {competent} ({tierShare(competent)})
                   </span>
                 </div>
                 <div className="h-2 w-full rounded-full bg-[#F1F5F9] overflow-hidden">
                   <div
                     className="h-full rounded-full bg-[#2A4AA8] transition-all"
-                    style={{ width: `${(competent / totalEvaluated) * 100}%` }}
+                    style={{ width: `${tierWidth(competent)}%` }}
                   />
                 </div>
               </div>
@@ -427,13 +399,13 @@ export default function Analytics() {
                     <AlertTriangle size={14} /> Conditional / For Retake (&lt; 75 pts)
                   </span>
                   <span className="text-[#1D2433] tabular-nums font-mono">
-                    {retake} ({((retake / totalEvaluated) * 100).toFixed(1)}%)
+                    {retake} ({tierShare(retake)})
                   </span>
                 </div>
                 <div className="h-2 w-full rounded-full bg-[#F1F5F9] overflow-hidden">
                   <div
                     className="h-full rounded-full bg-[#D92D20] transition-all"
-                    style={{ width: `${(retake / totalEvaluated) * 100}%` }}
+                    style={{ width: `${tierWidth(retake)}%` }}
                   />
                 </div>
               </div>
@@ -448,21 +420,26 @@ export default function Analytics() {
             </div>
 
             <p className="text-xs text-[#64748B]">
-              Identified lowest-performing skill area across examinee cohort:
+              Lowest-scoring skill area in your assigned roster:
             </p>
 
             <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-amber-900 capitalize">
-                  {SKILL_LABELS[overview.lowest_skill?.skill ?? "programming"] ?? "Programming"}
-                </span>
+              {overview.lowest_skill?.avg_score == null ? <p className="text-xs text-amber-900">No scored submissions are available yet.</p> : <><div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-6 w-6 items-center justify-center rounded-md bg-white border border-amber-200 p-0.5 shadow-2xs">
+                    <SkillIcon skill={overview.lowest_skill?.skill ?? "programming"} className="h-4.5 w-4.5 object-contain" />
+                  </div>
+                  <span className="text-xs font-bold text-amber-900 capitalize">
+                    {SKILL_LABELS[overview.lowest_skill?.skill ?? "programming"] ?? "Programming"}
+                  </span>
+                </div>
                 <span className="font-mono text-xs font-bold text-amber-900 tabular-nums">
-                  {overview.lowest_skill?.avg_score ?? 79.8} pts avg
+                  {overview.lowest_skill?.avg_score ?? "—"}{overview.lowest_skill?.avg_score != null ? " pts avg" : ""}
                 </span>
               </div>
               <p className="text-xs text-amber-800 leading-relaxed">
-                Recommendation: Conduct targeted refresher sessions on algorithmic complexity, edge-case handling, and Judge0 unit test assertions.
-              </p>
+                Review rubric evidence and deterministic checks for this skill area when planning follow-up support.
+              </p></>}
             </div>
 
             <div className="pt-2">
@@ -472,7 +449,7 @@ export default function Analytics() {
                 className="w-full rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] py-2.5 text-xs font-semibold text-[#2A4AA8] hover:bg-[#2A4AA8]/5 transition-colors flex items-center justify-center gap-1.5"
               >
                 <Download size={13} />
-                <span>Download Batch Assessment Roster</span>
+                <span>Download Assigned Roster PDF</span>
               </button>
             </div>
           </div>

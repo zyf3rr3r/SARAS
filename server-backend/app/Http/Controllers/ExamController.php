@@ -6,6 +6,7 @@ use App\Models\AuditLog;
 use App\Models\Exam;
 use App\Models\ExamSkill;
 use App\Models\User;
+use App\Support\ProctorAccess;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -13,9 +14,13 @@ use Illuminate\Support\Str;
 
 class ExamController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $exams = Exam::with('skills', 'creator')->latest()->get();
+        $query = ProctorAccess::examsFor(auth('api')->user())->with('skills', 'creator', 'revalidaCycle');
+        if ($request->filled('school_year_id')) {
+            $query->where('revalida_cycle_id', $request->school_year_id);
+        }
+        $exams = $query->latest()->get();
         return response()->json($exams);
     }
 
@@ -36,12 +41,14 @@ class ExamController extends Controller
         }
 
         $validator = Validator::make($request->all(), [
-            'name'       => 'required|string|max:255',
-            'code'       => 'required|string|unique:exams,code',
-            'year_level' => 'nullable|string',
-            'date'       => 'nullable|date',
-            'deadline'   => 'nullable|date',
-            'status'     => 'nullable|in:draft,active,closed,archived',
+            'name'                  => 'required|string|max:255',
+            'code'                  => 'required|string|unique:exams,code',
+            'year_level'            => 'nullable|string',
+            'track'                 => 'nullable|string',
+            'required_skills_count' => 'nullable|integer',
+            'date'                  => 'nullable|date',
+            'deadline'              => 'nullable|date',
+            'status'                => 'nullable|in:draft,active,closed,archived',
         ]);
 
         if ($validator->fails()) {
@@ -65,56 +72,124 @@ class ExamController extends Controller
             ?? User::where('role', 'admin')->value('id') 
             ?? User::first()?->id;
 
+        $cycleId = $request->revalida_cycle_id ?? \App\Models\RevalidaCycle::activeCycle()?->id;
+
         $exam = Exam::create([
-            'name'       => $request->name,
-            'code'       => $request->code,
-            'year_level' => $request->year_level ?? '4th Year BSIT/BSCS',
-            'date'       => $request->date,
-            'deadline'   => $deadline,
-            'status'     => $request->status ?? 'active',
-            'created_by' => $userId,
+            'revalida_cycle_id'     => $cycleId,
+            'name'                  => $request->name,
+            'code'                  => $request->code,
+            'year_level'            => $request->year_level ?? '4th Year BSIT',
+            'track'                 => $request->track ?? null,
+            'required_skills_count' => $request->required_skills_count ?? null,
+            'date'                  => $request->date,
+            'deadline'              => $deadline,
+            'status'                => $request->status ?? 'active',
+            'created_by'            => $userId,
         ]);
 
         if ($request->has('skills') && is_array($request->skills) && count($request->skills) > 0) {
             foreach ($request->skills as $skill) {
                 ExamSkill::create([
-                    'exam_id'          => $exam->id,
-                    'skill_type'       => $skill['skill_type'],
-                    'task_description' => $skill['task_description'] ?? null,
-                    'enabled'          => $skill['enabled'] ?? true,
+                    'exam_id'              => $exam->id,
+                    'skill_type'           => $skill['skill_type'],
+                    'programming_language' => $skill['programming_language'] ?? null,
+                    'task_description'     => $skill['task_description'] ?? null,
+                    'enabled'              => $skill['enabled'] ?? true,
                 ]);
             }
         } else {
-            // Automatically initialize the 4 standard CCIS practical assessment skill areas
-            $defaultSkills = [
-                [
-                    'skill_type' => 'word',
-                    'task_description' => 'Document Formatting, Typography, Citations, and Institutional Report Layout',
-                    'enabled' => true,
-                ],
-                [
-                    'skill_type' => 'spreadsheet',
-                    'task_description' => 'Advanced Workbook Modeling, Mathematical Formulas, VLOOKUP/XLOOKUP, and Statistical Tables',
-                    'enabled' => true,
-                ],
-                [
-                    'skill_type' => 'programming',
-                    'task_description' => 'Algorithmic Problem Solving, Standard I/O, Data Structures, and Boundary Conditions',
-                    'enabled' => true,
-                ],
-                [
-                    'skill_type' => 'database',
-                    'task_description' => '3NF Relational Database Schema Design, DDL Constraints, and Multi-Table Analytical SQL Queries',
-                    'enabled' => true,
-                ],
-            ];
+            // Automatically initialize skills tailored to the institutional Year Level & Track
+            $yl = strtolower($exam->year_level ?? '');
+            $track = strtolower($exam->track ?? 'word_track');
+            $defaultSkills = [];
+            $targetCount = 3;
+
+            if (str_contains($yl, '1') || str_contains($yl, 'first') || str_contains($yl, '1st')) {
+                $targetCount = 3;
+                $defaultSkills = [
+                    [
+                        'skill_type'           => ($track === 'excel_track') ? 'spreadsheet' : 'word',
+                        'task_description'     => ($track === 'excel_track')
+                            ? 'Spreadsheet Modeling & Dynamic Formulas'
+                            : 'Document Formatting & Institutional Layout',
+                        'programming_language' => null,
+                        'enabled'              => true,
+                    ],
+                    [
+                        'skill_type'           => 'database',
+                        'task_description'     => 'Relational Database Schema Design & SQL Queries',
+                        'programming_language' => null,
+                        'enabled'              => true,
+                    ],
+                    [
+                        'skill_type'           => 'programming',
+                        'task_description'     => 'Algorithmic Problem Solving in C Language',
+                        'programming_language' => 'c',
+                        'enabled'              => true,
+                    ],
+                ];
+            } elseif (str_contains($yl, '2') || str_contains($yl, 'second') || str_contains($yl, '2nd')) {
+                $targetCount = 3;
+                $defaultSkills = [
+                    [
+                        'skill_type'           => ($track === 'excel_track') ? 'spreadsheet' : 'word',
+                        'task_description'     => ($track === 'excel_track')
+                            ? 'Spreadsheet Modeling & Dynamic Formulas'
+                            : 'Document Formatting & Institutional Layout',
+                        'programming_language' => null,
+                        'enabled'              => true,
+                    ],
+                    [
+                        'skill_type'           => 'database',
+                        'task_description'     => 'Relational Database Schema Design & SQL Queries',
+                        'programming_language' => null,
+                        'enabled'              => true,
+                    ],
+                    [
+                        'skill_type'           => 'programming',
+                        'task_description'     => 'Object-Oriented Programming in Java',
+                        'programming_language' => 'java',
+                        'enabled'              => true,
+                    ],
+                ];
+            } elseif (str_contains($yl, '3') || str_contains($yl, 'third') || str_contains($yl, '3rd') ||
+                      str_contains($yl, '4') || str_contains($yl, 'fourth') || str_contains($yl, '4th')) {
+                $targetCount = 2;
+                $defaultSkills = [
+                    [
+                        'skill_type'           => 'spreadsheet',
+                        'task_description'     => 'Spreadsheet Modeling, Data Analytics & Embedded Charts',
+                        'programming_language' => null,
+                        'enabled'              => true,
+                    ],
+                    [
+                        'skill_type'           => 'web_development',
+                        'task_description'     => 'Full-Stack Web Development (HTML, CSS, JavaScript, PHP with MySQL Database)',
+                        'programming_language' => 'php',
+                        'enabled'              => true,
+                    ],
+                ];
+            } else {
+                $targetCount = 4;
+                $defaultSkills = [
+                    ['skill_type' => 'word', 'task_description' => 'Document Formatting', 'programming_language' => null, 'enabled' => true],
+                    ['skill_type' => 'spreadsheet', 'task_description' => 'Spreadsheet Modeling', 'programming_language' => null, 'enabled' => true],
+                    ['skill_type' => 'programming', 'task_description' => 'Programming & Logic', 'programming_language' => 'python', 'enabled' => true],
+                    ['skill_type' => 'database', 'task_description' => 'Database Design & SQL', 'programming_language' => null, 'enabled' => true],
+                ];
+            }
+
+            if (!$exam->required_skills_count) {
+                $exam->update(['required_skills_count' => $targetCount]);
+            }
 
             foreach ($defaultSkills as $skill) {
                 ExamSkill::create([
-                    'exam_id'          => $exam->id,
-                    'skill_type'       => $skill['skill_type'],
-                    'task_description' => $skill['task_description'],
-                    'enabled'          => $skill['enabled'],
+                    'exam_id'              => $exam->id,
+                    'skill_type'           => $skill['skill_type'],
+                    'programming_language' => $skill['programming_language'] ?? null,
+                    'task_description'     => $skill['task_description'],
+                    'enabled'              => $skill['enabled'],
                 ]);
             }
         }
@@ -134,25 +209,30 @@ class ExamController extends Controller
     public function show($id)
     {
         $exam = Exam::with('skills', 'creator')->findOrFail($id);
+        ProctorAccess::requireExam(auth('api')->user(), $exam);
         return response()->json($exam);
     }
 
     public function update(Request $request, $id)
     {
         $exam = Exam::findOrFail($id);
+        ProctorAccess::requireExam(auth('api')->user(), $exam);
         $exam->update($request->only(['name', 'code', 'year_level', 'date', 'deadline']));
         return response()->json($exam->load('skills'));
     }
 
     public function destroy($id)
     {
-        Exam::findOrFail($id)->delete();
+        $exam = Exam::findOrFail($id);
+        ProctorAccess::requireExam(auth('api')->user(), $exam);
+        $exam->delete();
         return response()->json(['message' => 'Exam deleted']);
     }
 
     public function activate($id)
     {
         $exam = Exam::findOrFail($id);
+        ProctorAccess::requireExam(auth('api')->user(), $exam);
         $exam->update(['status' => 'active']);
         return response()->json(['message' => 'Exam activated', 'exam' => $exam]);
     }
@@ -160,6 +240,7 @@ class ExamController extends Controller
     public function close($id)
     {
         $exam = Exam::findOrFail($id);
+        ProctorAccess::requireExam(auth('api')->user(), $exam);
         $exam->update(['status' => 'closed']);
         return response()->json(['message' => 'Exam closed', 'exam' => $exam]);
     }
@@ -167,6 +248,7 @@ class ExamController extends Controller
     public function skills($id)
     {
         $exam = Exam::with('skills')->findOrFail($id);
+        ProctorAccess::requireExam(auth('api')->user(), $exam);
         return response()->json($exam->skills);
     }
 
@@ -176,34 +258,104 @@ class ExamController extends Controller
     public function getStarterFile($id, $skillArea)
     {
         $exam = Exam::with('skills')->findOrFail($id);
+        ProctorAccess::requireExam(auth('api')->user(), $exam);
         $skill = $exam->skills->firstWhere('skill_type', $skillArea);
         $taskDesc = $skill?->task_description ?? "Saint Michael College of Caraga — Practical Revalida 2026 Examination for " . strtoupper($skillArea);
 
         switch ($skillArea) {
             case 'programming':
+                $lang = strtolower($skill?->programming_language ?? ($exam->year_level == 2 ? 'java' : ($exam->year_level == 1 ? 'c' : 'c')));
+
+                if ($lang === 'c') {
+                    $content = "/* ==============================================================================\n"
+                             . " * SAINT MICHAEL COLLEGE OF CARAGA - CCIS DEPARTMENT\n"
+                             . " * PRACTICAL REVALIDA EXAMINATION: PROGRAMMING & ALGORITHMS (C LANGUAGE)\n"
+                             . " * Exam Code: {$exam->code} | Examinee Starter File: main.c\n"
+                             . " * ==============================================================================\n"
+                             . " * INSTRUCTIONS:\n"
+                             . " * 1. Read input from standard input (scanf / fgets).\n"
+                             . " * 2. Implement your solution algorithm and print the exact expected output.\n"
+                             . " * 3. Return 0 on successful termination.\n"
+                             . " * ============================================================================== */\n\n"
+                             . "#include <stdio.h>\n"
+                             . "#include <stdlib.h>\n"
+                             . "#include <string.h>\n\n"
+                             . "int main() {\n"
+                             . "    /* TODO: Declare variables and read input */\n\n"
+                             . "    /* TODO: Implement your solution algorithm */\n\n"
+                             . "    return 0;\n"
+                             . "}\n";
+                    return response($content, 200, [
+                        'Content-Type'        => 'text/x-csrc',
+                        'Content-Disposition' => "attachment; filename=\"SMCC_Revalida_{$exam->code}_main.c\"",
+                    ]);
+                }
+
+                if ($lang === 'java') {
+                    $content = "/* ==============================================================================\n"
+                             . " * SAINT MICHAEL COLLEGE OF CARAGA - CCIS DEPARTMENT\n"
+                             . " * PRACTICAL REVALIDA EXAMINATION: PROGRAMMING & ALGORITHMS (JAVA)\n"
+                             . " * Exam Code: {$exam->code} | Examinee Starter File: Solution.java\n"
+                             . " * ==============================================================================\n"
+                             . " * INSTRUCTIONS:\n"
+                             . " * 1. Keep the main class name as 'Solution'.\n"
+                             . " * 2. Read input from standard input using Scanner or BufferedReader.\n"
+                             . " * 3. Print the exact expected output using System.out.println.\n"
+                             . " * ============================================================================== */\n\n"
+                             . "import java.util.Scanner;\n\n"
+                             . "public class Solution {\n"
+                             . "    public static void main(String[] args) {\n"
+                             . "        Scanner scanner = new Scanner(System.in);\n"
+                             . "        // TODO: Read input from scanner and implement algorithm\n\n"
+                             . "        scanner.close();\n"
+                             . "    }\n"
+                             . "}\n";
+                    return response($content, 200, [
+                        'Content-Type'        => 'text/x-java-source',
+                        'Content-Disposition' => "attachment; filename=\"SMCC_Revalida_{$exam->code}_Solution.java\"",
+                    ]);
+                }
+
                 $content = "# ==============================================================================\n"
                          . "# SAINT MICHAEL COLLEGE OF CARAGA - CCIS DEPARTMENT\n"
-                         . "# PRACTICAL REVALIDA EXAMINATION 2026: PROGRAMMING & ALGORITHMS\n"
+                         . "# PRACTICAL REVALIDA EXAMINATION: PROGRAMMING & ALGORITHMS\n"
                          . "# Exam Code: {$exam->code} | Examinee Starter File\n"
-                         . "# ==============================================================================\n"
-                         . "# INSTRUCTIONS:\n"
-                         . "# 1. Read the input from standard input (sys.stdin).\n"
-                         . "# 2. Implement the required functions and print the exact expected output.\n"
-                         . "# 3. Ensure your solution handles boundary conditions and empty inputs.\n"
                          . "# ==============================================================================\n\n"
                          . "import sys\n\n"
                          . "def solve():\n"
-                         . "    # Read input from standard input\n"
                          . "    input_data = sys.stdin.read().splitlines()\n"
                          . "    if not input_data:\n"
                          . "        return\n\n"
-                         . "    # TODO: Implement your solution algorithm here\n"
-                         . "    # Output your calculated result\n\n"
                          . "if __name__ == '__main__':\n"
                          . "    solve()\n";
                 return response($content, 200, [
                     'Content-Type'        => 'text/x-python',
                     'Content-Disposition' => "attachment; filename=\"SMCC_Revalida_{$exam->code}_Programming_Starter.py\"",
+                ]);
+
+            case 'web_development':
+                $content = "<!DOCTYPE html>\n"
+                         . "<html lang=\"en\">\n"
+                         . "<head>\n"
+                         . "    <meta charset=\"UTF-8\">\n"
+                         . "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n"
+                         . "    <title>SMCC CCIS Revalida Web Application</title>\n"
+                         . "    <link rel=\"stylesheet\" href=\"style.css\">\n"
+                         . "</head>\n"
+                         . "<body>\n"
+                         . "    <header>\n"
+                         . "        <h1>SMCC CCIS Revalida Full-Stack Application</h1>\n"
+                         . "        <p>Exam Code: {$exam->code}</p>\n"
+                         . "    </header>\n\n"
+                         . "    <main>\n"
+                         . "        <!-- TODO: Construct UI layout and interactive form -->\n"
+                         . "    </main>\n\n"
+                         . "    <script src=\"script.js\"></script>\n"
+                         . "</body>\n"
+                         . "</html>\n";
+                return response($content, 200, [
+                    'Content-Type'        => 'text/html',
+                    'Content-Disposition' => "attachment; filename=\"SMCC_Revalida_{$exam->code}_index.html\"",
                 ]);
 
             case 'database':

@@ -9,9 +9,38 @@ class Exam extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['name', 'code', 'year_level', 'date', 'deadline', 'status', 'created_by'];
+    protected $fillable = [
+        'revalida_cycle_id',
+        'name',
+        'code',
+        'year_level',
+        'track',
+        'required_skills_count',
+        'date',
+        'deadline',
+        'status',
+        'created_by',
+    ];
 
-    protected $appends = ['time_limit'];
+    protected $appends = ['time_limit', 'target_skills_count'];
+
+    public function getTargetSkillsCountAttribute(): int
+    {
+        if ($this->required_skills_count) {
+            return (int) $this->required_skills_count;
+        }
+
+        if ($this->relationLoaded('skills') && $this->skills->isNotEmpty()) {
+            return $this->skills->where('enabled', true)->count();
+        }
+
+        $yl = strtolower($this->year_level ?? '');
+        if (str_contains($yl, '3') || str_contains($yl, '4') || str_contains($yl, 'third') || str_contains($yl, 'fourth')) {
+            return 2;
+        }
+
+        return 3;
+    }
 
     public function getTimeLimitAttribute()
     {
@@ -31,5 +60,7 @@ class Exam extends Model
     public function skills() { return $this->hasMany(ExamSkill::class); }
     public function submissions() { return $this->hasMany(Submission::class); }
     public function rubrics() { return $this->hasMany(Rubric::class); }
+    public function roomAssignments() { return $this->hasMany(RoomAssignment::class); }
     public function creator() { return $this->belongsTo(User::class, 'created_by'); }
+    public function revalidaCycle() { return $this->belongsTo(RevalidaCycle::class, 'revalida_cycle_id'); }
 }

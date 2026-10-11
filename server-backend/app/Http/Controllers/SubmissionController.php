@@ -9,6 +9,7 @@ use App\Models\RoomAssignment;
 use App\Models\Rubric;
 use App\Models\Submission;
 use App\Models\SubmissionFile;
+use App\Support\ProctorAccess;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -19,24 +20,30 @@ class SubmissionController extends Controller
     public function index()
     {
         $user = auth('api')->user();
-        if ($user->role === 'student') {
-            $submissions = Submission::with('files', 'exam', 'finalScore', 'aiAssessment')->where('student_id', $user->id)->latest()->get();
-        } else {
-            $submissions = Submission::with('files', 'exam', 'student', 'finalScore', 'aiAssessment')->latest()->get();
-        }
+        $submissions = ProctorAccess::submissionsFor($user)
+            ->with('files', 'exam', 'student', 'finalScore', 'aiAssessment')
+            ->latest()->get();
         return response()->json($submissions);
     }
 
     public function store(Request $request)
     {
+        abort_unless(auth('api')->user()?->role === 'student', 403, 'Only students can submit assessment files.');
         $validator = Validator::make($request->all(), [
             'exam_id'    => 'required|exists:exams,id',
-            'skill_area' => 'required|in:word,spreadsheet,programming,database',
-            'file'       => 'required|file|max:51200',
+            'skill_area' => 'required|in:word,spreadsheet,programming,database,web_development',
+            'file'       => 'nullable|file|max:51200',
+            'files'      => 'nullable|array',
+            'files.*'    => 'file|max:51200',
         ]);
         if ($validator->fails()) return response()->json($validator->errors(), 400);
 
+        if (!$request->hasFile('file') && !$request->hasFile('files')) {
+            return response()->json(['message' => 'Please upload at least one submission file.'], 422);
+        }
+
         $exam = Exam::findOrFail($request->exam_id);
+        ProctorAccess::requireExam(auth('api')->user(), $exam);
 
         // 1. Check if Exam is active
         if ($exam->status !== 'active') {
@@ -45,14 +52,7 @@ class SubmissionController extends Controller
             ], 422);
         }
 
-        // 2. Check if Exam deadline has passed
-        if ($exam->deadline && now()->greaterThan($exam->deadline)) {
-            return response()->json([
-                'message' => 'The examination submission deadline has expired. Submissions are now locked.',
-            ], 422);
-        }
-
-        // 3. Check if ExamSkill is enabled
+        // 2. Check if ExamSkill is enabled
         $skill = ExamSkill::where('exam_id', $exam->id)->where('skill_type', $request->skill_area)->first();
         if ($skill && !$skill->enabled) {
             return response()->json([
@@ -60,19 +60,43 @@ class SubmissionController extends Controller
             ], 422);
         }
 
-        // 4. Validate file extension matches the skill area requirements
-        $file = $request->file('file');
-        $ext = strtolower($file->getClientOriginalExtension());
+        // 2b. Verify Active Assessment Session
+        $sessionToken = $request->header('X-Assessment-Session-Token') ?? $request->input('session_token');
+        if ($sessionToken) {
+            $currentSession = \App\Models\ActiveAssessmentSession::where('session_token', $sessionToken)->first();
+            if ($currentSession && in_array($currentSession->status, ['RESET_BY_PROCTOR', 'RESET_BY_ADMIN', 'TERMINATED'])) {
+                return response()->json([
+                    'error'   => 'Assessment Session Reset',
+                    'message' => 'Your active assessment session was reset by your Proctor. Please start a new session on your authorized device.',
+                ], 403);
+            }
+        }
+
+        // 3. Collect upload files
+        $uploadFiles = [];
+        if ($request->hasFile('files')) {
+            $uploadFiles = $request->file('files');
+        } elseif ($request->hasFile('file')) {
+            $uploadFiles = [$request->file('file')];
+        }
+
+        // 4. Validate file extensions
         $validExts = [
-            'word'        => ['docx', 'doc'],
-            'spreadsheet' => ['xlsx', 'xls', 'csv'],
-            'programming' => ['py', 'java', 'cpp', 'c', 'cs', 'js', 'ts', 'zip'],
-            'database'    => ['sql', 'db', 'sqlite'],
+            'word'            => ['docx', 'doc'],
+            'spreadsheet'     => ['xlsx', 'xls', 'csv'],
+            'programming'     => ['c', 'java', 'py', 'cpp', 'cs', 'js', 'ts', 'zip'],
+            'database'        => ['sql', 'db', 'sqlite'],
+            'web_development' => ['html', 'htm', 'css', 'js', 'php', 'sql', 'txt', 'png', 'jpg', 'jpeg', 'svg'],
         ];
-        if (!in_array($ext, $validExts[$request->skill_area] ?? [])) {
-            return response()->json([
-                'message' => "Invalid file format .{$ext} for " . strtoupper($request->skill_area) . ". Expected: " . implode(', ', $validExts[$request->skill_area]),
-            ], 422);
+
+        $allowed = $validExts[$request->skill_area] ?? [];
+        foreach ($uploadFiles as $f) {
+            $ext = strtolower($f->getClientOriginalExtension());
+            if (!in_array($ext, $allowed)) {
+                return response()->json([
+                    'message' => "Invalid file format .{$ext} for " . strtoupper(str_replace('_', ' ', $request->skill_area)) . ". Expected: " . implode(', ', $allowed),
+                ], 422);
+            }
         }
 
         $studentId = auth('api')->id();
@@ -82,21 +106,18 @@ class SubmissionController extends Controller
             ->first();
 
         if ($existing) {
-            // If already graded or confirmed, do not allow re-submission
             if (in_array($existing->status, ['graded', 'confirmed'])) {
                 return response()->json([
-                    'message' => 'You have already submitted and completed your assessment for ' . strtoupper($request->skill_area) . '. Re-submissions are locked once evaluated.',
+                    'message' => 'You have already submitted and completed your assessment for ' . strtoupper(str_replace('_', ' ', $request->skill_area)) . '. Re-submissions are locked once evaluated.',
                 ], 422);
             }
 
-            // Otherwise, update existing submission instead of creating duplicate records
             $submission = $existing;
             $submission->update([
                 'status'       => 'submitted',
                 'submitted_at' => now(),
             ]);
 
-            // Clean previous files for this submission to avoid clutter
             $submission->files()->delete();
         } else {
             $submission = Submission::create([
@@ -109,17 +130,20 @@ class SubmissionController extends Controller
         }
 
         $customName = $request->input('file_name');
-        $originalName = !empty($customName) ? $customName : $file->getClientOriginalName();
+        foreach ($uploadFiles as $idx => $f) {
+            $ext = strtolower($f->getClientOriginalExtension());
+            $origName = (count($uploadFiles) === 1 && !empty($customName)) ? $customName : $f->getClientOriginalName();
+            $path = $f->store('submissions/' . $submission->id, 'local');
 
-        $path = $file->store('submissions/' . $submission->id, 'local');
-        SubmissionFile::create([
-            'submission_id' => $submission->id,
-            'file_type'     => $ext,
-            'file_path'     => $path,
-            'original_name' => $originalName,
-            'file_size'     => $file->getSize(),
-            'mime_type'     => $file->getMimeType(),
-        ]);
+            SubmissionFile::create([
+                'submission_id' => $submission->id,
+                'file_type'     => $ext,
+                'file_path'     => $path,
+                'original_name' => $origName,
+                'file_size'     => $f->getSize(),
+                'mime_type'     => $f->getMimeType(),
+            ]);
+        }
 
         AuditLog::create([
             'user_id'       => auth('api')->id(),
@@ -134,12 +158,16 @@ class SubmissionController extends Controller
     public function show($id)
     {
         $submission = Submission::with('files', 'exam', 'student', 'deterministicChecks', 'aiAssessment', 'finalScore')->findOrFail($id);
+        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
         return response()->json($submission);
     }
 
     public function update(Request $request, $id)
     {
         $submission = Submission::findOrFail($id);
+        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
+        abort_unless(auth('api')->user()?->role === 'admin', 403, 'Submission status is managed by the assessment workflow.');
+        $request->validate(['status' => 'required|in:submitted,queued,checking,checked,ai_grading,provisional,flagged,graded,confirmed,grading_failed']);
         $submission->update($request->only(['status']));
         return response()->json($submission);
     }
@@ -147,6 +175,8 @@ class SubmissionController extends Controller
     public function destroy($id)
     {
         $submission = Submission::findOrFail($id);
+        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
+        abort_unless(auth('api')->user()?->role === 'admin', 403, 'Only administrators can delete submissions.');
         if ($submission->status !== 'submitted') {
             return response()->json(['error' => 'Cannot delete a graded submission'], 403);
         }
@@ -157,11 +187,14 @@ class SubmissionController extends Controller
     public function files($id)
     {
         $submission = Submission::findOrFail($id);
+        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
         return response()->json($submission->files);
     }
 
     public function downloadFile($id, $fileId)
     {
+        $submission = Submission::findOrFail($id);
+        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
         $file = SubmissionFile::where('submission_id', $id)->findOrFail($fileId);
         return Storage::download($file->file_path, $file->original_name);
     }
@@ -180,14 +213,23 @@ class SubmissionController extends Controller
             'aiAssessment',
             'finalScore',
         ])->findOrFail($id);
+        ProctorAccess::requireSubmission($user, $submission);
 
-        if ($user && $user->role === 'student' && $submission->student_id !== $user->id) {
-            return response()->json(['error' => 'Unauthorized to access this assessment sheet'], 403);
+        // Security requirement: Students cannot download unreleased results
+        if ($user->role === 'student') {
+            $isReleased = (bool) ($submission->finalScore?->is_released ?? false);
+            if (!$isReleased) {
+                return response()->json([
+                    'error'   => 'Results Not Yet Released',
+                    'message' => 'Your Revalida results have not been officially released yet. Please check back after Proctor validation.',
+                ], 403);
+            }
         }
 
-        $roomAssignment = RoomAssignment::with('room', 'instructor')
-            ->where('student_id', $submission->student->student_id ?? '2022-01438')
-            ->orWhere('student_name', $submission->student->name ?? '')
+        $roomAssignment = RoomAssignment::with('room', 'instructor', 'proctor')
+            ->where('student_user_id', $submission->student_id)
+            ->where('exam_id', $submission->exam_id)
+            ->whereNotNull('room_id')
             ->first();
 
         $room = $roomAssignment?->room;

@@ -11,6 +11,7 @@ use App\Models\FinalScore;
 use App\Models\Rubric;
 use App\Models\RubricCriterion;
 use App\Models\Submission;
+use App\Support\ProctorAccess;
 use App\Mail\ScoreReleasedMail;
 use App\Services\FileParserService;
 use App\Services\Judge0Service;
@@ -18,6 +19,8 @@ use App\Services\OllamaService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\DB;
 
 class GradingController extends Controller
 {
@@ -31,28 +34,46 @@ class GradingController extends Controller
 
     public function runChecks($id)
     {
+        $this->requireProctorScoringAccess();
         $submission = Submission::with('files', 'exam')->findOrFail($id);
+        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
         $submission->update(['status' => 'checking']);
-        event(new GradingStatusUpdated($submission));
+        $this->broadcastStatus($submission);
         DeterministicCheck::where('submission_id', $id)->delete();
 
         $criteria = $this->getRubricCriteria($submission);
         $results = [];
 
-        foreach ($submission->files as $file) {
-            $fullPath = storage_path('app/' . $file->file_path);
-            $checks = match ($submission->skill_area) {
-                'word'        => $this->runWordChecks($fullPath, $submission->id, $criteria),
-                'spreadsheet' => $this->runSpreadsheetChecks($fullPath, $submission->id, $criteria),
-                'programming' => $this->runProgrammingChecks($fullPath, $submission->id, $criteria),
-                'database'    => $this->runDatabaseChecks($fullPath, $submission->id, $criteria),
-                default       => [],
-            };
-            $results = array_merge($results, $checks);
+        if ($submission->skill_area === 'web_development') {
+            $filePaths = [];
+            foreach ($submission->files as $file) {
+                $fullPath = Storage::disk('local')->path($file->file_path);
+                if (!file_exists($fullPath)) {
+                    $fullPath = storage_path('app/' . $file->file_path);
+                }
+                $filePaths[] = $fullPath;
+            }
+            $results = $this->runWebDevelopmentChecks($filePaths, $submission->id, $criteria);
+        } else {
+            foreach ($submission->files as $file) {
+                $fullPath = Storage::disk('local')->path($file->file_path);
+                if (!file_exists($fullPath)) {
+                    $fullPath = storage_path('app/' . $file->file_path);
+                }
+
+                $checks = match ($submission->skill_area) {
+                    'word'        => $this->runWordChecks($fullPath, $submission->id, $criteria),
+                    'spreadsheet' => $this->runSpreadsheetChecks($fullPath, $submission->id, $criteria),
+                    'programming' => $this->runProgrammingChecks($fullPath, $submission->id, $criteria, $submission),
+                    'database'    => $this->runDatabaseChecks($fullPath, $submission->id, $criteria),
+                    default       => [],
+                };
+                $results = array_merge($results, $checks);
+            }
         }
 
         $submission->update(['status' => 'checked']);
-        event(new GradingStatusUpdated($submission));
+        $this->broadcastStatus($submission);
         AuditLog::create([
             'user_id'       => auth('api')->id() ?? $submission->student_id,
             'action'        => 'run_checks',
@@ -65,6 +86,8 @@ class GradingController extends Controller
 
     public function getChecks($id)
     {
+        $submission = Submission::findOrFail($id);
+        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
         return response()->json(DeterministicCheck::where('submission_id', $id)->get());
     }
 
@@ -72,22 +95,29 @@ class GradingController extends Controller
 
     public function runAiAssessment($id)
     {
+        $this->requireProctorScoringAccess();
         $submission = Submission::with('files', 'deterministicChecks', 'exam')->findOrFail($id);
+        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
         $submission->update(['status' => 'ai_grading']);
-        event(new GradingStatusUpdated($submission));
+        $this->broadcastStatus($submission);
 
         $modelMap = [
-            'word'        => 'llama3.1',
-            'spreadsheet' => 'qwen3',
-            'programming' => 'qwen2.5-coder',
-            'database'    => 'qwen2.5-coder',
+            'word'            => 'llama3.1',
+            'spreadsheet'     => 'qwen3',
+            'programming'     => 'qwen2.5-coder',
+            'database'        => 'qwen2.5-coder',
+            'web_development' => 'qwen2.5-coder',
         ];
         $model = $modelMap[$submission->skill_area] ?? 'llama3.1';
 
         $fileContent = '';
         foreach ($submission->files as $file) {
             try {
-                $parsed = $this->parser->parseFile(storage_path('app/' . $file->file_path), $submission->skill_area);
+                $fullPath = Storage::disk('local')->path($file->file_path);
+                if (!file_exists($fullPath)) {
+                    $fullPath = storage_path('app/' . $file->file_path);
+                }
+                $parsed = $this->parser->parseFile($fullPath, $submission->skill_area);
                 $fileContent .= ($parsed['content'] ?? '') . "\n";
             } catch (\Exception $e) {
                 Log::warning("File parse for AI failed: " . $e->getMessage());
@@ -148,6 +178,8 @@ class GradingController extends Controller
 
     public function getAiAssessment($id)
     {
+        $submission = Submission::findOrFail($id);
+        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
         return response()->json(AiAssessment::where('submission_id', $id)->firstOrFail());
     }
 
@@ -156,7 +188,9 @@ class GradingController extends Controller
      */
     public function startGrading($id)
     {
+        $this->requireProctorScoringAccess();
         $submission = Submission::findOrFail($id);
+        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
 
         if (in_array($submission->status, ['checking', 'checked', 'ai_grading'])) {
             return response()->json([
@@ -166,9 +200,13 @@ class GradingController extends Controller
         }
 
         $submission->update(['status' => 'queued']);
-        event(new GradingStatusUpdated($submission));
+        $this->broadcastStatus($submission);
 
-        ProcessGradingJob::dispatch($id);
+        try {
+            ProcessGradingJob::dispatchSync($id);
+        } catch (\Throwable $e) {
+            Log::error("Grading execution error: " . $e->getMessage());
+        }
 
         AuditLog::create([
             'user_id'       => auth('api')->id() ?? $submission->student_id,
@@ -186,6 +224,7 @@ class GradingController extends Controller
     public function gradingStatus($id)
     {
         $submission = Submission::with('deterministicChecks', 'aiAssessment', 'finalScore')->findOrFail($id);
+        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
         return response()->json([
             'status'      => $submission->status,
             'checks'      => $submission->deterministicChecks,
@@ -196,25 +235,72 @@ class GradingController extends Controller
 
     public function confirmScore(Request $request, $id)
     {
+        $this->requireProctorScoringAccess();
+
         $submission = Submission::findOrFail($id);
-        $finalScore = FinalScore::where('submission_id', $id)->firstOrFail();
-        $finalScore->update([
-            'faculty_score'    => $request->faculty_score ?? $finalScore->ai_score,
-            'final_score'      => $request->faculty_score ?? $finalScore->ai_score,
-            'faculty_feedback' => $request->feedback,
-            'reviewed_by'      => auth('api')->id(),
-            'status'           => $request->has('faculty_score') ? 'overridden' : 'confirmed',
-            'confirmed_at'     => now(),
+        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
+        $request->validate([
+            'faculty_score' => 'sometimes|numeric|min:0|max:100',
+            'feedback' => 'nullable|string|max:10000',
         ]);
-        $submission->update(['status' => 'graded']);
+        $finalScore = DB::transaction(function () use ($request, $submission, $id) {
+            $finalScore = FinalScore::where('submission_id', $id)->lockForUpdate()->firstOrFail();
+            $confirmedScore = $request->faculty_score ?? $finalScore->ai_score;
+            abort_if($confirmedScore === null, 422, 'A score must exist before a Proctor can confirm it.');
+
+            $oldValues = $finalScore->only([
+                'faculty_score', 'proctor_score', 'final_score', 'faculty_feedback',
+                'proctor_feedback', 'reviewed_by', 'status', 'confirmed_at',
+                'is_released', 'released_at', 'released_by',
+            ]);
+
+            $finalScore->update([
+                'faculty_score' => $confirmedScore,
+                'proctor_score' => $confirmedScore,
+                'final_score' => $confirmedScore,
+                'faculty_feedback' => $request->feedback,
+                'proctor_feedback' => $request->feedback,
+                'reviewed_by' => auth('api')->id(),
+                'status' => $request->has('faculty_score') ? 'overridden' : 'confirmed',
+                'confirmed_at' => now(),
+                'is_released' => false,
+                'released_at' => null,
+                'released_by' => null,
+            ]);
+            $submission->update(['status' => 'graded']);
+
+            AuditLog::create([
+                'user_id' => auth('api')->id(),
+                'action' => 'confirm_score',
+                'resource_type' => 'Submission',
+                'resource_id' => $submission->id,
+                'old_values' => $oldValues,
+                'new_values' => $finalScore->fresh()->only([
+                    'faculty_score', 'proctor_score', 'final_score', 'faculty_feedback',
+                    'proctor_feedback', 'reviewed_by', 'status', 'confirmed_at',
+                    'is_released', 'released_at', 'released_by',
+                ]),
+                'ip_address' => $request->ip(),
+                'user_agent' => $request->userAgent(),
+            ]);
+
+            return $finalScore->fresh();
+        });
+
         event(new GradingStatusUpdated($submission));
-        AuditLog::create([
-            'user_id'       => auth('api')->id(),
-            'action'        => 'confirm_score',
-            'resource_type' => 'Submission',
-            'resource_id'   => $submission->id
+        return response()->json([
+            'message' => 'Score confirmed. The result has not been released.',
+            'final_score' => $finalScore,
         ]);
-        return response()->json(['message' => 'Score confirmed', 'final_score' => $finalScore->fresh()]);
+    }
+
+    private function requireProctorScoringAccess(): void
+    {
+        abort_unless(
+            auth('api')->user()?->role === 'proctor',
+            403,
+            'Only authorized Proctor Evaluators can perform academic scoring actions.'
+        );
     }
 
     // ─── Dynamic Word Checks ───────────────────────────────────────────────────
@@ -333,7 +419,7 @@ class GradingController extends Controller
 
     // ─── Dynamic Programming Checks ──────────────────────────────────────────
 
-    private function runProgrammingChecks(string $filePath, int $subId, $criteria): array
+    private function runProgrammingChecks(string $filePath, int $subId, $criteria, ?Submission $submission = null): array
     {
         $parsed = [];
         try {
@@ -343,7 +429,8 @@ class GradingController extends Controller
         }
 
         $sourceCode = $parsed['content'] ?? '';
-        $language = $parsed['language'] ?? 'python';
+        $skillLang = $submission?->exam?->skills?->firstWhere('skill_type', 'programming')?->programming_language;
+        $language = $skillLang ?: ($parsed['language'] ?? 'python');
 
         // Retrieve test cases from criteria if defined
         $testCases = [];
@@ -379,6 +466,67 @@ class GradingController extends Controller
             'test_suite'        => [$execPassed, $execMsg, $testSuite],
             'code_structure'    => [$structPassed, $structMsg, ['functions' => $parsed['functions_found'] ?? [], 'classes' => $parsed['classes_found'] ?? []]],
             'required_imports'  => [$importPassed, $importMsg, ['import_count' => $importCount]],
+        ]);
+    }
+
+    // ─── Dynamic Web Development Checks ───────────────────────────────────────
+
+    private function runWebDevelopmentChecks(array $filePaths, int $subId, $criteria): array
+    {
+        $parsed = $this->parser->parseWebProjectFiles($filePaths);
+        $manifest = $parsed['manifest'] ?? [];
+        $html = $parsed['html'] ?? [];
+        $css = $parsed['css'] ?? [];
+        $js = $parsed['js'] ?? [];
+        $php = $parsed['php'] ?? [];
+        $sql = $parsed['sql'] ?? [];
+
+        // 1. Frontend Structure (HTML forms, tables, semantic structure)
+        $hasHtmlFiles = ($html['file_count'] ?? 0) > 0 || ($php['file_count'] ?? 0) > 0;
+        $htmlPassed = $hasHtmlFiles && ($html['has_form'] || $html['has_inputs'] || ($html['file_count'] ?? 0) >= 1);
+        $htmlMsg = $htmlPassed
+            ? "Frontend markup verified (" . count($manifest['html'] ?? []) . " HTML file(s)" . ($html['has_form'] ? ", forms & input controls detected" : "") . ")"
+            : "No frontend HTML pages or forms detected";
+
+        // 2. Visual Styling (CSS files & responsiveness)
+        $cssFilesCount = count($manifest['css'] ?? []);
+        $cssPassed = $cssFilesCount > 0;
+        $cssMsg = $cssPassed
+            ? "Visual stylesheets verified ({$cssFilesCount} CSS file(s)" . ($css['has_responsive'] ? ", responsive @media queries detected" : "") . ")"
+            : "No dedicated CSS stylesheets detected";
+
+        // 3. Client-side Interactivity (JavaScript)
+        $jsFilesCount = count($manifest['js'] ?? []);
+        $jsPassed = $jsFilesCount > 0 || ($js['function_count'] ?? 0) > 0;
+        $jsMsg = $jsPassed
+            ? "Client interactivity verified ({$jsFilesCount} script(s), {$js['function_count']} function(s)" . ($js['has_events'] ? ", DOM event handlers active" : "") . ")"
+            : "No JavaScript scripts detected";
+
+        // 4. Backend Processing & Syntax (PHP)
+        $phpFilesCount = count($manifest['php'] ?? []);
+        $phpSyntaxOk = $php['syntax_valid'] ?? true;
+        $phpPassed = $phpFilesCount > 0 && $phpSyntaxOk;
+        $phpMsg = $phpFilesCount > 0
+            ? ($phpSyntaxOk
+                ? "Backend PHP verified ({$phpFilesCount} script(s), syntax valid" . ($php['handles_request'] ? ", request routing active" : "") . ")"
+                : "PHP syntax error: " . implode('; ', array_slice($php['syntax_errors'] ?? [], 0, 2)))
+            : "No PHP backend scripts found";
+
+        // 5. Database Integration (SQL schema or PHP DB connectivity)
+        $sqlFilesCount = count($manifest['sql'] ?? []);
+        $hasTables = !empty($sql['tables_created']);
+        $hasDbCalls = $php['db_operations'] ?? false;
+        $dbPassed = $sqlFilesCount > 0 || $hasTables || $hasDbCalls;
+        $dbMsg = $dbPassed
+            ? "Database integration verified (" . ($hasTables ? implode(', ', $sql['tables_created']) . " tables" : "SQL DDL/seed scripts active") . ($hasDbCalls ? ", PHP database operations verified" : "") . ")"
+            : "No database schema script or PDO/MySQLi connections detected";
+
+        return $this->storeChecks($subId, [
+            'frontend_structure'   => [$htmlPassed, $htmlMsg, ['manifest' => $manifest['html'] ?? [], 'details' => $html]],
+            'styling_and_layout'   => [$cssPassed, $cssMsg, ['manifest' => $manifest['css'] ?? [], 'details' => $css]],
+            'client_interactivity' => [$jsPassed, $jsMsg, ['manifest' => $manifest['js'] ?? [], 'details' => $js]],
+            'backend_processing'   => [$phpPassed, $phpMsg, ['manifest' => $manifest['php'] ?? [], 'details' => $php]],
+            'database_integration' => [$dbPassed, $dbMsg, ['manifest' => $manifest['sql'] ?? [], 'details' => $sql]],
         ]);
     }
 
@@ -533,5 +681,14 @@ class GradingController extends Controller
             default      => "The {$area} submission needs significant improvement. Key requirements are missing.",
         };
         return [$score, $feedback, $confidence];
+    }
+
+    private function broadcastStatus(Submission $submission): void
+    {
+        try {
+            event(new GradingStatusUpdated($submission));
+        } catch (\Throwable $e) {
+            Log::debug("GradingController: Broadcast skipped: " . $e->getMessage());
+        }
     }
 }
