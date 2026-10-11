@@ -24,7 +24,7 @@ export default function ConfirmationPage({ studentId, email, assignment }: Confi
 
   const rows = [
     { icon: IdCard, label: "Student ID", value: studentId },
-    { icon: Mail, label: "Email", value: email },
+    { icon: Mail, label: "Password recovery email", value: email },
     { icon: Building2, label: "Room", value: assignment.room },
     { icon: Clock, label: "Time", value: `${assignment.timeSlot} (${assignment.date})` },
     { icon: User, label: "Assigned Instructor", value: assignment.instructorName },
@@ -56,7 +56,7 @@ export default function ConfirmationPage({ studentId, email, assignment }: Confi
         </div>
       </div>
 
-      <p className="mt-5 text-sm text-[#667085]">You can now sign in with your email and password.</p>
+      <p className="mt-5 text-sm text-[#667085]">You can now sign in with your student number and password.</p>
       <button
         onClick={() => navigate("/")}
         className="mt-4 h-11 w-full rounded-lg bg-[#2A4AA8] text-sm font-semibold text-white transition-colors hover:bg-[#1E3576]">

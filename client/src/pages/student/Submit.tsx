@@ -1,15 +1,14 @@
 /**
  * Submit.tsx — Student Revalida Submission Portal
- * Features:
- * - Live real-time exam session countdown timer
- * - Server-side deadline & active status lockout enforcement
- * - Skill-specific task instructions & 1-click starter template/dataset download
- * - Multi-skill upload dropzone with size & format validation
+ * Dynamic skills partitioned by Year Level (BSIT 1-4) and Track (Word vs. Excel).
+ * Supports multi-file direct upload for Web Development without forcing .zip archives.
  */
 import AppShell from "@/components/saras/AppShell";
-import { examsApi, submissionsApi, gradingApi } from "@/api/services";
-import type { Exam, ExamSkill } from "@/api/services";
+import SkillIcon from "@/components/saras/SkillIcon";
+import { examsApi, submissionsApi } from "@/api/services";
+import type { Exam } from "@/api/services";
 import { useAuth } from "@/contexts/AuthContext";
+import { getExamCurriculumSkills, SkillDomainMeta } from "@/lib/revalida-curriculum";
 import {
   CheckCircle2,
   CloudUpload,
@@ -17,10 +16,10 @@ import {
   Table2,
   Code2,
   Database,
+  Globe,
   Info,
   Loader2,
   X,
-  Clock,
   Download,
   AlertTriangle,
   Lock,
@@ -28,68 +27,147 @@ import {
   Pencil,
   Check,
   RotateCcw,
+  Plus,
+  FileCode,
 } from "lucide-react";
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
 import { downloadBlob } from "@/lib/utils";
 
-const SKILL_TABS = [
-  {
-    key: "word",
-    label: "Word Processing",
-    badge: "DOCX",
-    icon: FileText,
-    accept: ".docx,.doc",
-    max: "20 MB",
-    maxBytes: 20971520,
-    title: "Technical Documentation & Reporting",
-    description:
-      "Format a formal technical report following SMCC CCIS guidelines. Include Introduction, Methodology, Results, and Conclusion sections with standard heading styles.",
-  },
-  {
-    key: "spreadsheet",
-    label: "Spreadsheet Modeling",
-    badge: "XLSX",
-    icon: Table2,
-    accept: ".xlsx,.xls,.csv",
-    max: "20 MB",
-    maxBytes: 20971520,
-    title: "Financial & Data Analysis Workbook",
-    description:
-      "Construct a multi-sheet data model utilizing advanced formulas (VLOOKUP/XLOOKUP, IF, SUMIF), proper data types, and embedded analytical charts.",
-  },
-  {
-    key: "programming",
-    label: "Programming & Logic",
-    badge: "Code / ZIP",
-    icon: Code2,
-    accept: ".py,.java,.cpp,.c,.zip",
-    max: "50 MB",
-    maxBytes: 52428800,
-    title: "Algorithmic Implementation & Test Suite",
-    description:
-      "Implement the specified algorithms and data structures. Your code must read from standard input and pass all deterministic and hidden test cases in the Judge0 sandbox.",
-  },
-  {
-    key: "database",
-    label: "Database Design & SQL",
-    badge: "SQL",
-    icon: Database,
-    accept: ".sql,.db",
-    max: "30 MB",
-    maxBytes: 31457280,
-    title: "Relational Schema & Analytical Queries",
-    description:
-      "Write normalized (3NF) CREATE TABLE DDL scripts with primary & foreign keys, INSERT seed data, and analytical SELECT queries using JOINs and groupings.",
-  },
-];
+type UploadPhase = "idle" | "uploading" | "complete" | "error";
+
+function formatUploadBytes(bytes: number) {
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function SubmissionUploadButton({
+  phase,
+  progress,
+  loadedBytes,
+  totalBytes,
+  onClick,
+}: {
+  phase: UploadPhase;
+  progress: number;
+  loadedBytes: number;
+  totalBytes: number;
+  onClick: () => void;
+}) {
+  const isBusy = phase === "uploading" || phase === "complete";
+  const prefersReducedMotion = useReducedMotion();
+  const visualProgress = phase === "complete" ? 100 : Math.max(4, progress);
+  const label =
+    phase === "uploading"
+      ? "Uploading"
+      : phase === "complete"
+      ? "Uploaded"
+      : phase === "error"
+      ? "Try upload again"
+      : "Upload submission";
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={isBusy}
+      aria-busy={phase === "uploading"}
+      className={`saras-upload-button group relative min-h-[56px] flex-1 overflow-hidden rounded-xl text-xs font-bold text-white shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8] focus-visible:ring-offset-2 disabled:cursor-wait ${
+        phase === "error" ? "bg-[#D92D20]" : "bg-[#172033]"
+      }`}
+    >
+      {(phase === "uploading" || phase === "complete") && (
+        <motion.span
+          aria-hidden="true"
+          initial={false}
+          animate={{ width: `${visualProgress}%` }}
+          transition={
+            prefersReducedMotion
+              ? { duration: 0.12, ease: "easeOut" }
+              : { type: "spring", stiffness: 84, damping: 24, mass: 0.48 }
+          }
+          className={`saras-upload-fill absolute inset-y-0 left-0 bg-[#2A4AA8] ${
+            phase === "complete" ? "saras-upload-fill-complete" : ""
+          }`}
+        />
+      )}
+
+      <span className="relative z-10 flex min-h-[56px] items-stretch">
+        <span className="flex min-w-0 flex-1 flex-col items-center justify-center px-3">
+          <span>{label}</span>
+          {phase === "uploading" && (
+            <span className="mt-0.5 font-mono text-[10px] font-semibold tabular-nums text-white/80">
+              {formatUploadBytes(loadedBytes)} / {formatUploadBytes(totalBytes)}
+            </span>
+          )}
+          {phase === "complete" && (
+            <span className="mt-0.5 text-[10px] font-semibold text-white/80">File received</span>
+          )}
+        </span>
+
+        <span
+          aria-hidden="true"
+          className={`flex w-14 shrink-0 items-center justify-center border-l transition-colors duration-200 ${
+            phase === "complete"
+              ? "border-[#2A4AA8]/15 bg-[#BFF5D9] text-[#064E3B]"
+              : "border-white/10 bg-black/15 text-white"
+          }`}
+        >
+          {phase === "complete" ? (
+            <Check size={19} strokeWidth={3} className="saras-upload-check" />
+          ) : phase === "uploading" ? (
+            <span className="font-mono text-[11px] font-black tabular-nums">{progress}%</span>
+          ) : (
+            <CloudUpload size={19} strokeWidth={2.5} />
+          )}
+        </span>
+      </span>
+
+      <span className="sr-only" aria-live="polite">
+        {phase === "uploading" ? `Upload ${progress} percent complete` : label}
+      </span>
+    </button>
+  );
+}
+
+function getFileExtensionBadge(filename: string): { label: string; badgeCls: string } {
+  const ext = filename.split(".").pop()?.toLowerCase() || "";
+  switch (ext) {
+    case "html":
+    case "htm":
+      return { label: "HTML", badgeCls: "bg-orange-50 text-orange-700 border-orange-200" };
+    case "css":
+      return { label: "CSS", badgeCls: "bg-sky-50 text-sky-700 border-sky-200" };
+    case "js":
+      return { label: "JS", badgeCls: "bg-amber-50 text-amber-700 border-amber-200" };
+    case "php":
+      return { label: "PHP", badgeCls: "bg-indigo-50 text-indigo-700 border-indigo-200" };
+    case "sql":
+      return { label: "SQL", badgeCls: "bg-purple-50 text-purple-700 border-purple-200" };
+    case "c":
+      return { label: "C", badgeCls: "bg-blue-50 text-blue-700 border-blue-200" };
+    case "java":
+      return { label: "JAVA", badgeCls: "bg-red-50 text-red-700 border-red-200" };
+    case "py":
+      return { label: "PYTHON", badgeCls: "bg-emerald-50 text-emerald-700 border-emerald-200" };
+    case "docx":
+    case "doc":
+      return { label: "DOCX", badgeCls: "bg-blue-50 text-blue-700 border-blue-200" };
+    case "xlsx":
+    case "xls":
+      return { label: "XLSX", badgeCls: "bg-emerald-50 text-emerald-700 border-emerald-200" };
+    default:
+      return { label: ext.toUpperCase() || "FILE", badgeCls: "bg-slate-50 text-slate-700 border-slate-200" };
+  }
+}
 
 export default function SubmissionPortal() {
   const [, navigate] = useLocation();
   const { user } = useAuth();
   const [active, setActive] = useState(0);
-  const [file, setFile] = useState<File | null>(null);
+  const [files, setFiles] = useState<File[]>([]);
   const [customBaseName, setCustomBaseName] = useState<string>("");
   const [isRenaming, setIsRenaming] = useState(false);
   const [renameInput, setRenameInput] = useState("");
@@ -97,54 +175,84 @@ export default function SubmissionPortal() {
   const [agreed, setAgreed] = useState(false);
   const [modal, setModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadPhase, setUploadPhase] = useState<UploadPhase>("idle");
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadedBytes, setUploadedBytes] = useState(0);
   const [exams, setExams] = useState<Exam[]>([]);
   const [selectedExam, setSelectedExam] = useState<Exam | null>(null);
   const [loadingExams, setLoadingExams] = useState(true);
   const [downloadingStarter, setDownloadingStarter] = useState(false);
-  const [timeLeft, setTimeLeft] = useState<{ hours: number; minutes: number; seconds: number; isExpired: boolean } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const tab = SKILL_TABS[active];
 
-  // Filename helpers
-  const originalExt = file
-    ? file.name.lastIndexOf(".") > 0
-      ? file.name.substring(file.name.lastIndexOf(".") + 1)
+  // Curriculum-aware tabs derived from the active exam
+  const curriculumTabs = useMemo(() => {
+    return getExamCurriculumSkills(selectedExam);
+  }, [selectedExam]);
+
+  const safeActive = Math.min(active, Math.max(0, curriculumTabs.length - 1));
+  const tab = curriculumTabs[safeActive] || curriculumTabs[0] || {
+    key: "word",
+    name: "Word Processing",
+    shortName: "Word",
+    badge: "DOCX",
+    desc: "Technical documentation & formatting",
+    accept: ".docx,.doc",
+    max: "20 MB",
+    title: "Technical Documentation",
+    instruction: "Submit your document.",
+    color: { bg: "bg-blue-50", text: "text-blue-700", border: "border-blue-200", accent: "#2A4AA8" },
+  };
+
+  const isWebDev = tab.key === "web_development";
+  const maxBytes = isWebDev ? 52428800 : tab.key === "programming" || tab.key === "database" ? 31457280 : 20971520;
+
+  // Sync tab with URL search parameter if provided (e.g. ?skill=programming)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const skillParam = params.get("skill");
+    if (skillParam && curriculumTabs.length > 0) {
+      const idx = curriculumTabs.findIndex((t) => t.key === skillParam);
+      if (idx !== -1) {
+        setActive(idx);
+      }
+    }
+  }, [curriculumTabs]);
+
+  // Single-file rename helpers
+  const singleFile = files[0] || null;
+  const originalExt = singleFile
+    ? singleFile.name.lastIndexOf(".") > 0
+      ? singleFile.name.substring(singleFile.name.lastIndexOf(".") + 1)
       : ""
     : "";
-  const originalBaseName = file
-    ? file.name.lastIndexOf(".") > 0
-      ? file.name.substring(0, file.name.lastIndexOf("."))
-      : file.name
+  const originalBaseName = singleFile
+    ? singleFile.name.lastIndexOf(".") > 0
+      ? singleFile.name.substring(0, singleFile.name.lastIndexOf("."))
+      : singleFile.name
     : "";
-  const effectiveFileName = file
+  const effectiveFileName = singleFile
     ? customBaseName.trim()
       ? originalExt
         ? `${customBaseName.trim()}.${originalExt}`
         : customBaseName.trim()
-      : file.name
+      : singleFile.name
     : "";
-  const isRenamed = file
+  const isRenamed = singleFile
     ? customBaseName.trim() !== "" && customBaseName.trim() !== originalBaseName
     : false;
 
-  const selectFile = useCallback((f: File) => {
-    setFile(f);
-    const lastDot = f.name.lastIndexOf(".");
-    const base = lastDot > 0 ? f.name.substring(0, lastDot) : f.name;
-    setCustomBaseName(base);
-    setIsRenaming(false);
-    setRenameInput("");
-    setRenameError(null);
-  }, []);
-
-  const clearFile = useCallback(() => {
-    setFile(null);
+  const clearFiles = useCallback(() => {
+    setFiles([]);
     setCustomBaseName("");
     setIsRenaming(false);
     setRenameInput("");
     setRenameError(null);
     if (fileInputRef.current) fileInputRef.current.value = "";
+  }, []);
+
+  const removeWebDevFile = useCallback((idxToRemove: number) => {
+    setFiles((prev) => prev.filter((_, i) => i !== idxToRemove));
   }, []);
 
   const handleStartRename = useCallback(() => {
@@ -159,7 +267,6 @@ export default function SubmissionPortal() {
       setRenameError("File name cannot be empty.");
       return;
     }
-    // If examinee typed the extension at the end, strip it to avoid duplicate extensions like .docx.docx
     if (originalExt && cleaned.toLowerCase().endsWith("." + originalExt.toLowerCase())) {
       cleaned = cleaned.slice(0, -(originalExt.length + 1)).trim();
     }
@@ -167,7 +274,6 @@ export default function SubmissionPortal() {
       setRenameError("File name cannot be empty.");
       return;
     }
-    // Disallow forbidden filesystem characters: \ / : * ? " < > |
     if (/[\\/:*?"<>|]/.test(cleaned)) {
       setRenameError('File name cannot contain: \\ / : * ? " < > |');
       return;
@@ -190,8 +296,8 @@ export default function SubmissionPortal() {
     setIsRenaming(false);
     setRenameInput("");
     setRenameError(null);
-    toast.info(`Restored original file name: ${file?.name}`);
-  }, [originalBaseName, file?.name]);
+    toast.info(`Restored original file name: ${singleFile?.name}`);
+  }, [originalBaseName, singleFile?.name]);
 
   const handleRenameKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter") {
@@ -203,7 +309,7 @@ export default function SubmissionPortal() {
     }
   };
 
-  // 1. Load active exams
+  // Load active exams
   useEffect(() => {
     (async () => {
       try {
@@ -222,74 +328,56 @@ export default function SubmissionPortal() {
     })();
   }, []);
 
-  // 2. Real-time countdown timer hook
-  useEffect(() => {
-    if (!selectedExam) {
-      setTimeLeft(null);
-      return;
-    }
+  // File upload handlers
+  const handleIncomingFiles = useCallback(
+    (incoming: File[]) => {
+      if (!incoming || incoming.length === 0) return;
 
-    const calculateTime = () => {
-      let deadlineMs: number;
-      if (selectedExam.deadline) {
-        deadlineMs = new Date(selectedExam.deadline).getTime();
-      } else if (selectedExam.date) {
-        // Default to 3 hours from exam date
-        deadlineMs = new Date(selectedExam.date).getTime() + 3 * 60 * 60 * 1000;
+      if (isWebDev) {
+        const currentTotal = files.reduce((acc, f) => acc + f.size, 0);
+        const incomingTotal = incoming.reduce((acc, f) => acc + f.size, 0);
+        if (currentTotal + incomingTotal > maxBytes) {
+          toast.error(`Total project files size exceeds limit of ${tab.max}`);
+          return;
+        }
+        setFiles((prev) => {
+          const existing = new Set(prev.map((f) => f.name.toLowerCase()));
+          const added = incoming.filter((f) => !existing.has(f.name.toLowerCase()));
+          if (added.length < incoming.length) {
+            toast.info("Duplicate file names were ignored.");
+          }
+          return [...prev, ...added];
+        });
       } else {
-        // Fallback default: 2 hours from now
-        deadlineMs = Date.now() + 2 * 60 * 60 * 1000;
+        const f = incoming[0];
+        if (f.size > maxBytes) {
+          toast.error(`File too large. Maximum allowed size is ${tab.max}`);
+          return;
+        }
+        setFiles([f]);
+        const lastDot = f.name.lastIndexOf(".");
+        const base = lastDot > 0 ? f.name.substring(0, lastDot) : f.name;
+        setCustomBaseName(base);
+        setIsRenaming(false);
+        setRenameInput("");
+        setRenameError(null);
       }
-
-      const diff = deadlineMs - Date.now();
-      if (diff <= 0) {
-        setTimeLeft({ hours: 0, minutes: 0, seconds: 0, isExpired: true });
-      } else {
-        const hours = Math.floor(diff / (1000 * 60 * 60));
-        const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-        const seconds = Math.floor((diff % (1000 * 60)) / 1000);
-        setTimeLeft({ hours, minutes, seconds, isExpired: false });
-      }
-    };
-
-    calculateTime();
-    const interval = setInterval(calculateTime, 1000);
-    return () => clearInterval(interval);
-  }, [selectedExam]);
-
-  // 3. File upload handlers
-  const handleFileChange = useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const f = e.target.files?.[0];
-      if (!f) return;
-      if (f.size > tab.maxBytes) {
-        toast.error(`File too large. Maximum allowed size is ${tab.max}`);
-        return;
-      }
-      selectFile(f);
     },
-    [tab, selectFile]
+    [isWebDev, files, maxBytes, tab.max]
   );
 
-  const handleDrop = useCallback(
-    (e: React.DragEvent) => {
-      e.preventDefault();
-      if (timeLeft?.isExpired) {
-        toast.error("Submissions are locked. The exam time has expired.");
-        return;
-      }
-      const f = e.dataTransfer.files?.[0];
-      if (!f) return;
-      if (f.size > tab.maxBytes) {
-        toast.error(`File too large. Maximum allowed size is ${tab.max}`);
-        return;
-      }
-      selectFile(f);
-    },
-    [tab, timeLeft, selectFile]
-  );
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const list = e.target.files ? Array.from(e.target.files) : [];
+    handleIncomingFiles(list);
+  };
 
-  // 4. Download starter file template
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    const list = e.dataTransfer.files ? Array.from(e.dataTransfer.files) : [];
+    handleIncomingFiles(list);
+  };
+
+  // Download starter file template
   const handleDownloadStarter = async () => {
     if (!selectedExam) return;
     setDownloadingStarter(true);
@@ -298,12 +386,13 @@ export default function SubmissionPortal() {
       const extMap: Record<string, string> = {
         word: "txt",
         spreadsheet: "csv",
-        programming: "py",
+        programming: Number(selectedExam.year_level) === 2 ? "java" : Number(selectedExam.year_level) === 1 ? "c" : "py",
         database: "sql",
+        web_development: "html",
       };
       const filename = `SMCC_Revalida_${selectedExam.code}_${tab.key}_Starter.${extMap[tab.key] || "txt"}`;
       await downloadBlob(res.data, filename);
-      toast.success(`Starter file for ${tab.label} downloaded!`);
+      toast.success(`Starter template for ${tab.name} downloaded!`);
     } catch (err: any) {
       toast.error(err?.message || "Failed to download starter file template.");
     } finally {
@@ -311,151 +400,147 @@ export default function SubmissionPortal() {
     }
   };
 
-  // 5. Submit file
+  // Submit deliverables
   const handleSubmit = async () => {
-    if (!file || !selectedExam) return;
-    if (timeLeft?.isExpired) {
-      toast.error("Submission rejected: Examination deadline has passed.");
-      setModal(false);
-      return;
-    }
+    if (files.length === 0 || !selectedExam) return;
 
     setSubmitting(true);
+    setUploadPhase("uploading");
+    setUploadProgress(0);
+    setUploadedBytes(0);
     try {
-      const finalName = effectiveFileName || file.name;
-      const fileToUpload = new File([file], finalName, {
-        type: file.type,
-        lastModified: file.lastModified,
-      });
-
       const formData = new FormData();
       formData.append("exam_id", String(selectedExam.id));
       formData.append("skill_area", tab.key);
-      formData.append("file", fileToUpload, finalName);
-      formData.append("file_name", finalName);
 
-      const { data: submission } = await submissionsApi.create(formData);
-      toast.success(`"${finalName}" uploaded successfully! Launching automated grading pipeline...`);
-      setModal(false);
+      if (isWebDev || files.length > 1) {
+        files.forEach((f) => {
+          formData.append("files[]", f);
+        });
+        formData.append("file", files[0]);
+        formData.append("file_name", files.map((f) => f.name).join(", "));
+      } else {
+        const finalName = effectiveFileName || singleFile.name;
+        const fileToUpload = new File([singleFile], finalName, {
+          type: singleFile.type,
+          lastModified: singleFile.lastModified,
+        });
+        formData.append("file", fileToUpload, finalName);
+        formData.append("file_name", finalName);
+      }
 
-      // Trigger grading job in background
-      gradingApi.startGrading(submission.id).catch(() => {});
+      const expectedBytes = files.reduce((total, file) => total + file.size, 0);
+      const { data: submission } = await submissionsApi.create(formData, (loaded, total) => {
+        const uploadTotal = total || expectedBytes;
+        const nextProgress = uploadTotal > 0 ? Math.round((loaded / uploadTotal) * 100) : 0;
+        setUploadedBytes(Math.min(loaded, uploadTotal));
+        setUploadProgress(Math.min(96, Math.max(4, nextProgress)));
+      });
+      setUploadedBytes(expectedBytes);
+      setUploadProgress(100);
+      setUploadPhase("complete");
+      toast.success(`Deliverables uploaded successfully for Proctor evaluation.`);
+      await new Promise((resolve) => window.setTimeout(resolve, 650));
       navigate(`/student/tracking?id=${submission.id}`);
     } catch (err: any) {
       const msg = err?.response?.data?.message || err?.message || "Upload failed.";
+      setUploadPhase("error");
       toast.error(msg);
     } finally {
       setSubmitting(false);
     }
   };
 
-  const isLocked = timeLeft?.isExpired || selectedExam?.status !== "active";
-  const isUrgent = timeLeft && !timeLeft.isExpired && timeLeft.hours === 0 && timeLeft.minutes < 10;
+  const isLocked = Boolean(selectedExam && selectedExam.status !== "active");
+  const totalFileSizeMB = files.reduce((acc, f) => acc + f.size, 0) / 1024 / 1024;
 
   return (
     <AppShell role="student" title="Revalida Submission Portal">
-      {/* Top Banner / Exam Selector & Live Countdown Timer */}
-      <div className="mb-6 rounded-2xl border border-[#E4E7EE] bg-white p-4 sm:p-5 shadow-sm">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-base font-bold text-[#1D2433]">Active Examination Session</h2>
-              <span className="rounded-full bg-[#0A6B0A]/10 px-2.5 py-0.5 text-xs font-bold text-[#0A6B0A] uppercase">
+      {/* Top Banner / Exam Selector */}
+      <div className="mb-6 w-full max-w-full min-w-0 rounded-2xl border border-[#2A4AA8]/40 bg-gradient-to-br from-[#1E3576] via-[#1B3270] to-[#2A4AA8] p-4 sm:p-5 shadow-sm text-white">
+        <div className="flex flex-col gap-3.5 sm:gap-4 md:flex-row md:items-center md:justify-between min-w-0">
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-sm sm:text-base font-bold text-white tracking-tight">Active Examination Session</h2>
+              <span className="inline-flex items-center rounded-full bg-[#10B981]/25 border border-[#10B981]/40 px-2.5 py-0.5 text-[11px] sm:text-xs font-bold text-[#34D399] uppercase tracking-wide">
                 {selectedExam?.status ?? "Active"}
               </span>
+              {selectedExam?.year_level && (
+                <span className="inline-block rounded-full bg-white/20 px-2.5 py-0.5 font-mono text-[11px] font-bold text-white border border-white/25">
+                  BSIT {selectedExam.year_level}
+                  {selectedExam.track ? ` · ${String(selectedExam.track).toUpperCase()} TRACK` : ""}
+                </span>
+              )}
             </div>
-            <p className="text-xs text-[#667085] mt-0.5">
+            <p className="text-[11px] sm:text-xs text-white/75 truncate">
               Saint Michael College of Caraga · College of Computing and Information Sciences
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
-            {/* Exam Selector */}
+          <div className="w-full md:w-auto min-w-0">
             {loadingExams ? (
-              <div className="flex items-center gap-2 text-xs text-[#667085]">
-                <Loader2 size={13} className="animate-spin" /> Loading exams...
+              <div className="flex items-center gap-2 text-xs text-white/80">
+                <Loader2 size={13} className="animate-spin text-[#F5D000]" /> Loading exams...
               </div>
             ) : exams.length === 0 ? (
-              <div className="rounded-lg bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700">
+              <div className="rounded-lg bg-amber-500/20 border border-amber-500/40 px-3 py-1.5 text-xs font-semibold text-amber-200">
                 No active exam scheduled
               </div>
             ) : (
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-[#667085]">Exam:</span>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 min-w-0 w-full md:w-auto">
+                <label htmlFor="active-exam-select" className="text-xs font-semibold text-white/80 shrink-0">
+                  Exam:
+                </label>
                 <select
+                  id="active-exam-select"
                   value={selectedExam?.id ?? ""}
-                  onChange={(e) =>
-                    setSelectedExam(exams.find((x) => x.id === Number(e.target.value)) ?? null)
-                  }
-                  className="rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] px-3 py-1.5 text-xs font-bold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none"
+                  onChange={(e) => {
+                    const ex = exams.find((x) => x.id === Number(e.target.value)) ?? null;
+                    setSelectedExam(ex);
+                    setActive(0);
+                    clearFiles();
+                  }}
+                  className="w-full md:w-auto max-w-full min-w-0 truncate rounded-xl border border-white/20 bg-white/10 hover:bg-white/15 px-3 py-2 text-xs font-bold text-white focus:border-[#F5D000] focus:ring-1 focus:ring-[#F5D000] focus:outline-none cursor-pointer backdrop-blur-xs"
                 >
                   {exams.map((ex) => (
-                    <option key={ex.id} value={ex.id}>
-                      {ex.code} — {ex.name}
+                    <option key={ex.id} value={ex.id} className="bg-[#1E3576] text-white text-xs py-1">
+                      {ex.code} - {ex.name} (Year {ex.year_level ?? 1})
                     </option>
                   ))}
                 </select>
-              </div>
-            )}
-
-            {/* Live Countdown Clock */}
-            {timeLeft && (
-              <div
-                className={`flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
-                  isLocked
-                    ? "bg-[#D92D20]/10 text-[#D92D20] border border-[#D92D20]/20"
-                    : isUrgent
-                    ? "bg-amber-100 text-amber-800 border border-amber-300 animate-pulse"
-                    : "bg-[#2A4AA8]/10 text-[#2A4AA8] border border-[#2A4AA8]/20"
-                }`}
-              >
-                {isLocked ? (
-                  <>
-                    <Lock size={14} /> <span>Time Expired &middot; Locked</span>
-                  </>
-                ) : (
-                  <>
-                    <Clock size={14} />
-                    <span>
-                      Time Remaining:{" "}
-                      <span className="font-mono text-sm font-extrabold tabular-nums">
-                        {String(timeLeft.hours).padStart(2, "0")}:{String(timeLeft.minutes).padStart(2, "0")}:
-                        {String(timeLeft.seconds).padStart(2, "0")}
-                      </span>
-                    </span>
-                  </>
-                )}
               </div>
             )}
           </div>
         </div>
       </div>
 
-      {/* Skill Tabs */}
-      <div className="mb-6 flex flex-wrap gap-2">
-        {SKILL_TABS.map((t, i) => (
+      {/* Curriculum-Aware Skill Tabs */}
+      <div className="mb-6 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap min-w-0">
+        {curriculumTabs.map((t, i) => (
           <button
             key={t.key}
+            type="button"
             onClick={() => {
               setActive(i);
-              clearFile();
+              clearFiles();
               setAgreed(false);
             }}
-            className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs sm:text-sm font-bold transition-all ${
-              i === active
-                ? "border-[#2A4AA8] bg-[#2A4AA8] text-white shadow-sm"
-                : "border-[#E4E7EE] bg-white text-[#667085] hover:border-[#2A4AA8]/40 hover:text-[#1D2433]"
+            className={`flex min-h-[44px] items-center justify-center sm:justify-start gap-2 rounded-xl border px-3 sm:px-4 py-2 text-xs sm:text-sm font-bold transition-all cursor-pointer select-none text-left min-w-0 ${
+              i === safeActive
+                ? "border-[#2A4AA8] bg-[#2A4AA8] text-white shadow-xs"
+                : "border-[#E4E7EE] bg-white text-[#667085] hover:border-[#2A4AA8]/40 hover:text-[#1D2433] hover:bg-[#F8FAFC]"
             }`}
           >
-            <t.icon size={16} /> {t.label}
+            <SkillIcon skill={t.key} className="h-5 w-5 shrink-0 object-contain" />
+            <span className="truncate">{t.name}</span>
           </button>
         ))}
       </div>
 
       {/* Main Content: Left Upload Box & Right Task Details */}
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-6 lg:grid-cols-3 w-full max-w-full min-w-0">
         {/* Left Column: Upload Dropzone & Controls */}
-        <div className="lg:col-span-2 space-y-4">
+        <div className="lg:col-span-2 space-y-4 min-w-0 w-full max-w-full">
           {/* Lockout Banner */}
           {isLocked && (
             <div className="flex items-center gap-3 rounded-2xl border border-[#D92D20]/30 bg-[#D92D20]/10 p-4 text-xs font-bold text-[#D92D20]">
@@ -463,7 +548,7 @@ export default function SubmissionPortal() {
               <div>
                 <p className="font-bold">Submissions are currently locked.</p>
                 <p className="font-normal text-xs mt-0.5">
-                  The examination deadline has expired or the session has been closed by faculty.
+                  The examination session is inactive or closed by faculty.
                 </p>
               </div>
             </div>
@@ -471,13 +556,23 @@ export default function SubmissionPortal() {
 
           {/* Upload Dropzone */}
           <div
+            role="button"
+            tabIndex={isLocked ? -1 : 0}
+            aria-label={`Upload ${tab.name} assessment artifacts`}
             onDrop={handleDrop}
             onDragOver={(e) => e.preventDefault()}
             onClick={() => !isLocked && fileInputRef.current?.click()}
-            className={`flex min-h-64 flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 sm:p-10 text-center transition-all ${
+            onKeyDown={(e) => {
+              if (isLocked) return;
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+            className={`flex min-h-52 sm:min-h-64 w-full max-w-full min-w-0 flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 sm:p-10 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8] focus-visible:ring-offset-2 ${
               isLocked
                 ? "cursor-not-allowed border-slate-200 bg-slate-100 opacity-60"
-                : file
+                : files.length > 0
                 ? "cursor-pointer border-[#0A6B0A]/40 bg-[#0A6B0A]/5"
                 : "cursor-pointer border-[#2A4AA8]/30 bg-white hover:border-[#2A4AA8] hover:bg-[#2A4AA8]/5"
             }`}
@@ -486,65 +581,147 @@ export default function SubmissionPortal() {
               ref={fileInputRef}
               type="file"
               accept={tab.accept}
+              multiple={isWebDev}
               disabled={isLocked}
               className="hidden"
               onChange={handleFileChange}
             />
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#2A4AA8]/10 text-[#2A4AA8]">
-              {isLocked ? <Lock size={28} /> : <CloudUpload size={28} />}
+            <div className="flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl bg-[#2A4AA8]/10 text-[#2A4AA8]">
+              {isLocked ? <Lock size={26} /> : <CloudUpload size={26} />}
             </div>
-            <p className="mt-4 text-sm sm:text-base font-bold text-[#1D2433]">
+            <p className="mt-3.5 sm:mt-4 text-xs sm:text-base font-bold text-[#1D2433] break-all max-w-full px-2">
               {isLocked
                 ? "Submissions Locked"
-                : file
+                : isWebDev
+                ? files.length > 0
+                  ? `${files.length} project file(s) attached — click or drop to add more`
+                  : "Drop your project files (.html, .css, .js, .php, .sql) here or browse"
+                : singleFile
                 ? `Selected: ${effectiveFileName}${isRenamed ? " (Renamed)" : ""}`
                 : `Drop your ${tab.badge} file here or browse`}
             </p>
-            <p className="mt-1 text-xs text-[#667085]">
-              Accepted: <span className="font-mono">{tab.accept}</span> · Max size: {tab.max} · 1 attempt per file
+            <p className="mt-1 text-[11px] sm:text-xs text-[#667085] max-w-full px-2 break-words">
+              {isWebDev
+                ? `Accepted: HTML, CSS, JS, PHP, SQL · Direct multi-file upload · Max size: ${tab.max}`
+                : `Accepted: ${tab.accept} · Max size: ${tab.max} · 1 attempt per file`}
             </p>
           </div>
 
-          {/* Selected File Card */}
-          {file && (
-            <div className="rounded-2xl border border-[#E4E7EE] bg-white p-4 sm:p-5 shadow-sm space-y-3 transition-all">
-              <div className="flex items-start sm:items-center justify-between gap-3">
+          {/* Web Development Multi-File Preview Card */}
+          {isWebDev && files.length > 0 && (
+            <div className="rounded-2xl border border-[#E4E7EE] bg-white p-4 sm:p-5 shadow-sm space-y-3.5 min-w-0 w-full max-w-full">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E7EE] pb-3">
+                <div className="flex items-center gap-2">
+                  <Globe size={16} className="text-[#0284C7]" />
+                  <span className="text-xs sm:text-sm font-bold text-[#1D2433]">
+                    Full-Stack Project Files ({files.length})
+                  </span>
+                  <span className="rounded-full bg-[#0284C7]/10 px-2 py-0.5 font-mono text-[11px] font-bold text-[#0284C7]">
+                    {totalFileSizeMB.toFixed(2)} MB total
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={isLocked}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#2A4AA8] bg-[#2A4AA8]/5 px-2.5 py-1 text-xs font-bold text-[#2A4AA8] hover:bg-[#2A4AA8]/10 transition-colors cursor-pointer"
+                  >
+                    <Plus size={13} />
+                    <span>Add File</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearFiles}
+                    disabled={isLocked}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#E4E7EE] bg-white px-2.5 py-1 text-xs font-semibold text-[#667085] hover:text-[#D92D20] hover:bg-[#D92D20]/10 transition-colors cursor-pointer"
+                  >
+                    <X size={13} />
+                    <span>Clear All</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Individual File Items */}
+              <div className="grid gap-2 sm:grid-cols-2">
+                {files.map((f, idx) => {
+                  const badge = getFileExtensionBadge(f.name);
+                  return (
+                    <div
+                      key={`${f.name}-${idx}`}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-2.5 transition-all hover:border-[#CBD5E1]"
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <span
+                          className={`inline-block rounded-md px-1.5 py-0.5 font-mono text-[10px] font-black border ${badge.badgeCls} shrink-0`}
+                        >
+                          {badge.label}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate font-mono text-xs font-bold text-[#1D2433]" title={f.name}>
+                            {f.name}
+                          </p>
+                          <span className="text-[11px] text-[#667085]">
+                            {(f.size / 1024).toFixed(1)} KB
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => removeWebDevFile(idx)}
+                        disabled={isLocked}
+                        className="p-1 text-[#667085] hover:text-[#D92D20] hover:bg-[#D92D20]/10 rounded-md transition-colors cursor-pointer shrink-0"
+                        title={`Remove ${f.name}`}
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Single-File Preview Card (for Word, Excel, Programming, SQL) */}
+          {!isWebDev && singleFile && (
+            <div className="rounded-2xl border border-[#E4E7EE] bg-white p-4 sm:p-5 shadow-sm space-y-3 transition-all min-w-0 w-full max-w-full overflow-hidden">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
                 <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#2A4AA8]/10 text-[#2A4AA8]">
-                    <tab.icon size={20} />
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white border border-[#E4E7EE] p-1 shadow-2xs">
+                    <SkillIcon skill={tab.key} className="h-full w-full object-contain" />
                   </div>
                   <div className="min-w-0 flex-1">
                     {!isRenaming ? (
-                      <div className="space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-2">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
                           <span className="font-mono text-xs sm:text-sm font-bold text-[#1D2433] break-all">
                             {effectiveFileName}
                           </span>
                           {isRenamed && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[#2A4AA8]/10 px-2 py-0.5 text-[11px] font-bold text-[#2A4AA8]">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#2A4AA8]/10 px-2 py-0.5 text-[11px] font-bold text-[#2A4AA8] shrink-0">
                               Renamed
                             </span>
                           )}
                         </div>
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#667085]">
-                          <span>{(file.size / 1024 / 1024).toFixed(2)} MB</span>
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-[#667085]">
+                          <span>{(singleFile.size / 1024 / 1024).toFixed(2)} MB</span>
                           <span>&middot;</span>
                           <span className="text-[#0A6B0A] font-semibold">Ready for assessment</span>
                           {isRenamed && (
                             <>
                               <span>&middot;</span>
-                              <span className="text-[#667085] italic">Original: {file.name}</span>
+                              <span className="text-[#667085] italic truncate max-w-[140px] sm:max-w-none">Original: {singleFile.name}</span>
                             </>
                           )}
                         </div>
                       </div>
                     ) : (
-                      <div className="space-y-2">
+                      <div className="space-y-2 min-w-0 w-full">
                         <div className="flex items-center gap-1.5 text-xs font-bold text-[#1D2433]">
                           <Pencil size={13} className="text-[#2A4AA8]" />
                           <span>Rename Submission File</span>
                         </div>
-                        <div className="flex items-center">
+                        <div className="flex items-center min-w-0 w-full">
                           <input
                             type="text"
                             value={renameInput}
@@ -555,10 +732,10 @@ export default function SubmissionPortal() {
                             onKeyDown={handleRenameKeyDown}
                             placeholder="Enter custom file name..."
                             autoFocus
-                            className="flex-1 rounded-l-xl border border-[#2A4AA8] bg-[#F8FAFC] px-3 py-1.5 font-mono text-xs sm:text-sm font-bold text-[#1D2433] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/30 transition-all"
+                            className="flex-1 min-w-0 rounded-l-xl border border-[#2A4AA8] bg-[#F8FAFC] px-3 py-1.5 font-mono text-xs sm:text-sm font-bold text-[#1D2433] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/30 transition-all"
                           />
                           {originalExt && (
-                            <span className="inline-flex items-center rounded-r-xl border border-l-0 border-[#2A4AA8] bg-[#EEF2F6] px-3 py-1.5 font-mono text-xs font-bold text-[#475569]">
+                            <span className="inline-flex shrink-0 items-center rounded-r-xl border border-l-0 border-[#2A4AA8] bg-[#EEF2F6] px-3 py-1.5 font-mono text-xs font-bold text-[#475569]">
                               .{originalExt}
                             </span>
                           )}
@@ -574,14 +751,14 @@ export default function SubmissionPortal() {
                             <button
                               type="button"
                               onClick={handleCancelRename}
-                              className="rounded-lg border border-[#E4E7EE] px-2.5 py-1 text-xs font-semibold text-[#667085] hover:bg-slate-100 transition-colors"
+                              className="min-h-[36px] rounded-lg border border-[#E4E7EE] px-2.5 py-1 text-xs font-semibold text-[#667085] hover:bg-slate-100 transition-colors cursor-pointer"
                             >
                               Cancel
                             </button>
                             <button
                               type="button"
                               onClick={handleSaveRename}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#2A4AA8] px-3 py-1 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] transition-colors"
+                              className="min-h-[36px] inline-flex items-center gap-1 rounded-lg bg-[#2A4AA8] px-3 py-1 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] transition-colors cursor-pointer"
                             >
                               <Check size={13} /> Save Name
                             </button>
@@ -593,27 +770,27 @@ export default function SubmissionPortal() {
                 </div>
 
                 {!isRenaming && (
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#F0F2F6] shrink-0">
                     <button
                       type="button"
                       onClick={handleStartRename}
                       disabled={isLocked}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#E4E7EE] bg-white px-2.5 py-1.5 text-xs font-bold text-[#2A4AA8] hover:border-[#2A4AA8]/40 hover:bg-[#2A4AA8]/5 disabled:opacity-50 transition-all cursor-pointer"
+                      className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-[#E4E7EE] bg-white px-2.5 py-1.5 text-xs font-bold text-[#2A4AA8] hover:border-[#2A4AA8]/40 hover:bg-[#2A4AA8]/5 disabled:opacity-50 transition-all cursor-pointer"
                       title="Rename this file before submitting"
                     >
                       <Pencil size={12} />
-                      <span className="hidden sm:inline">Rename</span>
+                      <span>Rename</span>
                     </button>
                     {isRenamed && (
                       <button
                         type="button"
                         onClick={handleResetToOriginal}
                         disabled={isLocked}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#E4E7EE] bg-white px-2 py-1.5 text-xs font-medium text-[#667085] hover:border-slate-300 hover:text-[#1D2433] disabled:opacity-50 transition-all cursor-pointer"
+                        className="min-h-[36px] inline-flex items-center gap-1 rounded-lg border border-[#E4E7EE] bg-white px-2 py-1.5 text-xs font-medium text-[#667085] hover:border-slate-300 hover:text-[#1D2433] disabled:opacity-50 transition-all cursor-pointer"
                         title="Reset to original filename"
                       >
                         <RotateCcw size={12} />
-                        <span className="hidden sm:inline">Reset</span>
+                        <span>Reset</span>
                       </button>
                     )}
                     <span className="inline-flex items-center gap-1 rounded-full bg-[#0A6B0A]/10 px-2.5 py-1 text-xs font-bold text-[#0A6B0A]">
@@ -621,11 +798,8 @@ export default function SubmissionPortal() {
                     </span>
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        clearFile();
-                      }}
-                      className="p-1.5 text-[#667085] hover:text-[#D92D20] rounded-lg hover:bg-[#D92D20]/10 transition-colors cursor-pointer"
+                      onClick={clearFiles}
+                      className="flex h-9 w-9 items-center justify-center text-[#667085] hover:text-[#D92D20] rounded-lg hover:bg-[#D92D20]/10 transition-colors cursor-pointer shrink-0"
                       title="Remove file"
                     >
                       <X size={16} />
@@ -637,30 +811,35 @@ export default function SubmissionPortal() {
           )}
 
           {/* Academic Integrity Declaration */}
-          <div className="rounded-2xl border border-[#E4E7EE] bg-white p-5 shadow-sm space-y-2">
+          <div className="rounded-2xl border border-[#E4E7EE] bg-white p-4 sm:p-5 shadow-sm space-y-2 min-w-0 w-full max-w-full">
             <h3 className="text-xs font-bold text-[#1D2433]">Academic Integrity Declaration</h3>
             <p className="text-xs leading-relaxed text-[#667085]">
               I certify that this submission is my own original work developed independently during this exam session. I
               understand that all code and documents will be evaluated through automated deterministic checks, test suites,
               and AI rubric models.
             </p>
-            <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#1D2433]">
+            <label className="mt-2 flex cursor-pointer items-start sm:items-center gap-2.5 text-xs font-semibold text-[#1D2433] select-none">
               <input
                 type="checkbox"
                 checked={agreed}
                 disabled={isLocked}
                 onChange={(e) => setAgreed(e.target.checked)}
-                className="h-4 w-4 rounded border-[#E4E7EE] accent-[#2A4AA8]"
+                className="mt-0.5 sm:mt-0 h-4 w-4 shrink-0 rounded border-[#E4E7EE] accent-[#2A4AA8]"
               />
-              <span>I agree to the Academic Integrity Policy & Examination Code</span>
+              <span className="leading-snug">I agree to the Academic Integrity Policy & Examination Code</span>
             </label>
           </div>
 
           {/* Submit Action Button */}
           <button
-            disabled={!file || !agreed || !selectedExam || submitting || isLocked}
-            onClick={() => setModal(true)}
-            className="w-full rounded-xl bg-[#2A4AA8] py-3 text-xs sm:text-sm font-bold text-white shadow-sm hover:bg-[#1E3576] disabled:cursor-not-allowed disabled:opacity-40 transition-all flex items-center justify-center gap-2"
+            disabled={files.length === 0 || !agreed || !selectedExam || submitting || isLocked}
+            onClick={() => {
+              setUploadPhase("idle");
+              setUploadProgress(0);
+              setUploadedBytes(0);
+              setModal(true);
+            }}
+            className="w-full min-h-[48px] rounded-xl bg-[#2A4AA8] py-3 px-4 text-xs sm:text-sm font-bold text-white shadow-sm hover:bg-[#1E3576] disabled:cursor-not-allowed disabled:opacity-40 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.99]"
           >
             {submitting ? (
               <>
@@ -668,26 +847,29 @@ export default function SubmissionPortal() {
               </>
             ) : isLocked ? (
               <>
-                <Lock size={16} /> Submissions Locked (Time Expired)
+                <Lock size={16} /> Submissions Locked (Session Closed)
               </>
             ) : (
               <>
-                <Sparkles size={16} /> Submit {tab.label} for Assessment
+                <Sparkles size={16} /> Submit {tab.name} for Assessment
               </>
             )}
           </button>
         </div>
 
         {/* Right Column: Task Instructions & Starter Template Download */}
-        <div className="space-y-4">
+        <div className="space-y-4 min-w-0 w-full max-w-full">
           {/* Task Requirements Card */}
-          <div className="rounded-xl border border-[#E4E7EE] bg-white p-5 shadow-xs space-y-3">
-            <div>
+          <div className="rounded-xl border border-[#E4E7EE] bg-white p-4 sm:p-5 shadow-xs space-y-3 min-w-0">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white border border-[#E4E7EE] p-1 shrink-0 shadow-2xs">
+                <SkillIcon skill={tab.key} className="h-6 w-6 object-contain" />
+              </div>
               <h3 className="text-sm font-bold text-[#1D2433]">{tab.title}</h3>
             </div>
 
-            <p className="text-xs leading-relaxed text-[#475569] bg-[#F8FAFC] p-3.5 rounded-xl border border-[#E2E8F0]">
-              {tab.description}
+            <p className="text-xs leading-relaxed text-[#475569] bg-[#F8FAFC] p-3 sm:p-3.5 rounded-xl border border-[#E2E8F0] break-words">
+              {tab.instruction}
             </p>
 
             {/* 1-Click Starter File Download */}
@@ -695,43 +877,49 @@ export default function SubmissionPortal() {
               <button
                 onClick={handleDownloadStarter}
                 disabled={downloadingStarter || !selectedExam}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#172554] disabled:opacity-50 transition-all"
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#1E3A8A] py-2.5 px-4 text-xs font-bold text-white shadow-sm hover:bg-[#172554] disabled:opacity-50 transition-all cursor-pointer"
               >
                 {downloadingStarter ? (
                   <Loader2 size={14} className="animate-spin" />
                 ) : (
                   <Download size={14} />
                 )}
-                Download Starter Template / Dataset
+                <span>Download Starter Template / Dataset</span>
               </button>
             </div>
           </div>
 
           {/* Submission Info Summary */}
-          <div className="rounded-2xl border border-[#E4E7EE] bg-white p-5 shadow-sm space-y-3 text-xs">
+          <div className="rounded-2xl border border-[#E4E7EE] bg-white p-4 sm:p-5 shadow-sm space-y-3 text-xs min-w-0">
             <h3 className="text-xs font-bold text-[#1D2433]">Examinee Session Summary</h3>
             <div className="space-y-2 border-t border-[#F0F2F6] pt-2">
-              <div className="flex justify-between">
-                <span className="text-[#667085]">Student</span>
-                <span className="font-bold text-[#1D2433]">{user?.name ?? "Student"}</span>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-[#667085] shrink-0">Student</span>
+                <span className="font-bold text-[#1D2433] truncate max-w-[170px] text-right">{user?.name ?? "Student"}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[#667085]">Skill Area</span>
-                <span className="font-bold text-[#1D2433]">{tab.label}</span>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-[#667085] shrink-0">Year Level</span>
+                <span className="font-bold text-[#1D2433]">
+                  {selectedExam?.year_level ? `BSIT ${selectedExam.year_level}` : "All Years"}
+                </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[#667085]">Allowed Formats</span>
-                <span className="font-mono text-xs font-bold text-[#2A4AA8]">{tab.accept}</span>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-[#667085] shrink-0">Competency Domain</span>
+                <span className="font-bold text-[#1D2433] truncate max-w-[170px] text-right">{tab.name}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[#667085]">Max Size</span>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-[#667085] shrink-0">Allowed Formats</span>
+                <span className="font-mono text-xs font-bold text-[#2A4AA8] truncate max-w-[170px] text-right">{tab.accept}</span>
+              </div>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-[#667085] shrink-0">Max Size</span>
                 <span className="font-bold text-[#1D2433]">{tab.max}</span>
               </div>
             </div>
           </div>
 
           {/* Advisory Notice */}
-          <div className="rounded-2xl border border-[#2A4AA8]/20 bg-[#2A4AA8]/5 p-4 text-xs text-[#2A4AA8] flex items-start gap-2.5">
+          <div className="rounded-2xl border border-[#2A4AA8]/20 bg-[#2A4AA8]/5 p-4 text-xs text-[#2A4AA8] flex items-start gap-2.5 min-w-0">
             <Info size={16} className="mt-0.5 shrink-0" />
             <span className="leading-relaxed">
               Once submitted, deterministic static assertions and automated test suites execute in real time. Provisional scores are then confirmed by faculty.
@@ -742,8 +930,8 @@ export default function SubmissionPortal() {
 
       {/* Confirmation Modal */}
       {modal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 overflow-y-auto">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 sm:p-6 shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto min-w-0 my-auto">
             <div>
               <h3 className="text-base font-bold text-[#1D2433]">Confirm Examination Submission</h3>
               <p className="text-xs text-[#667085] mt-1">
@@ -751,75 +939,98 @@ export default function SubmissionPortal() {
               </p>
             </div>
 
-            <div className="space-y-2 rounded-xl bg-slate-50 p-4 text-xs border border-slate-200">
-              <div className="flex justify-between items-center gap-2">
-                <span className="text-[#667085] shrink-0">File Name:</span>
-                <div className="flex items-center gap-1.5 min-w-0 justify-end">
-                  <span className="font-mono font-bold text-[#1D2433] truncate max-w-[210px]" title={effectiveFileName}>
-                    {effectiveFileName}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setModal(false);
-                      handleStartRename();
-                    }}
-                    className="p-1 text-[#2A4AA8] hover:text-[#1E3576] hover:bg-[#2A4AA8]/10 rounded-md transition-colors cursor-pointer"
-                    title="Edit file name"
-                  >
-                    <Pencil size={12} />
-                  </button>
-                </div>
-              </div>
-              {isRenamed && (
-                <div className="flex justify-between items-center gap-2 text-[11px]">
-                  <span className="text-[#667085]">Original Name:</span>
-                  <span className="font-mono text-[#667085] truncate max-w-[210px]" title={file?.name}>
-                    {file?.name}
-                  </span>
-                </div>
+            <div className="space-y-2 rounded-xl bg-slate-50 p-3.5 sm:p-4 text-xs border border-slate-200 min-w-0">
+              {isWebDev ? (
+                <>
+                  <div className="flex justify-between items-center gap-2">
+                    <span className="text-[#667085] shrink-0">Deliverable:</span>
+                    <span className="font-bold text-[#1D2433]">
+                      {files.length} project file{files.length === 1 ? "" : "s"}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center gap-2">
+                    <span className="text-[#667085] shrink-0">Total Size:</span>
+                    <span className="font-bold text-[#1D2433]">{totalFileSizeMB.toFixed(2)} MB</span>
+                  </div>
+                  <div className="rounded-lg bg-white p-2 border border-slate-200 max-h-28 overflow-y-auto space-y-1">
+                    {files.map((f, i) => (
+                      <div key={i} className="flex justify-between text-[11px] font-mono">
+                        <span className="truncate max-w-[200px]">{f.name}</span>
+                        <span className="text-slate-500">{(f.size / 1024).toFixed(0)} KB</span>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex justify-between items-center gap-2 min-w-0">
+                    <span className="text-[#667085] shrink-0">File Name:</span>
+                    <div className="flex items-center gap-1.5 min-w-0 justify-end">
+                      <span className="font-mono font-bold text-[#1D2433] truncate max-w-[180px] sm:max-w-[210px]" title={effectiveFileName}>
+                        {effectiveFileName}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setModal(false);
+                          handleStartRename();
+                        }}
+                        className="p-1 text-[#2A4AA8] hover:text-[#1E3576] hover:bg-[#2A4AA8]/10 rounded-md transition-colors cursor-pointer shrink-0"
+                        title="Edit file name"
+                      >
+                        <Pencil size={12} />
+                      </button>
+                    </div>
+                  </div>
+                  {isRenamed && (
+                    <div className="flex justify-between items-center gap-2 text-[11px] min-w-0">
+                      <span className="text-[#667085] shrink-0">Original Name:</span>
+                      <span className="font-mono text-[#667085] truncate max-w-[180px] sm:max-w-[210px]" title={singleFile?.name}>
+                        {singleFile?.name}
+                      </span>
+                    </div>
+                  )}
+                  <div className="flex justify-between items-center gap-2">
+                    <span className="text-[#667085] shrink-0">File Size:</span>
+                    <span className="font-bold text-[#1D2433]">
+                      {singleFile ? (singleFile.size / 1024 / 1024).toFixed(2) + " MB" : ""}
+                    </span>
+                  </div>
+                </>
               )}
-              <div className="flex justify-between">
-                <span className="text-[#667085]">File Size:</span>
-                <span className="font-bold text-[#1D2433]">
-                  {file ? (file.size / 1024 / 1024).toFixed(2) + " MB" : ""}
-                </span>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-[#667085] shrink-0">Competency:</span>
+                <span className="font-bold text-[#1D2433]">{tab.name}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[#667085]">Skill Area:</span>
-                <span className="font-bold text-[#1D2433]">{tab.label}</span>
+              <div className="flex justify-between items-center gap-2 min-w-0">
+                <span className="text-[#667085] shrink-0">Exam:</span>
+                <span className="font-bold text-[#1D2433] truncate max-w-[180px] sm:max-w-[200px]">{selectedExam?.name}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-[#667085]">Exam:</span>
-                <span className="font-bold text-[#1D2433] truncate max-w-[200px]">{selectedExam?.name}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#667085]">Academic Integrity:</span>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-[#667085] shrink-0">Academic Integrity:</span>
                 <span className="font-bold text-[#0A6B0A]">Accepted ✓</span>
               </div>
             </div>
 
             <div className="flex gap-3 pt-2">
               <button
-                onClick={() => setModal(false)}
+                type="button"
+                onClick={() => {
+                  setModal(false);
+                  setUploadPhase("idle");
+                }}
                 disabled={submitting}
-                className="flex-1 rounded-xl border border-[#E4E7EE] py-2.5 text-xs font-bold text-[#667085] hover:bg-slate-50 transition-all"
+                className="min-h-[56px] w-24 shrink-0 rounded-xl border border-[#E4E7EE] py-2.5 px-3 text-xs font-bold text-[#667085] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8] focus-visible:ring-offset-2"
               >
                 Cancel
               </button>
-              <button
+              <SubmissionUploadButton
+                phase={uploadPhase}
+                progress={uploadProgress}
+                loadedBytes={uploadedBytes}
+                totalBytes={Math.max(1, files.reduce((total, file) => total + file.size, 0))}
                 onClick={handleSubmit}
-                disabled={submitting}
-                className="flex-1 rounded-xl bg-[#2A4AA8] py-2.5 text-xs font-bold text-white hover:bg-[#1E3576] shadow-sm disabled:opacity-60 transition-all flex items-center justify-center gap-1.5"
-              >
-                {submitting ? (
-                  <>
-                    <Loader2 size={14} className="animate-spin" /> Uploading...
-                  </>
-                ) : (
-                  "Confirm & Grade"
-                )}
-              </button>
+              />
             </div>
           </div>
         </div>

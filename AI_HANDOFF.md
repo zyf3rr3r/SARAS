@@ -424,13 +424,13 @@ ollama pull qwen2.5-coder
 
 ## 9. Demo Credentials
 
-| Role | Email | Password |
+| Role | Sign-in identifier | Password |
 |---|---|---|
-| **Student** | `fferrer@smccnasipit.edu.ph` | `student123` |
+| **Student** | `2022-01438` | `student123` |
 | **Faculty** | `rdelacruz@smccnasipit.edu.ph` | `faculty123` |
 | **Admin** | `admin@smccnasipit.edu.ph` | `admin123` |
 
-Additional seeded students: `jdelacruz@smccnasipit.edu.ph`, `mreyes@smccnasipit.edu.ph`, `pbautista@smccnasipit.edu.ph` (all password: `student123`)
+Additional seeded student records keep their institutional email for recovery. They require a linked room-assignment student number before they can sign in.
 
 ---
 

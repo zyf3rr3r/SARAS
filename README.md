@@ -60,7 +60,7 @@ The easiest way to run the full SARAS stack is using Docker Compose.
 ### Default Credentials (from Seeder)
 - **Admin**: `admin@smccnasipit.edu.ph` / `admin123`
 - **Faculty**: `rdelacruz@smccnasipit.edu.ph` / `faculty123`
-- **Student**: `fferrer@smccnasipit.edu.ph` / `student123`
+- **Student**: `2022-01438` / `student123`
 
 ---
 

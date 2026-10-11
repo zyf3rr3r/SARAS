@@ -245,17 +245,34 @@
     </table>
 
     <!-- Examinees Master Roster Table -->
+    @php
+        $skillShortLabels = [
+            'word'            => 'Word',
+            'spreadsheet'     => 'Excel',
+            'programming'     => 'Code',
+            'database'        => 'SQL',
+            'web_development' => 'Web Dev',
+        ];
+    @endphp
+
+    <!-- Examinees Master Roster Table -->
     <table class="data-table">
         <thead>
             <tr>
                 <th style="width: 4%;">#</th>
-                <th style="width: 14%;">Student ID</th>
-                <th style="width: 26%;" class="text-left">Student Full Name</th>
-                <th style="width: 10%;">Section</th>
-                <th style="width: 8%;">Word</th>
-                <th style="width: 8%;">Excel</th>
-                <th style="width: 8%;">Code</th>
-                <th style="width: 8%;">SQL</th>
+                <th style="width: 13%;">Student ID</th>
+                <th style="width: 25%;" class="text-left">Student Full Name</th>
+                <th style="width: 9%;">Section</th>
+                @foreach($skills as $sk)
+                    @php
+                        $skType = $sk->skill_type ?? 'skill';
+                        $lbl = $skillShortLabels[$skType] ?? ucfirst($skType);
+                        if ($skType === 'programming' && !empty($sk->programming_language)) {
+                            $lbl = strtoupper($sk->programming_language);
+                        }
+                    @endphp
+                    <th>{{ $lbl }}</th>
+                @endforeach
                 <th style="width: 8%;">Composite</th>
                 <th style="width: 12%;">Official Verdict</th>
             </tr>
@@ -270,17 +287,22 @@
                     <td>{{ $index + 1 }}</td>
                     <td style="font-family: monospace; font-weight: bold;">{{ $row['student_id'] ?? '—' }}</td>
                     <td class="text-left"><strong>{{ $row['name'] }}</strong></td>
-                    <td>{{ $row['section'] ?? 'BSIT 4-A' }}</td>
-                    <td>{{ isset($row['word']) ? number_format($row['word'], 1) : '—' }}</td>
-                    <td>{{ isset($row['spreadsheet']) ? number_format($row['spreadsheet'], 1) : '—' }}</td>
-                    <td>{{ isset($row['programming']) ? number_format($row['programming'], 1) : '—' }}</td>
-                    <td>{{ isset($row['database']) ? number_format($row['database'], 1) : '—' }}</td>
-                    <td style="font-weight: bold; color: #1e3a8a;">{{ number_format($comp, 1) }}</td>
+                    <td>{{ $row['section'] ?? 'BSIT' }}</td>
+                    @foreach($skills as $sk)
+                        @php
+                            $skType = $sk->skill_type ?? '';
+                            $val = $row[$skType] ?? ($row['scores'][$skType] ?? null);
+                        @endphp
+                        <td>{{ $val !== null ? number_format($val, 1) : '—' }}</td>
+                    @endforeach
+                    <td style="font-weight: bold; color: #1e3a8a;">{{ $comp > 0 ? number_format($comp, 1) : '—' }}</td>
                     <td>
-                        @if($passed)
+                        @if($comp >= 75)
                             <span class="badge-passed">PASSED</span>
-                        @else
+                        @elseif($comp > 0)
                             <span class="badge-retake">CONDITIONAL</span>
+                        @else
+                            <span style="color: #64748b;">PENDING</span>
                         @endif
                     </td>
                 </tr>

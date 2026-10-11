@@ -38,13 +38,11 @@ export default function AuthLayout({
 
           <div className="saras-auth-brand-content relative flex h-full min-h-[220px] flex-col p-6 sm:p-8 lg:min-h-full lg:p-12 xl:p-14">
             <div className="flex items-center gap-3 sm:gap-4">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white p-1.5 shadow-sm sm:h-14 sm:w-14">
-                <img
-                  src={SARAS_MARK}
-                  alt="SARAS Brand Mark"
-                  className="h-full w-full object-contain rounded-lg"
-                />
-              </div>
+              <img
+                src={SARAS_MARK}
+                alt="SARAS Brand Mark"
+                className="h-12 w-12 shrink-0 object-contain sm:h-14 sm:w-14"
+              />
               <div className="min-w-0">
                 <p className="truncate text-xs font-bold tracking-wide text-white sm:text-sm">
                   Skill-Based Automated Revalida

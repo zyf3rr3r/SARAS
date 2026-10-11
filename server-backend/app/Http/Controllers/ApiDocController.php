@@ -32,9 +32,10 @@ namespace App\Http\Controllers;
  *     path="/auth/login",
  *     tags={"Auth"},
  *     summary="Login and get JWT token",
+ *     description="Students sign in with their linked student number. Proctors and administrators sign in with institutional email. Student email is reserved for password recovery and is not accepted for login.",
  *     @OA\RequestBody(required=true,
- *         @OA\JsonContent(required={"email","password"},
- *             @OA\Property(property="email", type="string", example="fferrer@smccnasipit.edu.ph"),
+ *         @OA\JsonContent(required={"identifier","password"},
+ *             @OA\Property(property="identifier", type="string", example="2022-01438"),
  *             @OA\Property(property="password", type="string", example="student123")
  *         )
  *     ),

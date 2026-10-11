@@ -1,4 +1,4 @@
-/** 2-step student registration: Step 1 = Student ID lookup, Step 2 = set password */
+﻿/** 2-step student registration: Step 1 = Student ID lookup, Step 2 = set password */
 import { SARAS_MARK } from "@/lib/constants";
 import { authApi } from "@/api/services";
 import { useState } from "react";
@@ -67,7 +67,7 @@ export default function Register() {
       {/* Left panel */}
       <div className="hidden lg:flex lg:w-1/2 flex-col justify-between bg-[#1E3576] p-12 text-white">
         <div className="flex items-center gap-3">
-          <img src={SARAS_MARK} alt="SARAS" className="h-12 w-12 rounded-xl bg-white p-1 shadow-xs object-contain" />
+          <img src={SARAS_MARK} alt="SARAS" className="h-12 w-12 object-contain" />
           <div>
             <div className="text-sm font-semibold">SARAS Assessment Portal</div>
             <div className="text-xs text-white/60">Skill-Based Automated Revalida System</div>

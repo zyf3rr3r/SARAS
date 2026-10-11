@@ -43,7 +43,7 @@ export default function SarasLogo({
           src={imgSrc}
           alt="SARAS Brand Mark"
           style={{ width: size, height: size }}
-          className="shrink-0 object-contain rounded-xl bg-white p-0.5 shadow-xs"
+          className="shrink-0 object-contain"
         />
       ) : (
         /* Vector SVG Isometric Ribbon S with Evaluation Document */

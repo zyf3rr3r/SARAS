@@ -122,8 +122,8 @@
 
 ## Demo Credentials
 
-| Role | Email | Password |
+| Role | Sign-in identifier | Password |
 |---|---|---|
-| Student | `fferrer@smccnasipit.edu.ph` | `student123` |
+| Student | `2022-01438` | `student123` |
 | Faculty | `rdelacruz@smccnasipit.edu.ph` | `faculty123` |
 | Admin | `admin@smccnasipit.edu.ph` | `admin123` |

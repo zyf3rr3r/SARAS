@@ -1,30 +1,29 @@
-/** A1 Login — split layout with real JWT authentication */
 import { SARAS_MARK } from "@/lib/constants";
-import { FileText, Table2, Code2, Database } from "lucide-react";
+import SkillIcon from "@/components/saras/SkillIcon";
 import { useState } from "react";
 import { useLocation } from "wouter";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 
 const roles = [
-  { key: "student", label: "Student", email: "student@smccnasipit.edu.ph", to: "/student" },
-  { key: "faculty", label: "Proctor", email: "proctor@smccnasipit.edu.ph", to: "/faculty" },
-  { key: "admin", label: "Admin", email: "admin@smccnasipit.edu.ph", to: "/admin" },
+  { key: "student", label: "Student", identifier: "2022-01438", to: "/student" },
+  { key: "proctor", label: "Proctor", identifier: "proctor@smccnasipit.edu.ph", to: "/proctor" },
+  { key: "admin", label: "Admin", identifier: "admin@smccnasipit.edu.ph", to: "/admin" },
 ];
 
 export default function Login() {
   const [, navigate] = useLocation();
   const { login } = useAuth();
   const [role, setRole] = useState(roles[0]);
-  const [email, setEmail] = useState(roles[0].email);
+  const [identifier, setIdentifier] = useState(roles[0].identifier);
   const [password, setPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const skillAreas = [
-    { icon: FileText, label: "Word Processing" },
-    { icon: Table2, label: "Spreadsheets" },
-    { icon: Code2, label: "Programming" },
-    { icon: Database, label: "Databases" },
+    { key: "word", label: "Word Processing" },
+    { key: "spreadsheet", label: "Spreadsheets" },
+    { key: "programming", label: "Programming" },
+    { key: "database", label: "Databases" },
   ];
 
   return (
@@ -34,7 +33,7 @@ export default function Login() {
         <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full bg-[#2A4AA8]/40" />
         <div className="absolute -bottom-32 -left-16 h-80 w-80 rounded-full bg-[#F5D000]/10" />
         <div className="relative flex items-center gap-4">
-          <img src={SARAS_MARK} alt="SARAS Brand Mark" className="h-14 w-14 object-contain rounded-2xl bg-white p-1.5 shadow-sm" />
+          <img src={SARAS_MARK} alt="SARAS Brand Mark" className="h-14 w-14 object-contain" />
           <div>
             <div className="text-base font-bold text-white tracking-wide">SARAS</div>
             <div className="text-xs text-white/70">Skill-Based Automated Revalida Assessment System</div>
@@ -53,9 +52,11 @@ export default function Login() {
           </p>
           <div className="mt-8 grid max-w-md grid-cols-2 gap-3">
             {skillAreas.map(s => (
-              <div key={s.label} className="flex items-center gap-3 rounded-lg bg-white/5 px-4 py-3 backdrop-blur">
-                <s.icon className="h-5 w-5 text-[#F5D000]" />
-                <span className="text-sm font-medium text-white/85">{s.label}</span>
+              <div key={s.label} className="flex items-center gap-3 rounded-xl bg-white/10 border border-white/10 px-3.5 py-2.5 backdrop-blur">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white p-1 shrink-0 shadow-xs">
+                  <SkillIcon skill={s.key} className="h-6 w-6 object-contain" />
+                </div>
+                <span className="text-sm font-semibold text-white/90">{s.label}</span>
               </div>
             ))}
           </div>
@@ -69,12 +70,12 @@ export default function Login() {
       <div className="flex flex-1 items-center justify-center bg-white px-6">
         <div className="w-full max-w-md">
           <div className="mb-8 lg:hidden">
-            <img src={SARAS_MARK} alt="SARAS Brand Mark" className="mx-auto h-16 w-16 rounded-2xl bg-white p-2 shadow-xs object-contain" />
+            <img src={SARAS_MARK} alt="SARAS Brand Mark" className="mx-auto h-16 w-16 object-contain" />
           </div>
           <div className="mb-1 h-1 w-12 rounded-full bg-[#F5D000]" />
           <h2 className="text-3xl font-semibold text-[#1E3576]">Sign in to SARAS</h2>
           <p className="mt-1 text-sm text-[#667085]">
-            Use your institutional account. Your role is detected automatically.
+            Students use their student number. Proctors and administrators use institutional email.
           </p>
 
           {/* Role quick-fill */}
@@ -83,7 +84,7 @@ export default function Login() {
               <button
                 key={r.key}
                 type="button"
-                onClick={() => { setRole(r); setEmail(r.email); }}
+                onClick={() => { setRole(r); setIdentifier(r.identifier); }}
                 className={
                   "rounded-md px-3 py-2 text-sm font-medium transition-colors " +
                   (role.key === r.key ? "bg-[#2A4AA8] text-white shadow-sm" : "text-[#667085] hover:text-[#1D2433]")
@@ -99,11 +100,11 @@ export default function Login() {
               e.preventDefault();
               setIsSubmitting(true);
               try {
-                const loggedInUser = await login(email, password);
+                const loggedInUser = await login(identifier, password);
                 // Redirect based on the REAL role from the JWT token, not the tab clicked
                 const roleRoutes: Record<string, string> = {
                   student: "/student",
-                  faculty: "/faculty",
+                  proctor: "/proctor",
                   admin: "/admin",
                 };
                 const dest = loggedInUser?.role ? roleRoutes[loggedInUser.role] ?? "/student" : role.to;
@@ -116,11 +117,13 @@ export default function Login() {
               }
             }}>
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-[#1D2433]">Institutional Email</label>
+              <label className="mb-1.5 block text-sm font-medium text-[#1D2433]">Student number or institutional email</label>
               <input
-                type="email"
-                value={email}
-                onChange={e => setEmail(e.target.value)}
+                type="text"
+                name="identifier"
+                autoComplete="username"
+                value={identifier}
+                onChange={e => setIdentifier(e.target.value)}
                 required
                 className="h-11 w-full rounded-lg border border-[#E4E7EE] px-3 text-sm outline-none focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20"
               />
@@ -131,7 +134,6 @@ export default function Login() {
                 type="password"
                 value={password}
                 onChange={e => setPassword(e.target.value)}
-                placeholder="Enter your password"
                 required
                 className="h-11 w-full rounded-lg border border-[#E4E7EE] px-3 text-sm outline-none focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20"
               />

@@ -18,6 +18,7 @@ import {
   Database,
   ArrowLeft,
 } from "lucide-react";
+import SkillIcon from "@/components/saras/SkillIcon";
 import { Link } from "wouter";
 
 interface SubmissionDetail extends Submission {
@@ -154,7 +155,9 @@ export default function ResultsDatabase() {
         {/* Not Found */}
         {!loading && !submission && !error && (
           <div className="rounded-2xl border border-[#E4E7EE] bg-white p-8 sm:p-12 text-center shadow-sm">
-            <Database size={32} className="mx-auto mb-3 text-[#2A4AA8]/40" />
+            <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#2A4AA8]/10 p-2">
+              <SkillIcon skill="database" className="h-10 w-10 object-contain" />
+            </div>
             <h3 className="font-bold text-[#1D2433]">
               No database submission found
             </h3>
@@ -198,8 +201,10 @@ export default function ResultsDatabase() {
                     <StatusChip status={fs.status} />
                   </div>
                 )}
-                <h2 className="flex items-center justify-center sm:justify-start gap-2 text-lg font-extrabold text-[#1D2433] sm:text-2xl">
-                  <Database size={22} className="shrink-0 text-[#2A4AA8]" />
+                <h2 className="flex items-center justify-center sm:justify-start gap-2.5 text-lg font-extrabold text-[#1D2433] sm:text-2xl">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white border border-[#E4E7EE] p-1 shadow-xs">
+                    <SkillIcon skill="database" className="h-6 w-6 object-contain" />
+                  </div>
                   Database &mdash; Revalida Result
                 </h2>
                 <p className="mt-1 text-xs text-[#667085]">

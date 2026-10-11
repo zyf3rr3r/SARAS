@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
-    <title>SMCC CCIS Laboratory Door Signage & Attendance</title>
+    <title>SMCC CCIS Laboratory Door Signage & Workstation Allocations</title>
     <style>
         @page {
             margin: 25px 30px;
@@ -150,7 +150,7 @@
             <td class="header-text">
                 <div class="school-name">Saint Michael College of Caraga</div>
                 <div class="dept-name">College of Computing and Information Sciences</div>
-                <div class="doc-title">Official Laboratory Door Signage & Attendance Roster</div>
+                <div class="doc-title">Official Laboratory Door Signage & Workstation Allocations</div>
             </td>
         </tr>
     </table>
@@ -184,22 +184,19 @@
                 <th style="width: 20%;">Student ID</th>
                 <th style="width: 34%;" class="text-left">Student Full Name</th>
                 <th style="width: 14%;">Section</th>
-                <th style="width: 12%;">Status</th>
+                <th style="width: 12%;">Workstation</th>
                 <th style="width: 12%;">Examinee Signature</th>
             </tr>
         </thead>
         <tbody>
             @forelse($assignments as $index => $a)
-                @php
-                    $status = $a->attendance_status ?? 'pending';
-                @endphp
                 <tr>
                     <td><span class="badge-pc">{{ $index + 1 }}</span></td>
                     <td style="font-family: monospace; font-weight: bold;">{{ $a->student_id }}</td>
                     <td class="text-left"><strong>{{ $a->student_name }}</strong></td>
                     <td>{{ $a->section ?? 'BSIT 4-A' }}</td>
-                    <td style="text-transform: uppercase; font-weight: bold; color: {{ $status === 'present' ? '#15803d' : ($status === 'absent' ? '#b91c1c' : '#475569') }};">
-                        {{ $status }}
+                    <td style="font-family: monospace; font-weight: bold; color: #1e3a8a;">
+                        {{ $a->seat_number ? 'Seat ' . $a->seat_number : 'Terminal ' . ($index + 1) }}
                     </td>
                     <td><div class="sig-box"></div></td>
                 </tr>

@@ -50,6 +50,7 @@ paths:
     post:
       tags: [Auth]
       summary: Login and get a JWT token
+      description: Students sign in with their linked student number. Proctors and administrators sign in with institutional email. Student email is reserved for password recovery and is not accepted for login.
       security: []
       requestBody:
         required: true
@@ -57,9 +58,9 @@ paths:
           application/json:
             schema:
               type: object
-              required: [email, password]
+              required: [identifier, password]
               properties:
-                email: { type: string, example: fferrer@smccnasipit.edu.ph }
+                identifier: { type: string, description: Student number for students or institutional email for proctors and administrators, example: '2022-01438' }
                 password: { type: string, example: student123 }
       responses:
         '200': { description: Token + user }

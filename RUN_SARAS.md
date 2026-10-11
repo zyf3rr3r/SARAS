@@ -62,11 +62,11 @@ Open the application at [http://localhost](http://localhost). The frontend is al
 
 ### Sample accounts
 
-| Role | Email | Password |
+| Role | Sign-in identifier | Password |
 | --- | --- | --- |
 | Admin | `admin@smccnasipit.edu.ph` | `admin123` |
 | Faculty | `rdelacruz@smccnasipit.edu.ph` | `faculty123` |
-| Student | `fferrer@smccnasipit.edu.ph` | `student123` |
+| Student | `2022-01438` | `student123` |
 
 ### Useful Docker commands
 

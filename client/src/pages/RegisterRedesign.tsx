@@ -1,4 +1,4 @@
-import AuthLayout from "@/components/auth/AuthLayout";
+﻿import AuthLayout from "@/components/auth/AuthLayout";
 import { authApi } from "@/api/services";
 import {
   ArrowLeft,
@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { useLocation } from "wouter";
 
 interface StudentInfo {
+  exam_id: number;
   student_id: string;
   student_name: string;
   section: string;
@@ -75,10 +76,11 @@ export default function RegisterRedesign() {
       await authApi.register({
         name: studentInfo!.student_name,
         email: `${studentInfo!.student_id}@smccnasipit.edu.ph`,
+        student_id: studentInfo!.student_id,
         password,
         password_confirmation: confirm,
       });
-      toast.success("Account created! You can now log in.");
+      toast.success("Account created. Sign in with your student number.");
       navigate("/");
     } catch (error: unknown) {
       const message =
@@ -280,7 +282,7 @@ export default function RegisterRedesign() {
             ))}
             <div className="col-span-2 min-w-0 border-t border-blue-100 pt-4">
               <dt className="text-xs font-medium text-[var(--saras-muted)]">
-                Institutional Email
+                Password recovery email
               </dt>
               <dd className="mt-1 break-all font-mono text-xs font-semibold text-[var(--saras-text)]">
                 {studentInfo.student_id}@smccnasipit.edu.ph

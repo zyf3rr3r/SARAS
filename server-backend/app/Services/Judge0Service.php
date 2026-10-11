@@ -25,6 +25,7 @@ class Judge0Service
     protected ?string $apiKey;
 
     protected array $languageMap = [
+        'c'          => 50,
         'java'       => 62,
         'python'     => 71,
         'python3'    => 71,

@@ -1,12 +1,12 @@
-import AuthLayout from "@/components/auth/AuthLayout";
+﻿import AuthLayout from "@/components/auth/AuthLayout";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   Eye,
   EyeOff,
+  IdCard,
   Loader2,
   LogIn,
   LockKeyhole,
-  Mail,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -18,19 +18,19 @@ const inputClass =
 export default function LoginRedesign() {
   const [, navigate] = useLocation();
   const { login, logout } = useAuth();
-  const [email, setEmail] = useState("");
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const performLogin = async (loginEmail: string, loginPass: string) => {
+  const performLogin = async (loginIdentifier: string, loginPass: string) => {
     if (isSubmitting) return;
-    setEmail(loginEmail);
+    setIdentifier(loginIdentifier);
     setPassword(loginPass);
     setIsSubmitting(true);
 
     try {
-      const loggedInUser = await login(loginEmail, loginPass);
+      const loggedInUser = await login(loginIdentifier, loginPass);
       const roleRoutes: Record<string, string> = {
         student: "/student",
         proctor: "/proctor",
@@ -56,7 +56,7 @@ export default function LoginRedesign() {
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    await performLogin(email, password);
+    await performLogin(identifier, password);
   };
 
   return (
@@ -68,7 +68,7 @@ export default function LoginRedesign() {
           Sign in to SARAS
         </h2>
         <p className="mt-1.5 text-sm text-[#667085]">
-          Enter your institutional credentials to access your assessment dashboard.
+          Students use their student number. Proctors and administrators use institutional email.
         </p>
       </header>
 
@@ -78,24 +78,23 @@ export default function LoginRedesign() {
       >
         <div>
           <label
-            htmlFor="institutional-email"
+            htmlFor="account-identifier"
             className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#475569]"
           >
-            Institutional Email
+            Student number or institutional email
           </label>
           <div className="relative">
-            <Mail
+            <IdCard
               aria-hidden="true"
               className="absolute left-3.5 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#94A3B8]"
             />
             <input
-              id="institutional-email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={event => setEmail(event.target.value)}
-              placeholder="yourname@smccnasipit.edu.ph"
+              id="account-identifier"
+              name="identifier"
+              type="text"
+              autoComplete="username"
+              value={identifier}
+              onChange={event => setIdentifier(event.target.value)}
               className="h-11 w-full rounded-xl border border-[#E4E7EE] bg-white pl-10 pr-4 text-sm text-[#1D2433] outline-none transition-all placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20"
               required
             />
@@ -133,7 +132,6 @@ export default function LoginRedesign() {
               autoComplete="current-password"
               value={password}
               onChange={event => setPassword(event.target.value)}
-              placeholder="Enter your password"
               className="h-11 w-full rounded-xl border border-[#E4E7EE] bg-white pl-10 pr-11 text-sm text-[#1D2433] outline-none transition-all placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20"
               required
             />

@@ -218,9 +218,9 @@ class FileParserService
 
         $language = $langMap[$ext] ?? 'python';
 
-        $functionCount = preg_match_all('/\b(def|function|public|private|protected)\s+([a-zA-Z0-9_]+)\s*\(/i', $content, $fnMatches);
+        $functionCount = preg_match_all('/\b(def|function|public|private|protected|int|void|float|double|char|long|bool|static)\s+([a-zA-Z0-9_]+)\s*\(/i', $content, $fnMatches);
         $classCount    = preg_match_all('/\bclass\s+([a-zA-Z0-9_]+)/i', $content, $classMatches);
-        $importCount   = preg_match_all('/^\s*(import|from|require|include|use)\s+/m', $content);
+        $importCount   = preg_match_all('/^\s*(import|from|require|include|use|#include)\s+/m', $content);
 
         return [
             'content'         => $content,
@@ -231,6 +231,149 @@ class FileParserService
             'class_count'     => $classCount ?: 0,
             'classes_found'   => !empty($classMatches[1]) ? array_values(array_unique($classMatches[1])) : [],
             'import_count'    => $importCount ?: 0,
+        ];
+    }
+
+    /**
+     * Parse multiple web development project files directly.
+     * Inspects HTML, CSS, JavaScript, PHP, and SQL components.
+     *
+     * @param array $filePaths Array of file paths
+     * @return array Telemetry and structural diagnostics
+     */
+    public function parseWebProjectFiles(array $filePaths): array
+    {
+        $manifest = [
+            'html'  => [],
+            'css'   => [],
+            'js'    => [],
+            'php'   => [],
+            'sql'   => [],
+            'other' => [],
+        ];
+
+        $htmlStats = [
+            'has_html'     => false,
+            'file_count'   => 0,
+            'has_form'     => false,
+            'has_inputs'   => false,
+            'has_table'    => false,
+            'has_semantic' => false,
+        ];
+
+        $cssStats = [
+            'has_css'        => false,
+            'file_count'     => 0,
+            'has_responsive' => false,
+            'has_flex_grid'  => false,
+            'rule_count'     => 0,
+        ];
+
+        $jsStats = [
+            'has_js'         => false,
+            'file_count'     => 0,
+            'has_events'     => false,
+            'has_dom'        => false,
+            'function_count' => 0,
+        ];
+
+        $phpStats = [
+            'has_php'         => false,
+            'file_count'      => 0,
+            'syntax_valid'    => true,
+            'syntax_errors'   => [],
+            'handles_request' => false,
+            'has_session'     => false,
+            'db_operations'   => false,
+        ];
+
+        $sqlStats = [
+            'has_sql'        => false,
+            'file_count'     => 0,
+            'tables_created' => [],
+            'has_queries'    => false,
+        ];
+
+        $combinedContent = '';
+
+        foreach ($filePaths as $filePath) {
+            $absPath = $this->resolvePath($filePath);
+            if (!file_exists($absPath)) {
+                continue;
+            }
+
+            $fileName = basename($absPath);
+            $ext = strtolower(pathinfo($absPath, PATHINFO_EXTENSION));
+            $content = @file_get_contents($absPath) ?: '';
+            $combinedContent .= "\n--- FILE: {$fileName} ---\n" . substr($content, 0, 4000);
+
+            if (in_array($ext, ['html', 'htm'])) {
+                $manifest['html'][] = $fileName;
+                $htmlStats['has_html'] = true;
+                $htmlStats['file_count']++;
+                if (stripos($content, '<form') !== false) $htmlStats['has_form'] = true;
+                if (preg_match('/<(input|select|textarea|button)/i', $content)) $htmlStats['has_inputs'] = true;
+                if (stripos($content, '<table') !== false) $htmlStats['has_table'] = true;
+                if (preg_match('/<(header|nav|main|footer|section|article|aside)/i', $content)) $htmlStats['has_semantic'] = true;
+            } elseif ($ext === 'css') {
+                $manifest['css'][] = $fileName;
+                $cssStats['has_css'] = true;
+                $cssStats['file_count']++;
+                if (stripos($content, '@media') !== false) $cssStats['has_responsive'] = true;
+                if (preg_match('/display\s*:\s*(flex|grid)/i', $content)) $cssStats['has_flex_grid'] = true;
+                $cssStats['rule_count'] += preg_match_all('/\{[^}]+\}/', $content);
+            } elseif ($ext === 'js') {
+                $manifest['js'][] = $fileName;
+                $jsStats['has_js'] = true;
+                $jsStats['file_count']++;
+                if (preg_match('/(addEventListener|onclick|onsubmit|onchange)/i', $content)) $jsStats['has_events'] = true;
+                if (preg_match('/(querySelector|getElementById|getElementsBy)/i', $content)) $jsStats['has_dom'] = true;
+                $jsStats['function_count'] += preg_match_all('/(function\s+\w+|\w+\s*=\s*function|\([^)]*\)\s*=>)/', $content);
+            } elseif ($ext === 'php') {
+                $manifest['php'][] = $fileName;
+                $phpStats['has_php'] = true;
+                $phpStats['file_count']++;
+
+                if (stripos($content, '<form') !== false) $htmlStats['has_form'] = true;
+                if (preg_match('/<(input|select|textarea|button)/i', $content)) $htmlStats['has_inputs'] = true;
+                if (stripos($content, '<table') !== false) $htmlStats['has_table'] = true;
+
+                if (preg_match('/\$_(POST|GET|REQUEST)/', $content)) $phpStats['handles_request'] = true;
+                if (stripos($content, 'session_start') !== false || stripos($content, '$_SESSION') !== false) $phpStats['has_session'] = true;
+                if (preg_match('/(mysqli|PDO|mysqli_connect|mysqli_query|->prepare|->query)/i', $content)) $phpStats['db_operations'] = true;
+
+                $output = [];
+                $returnCode = 0;
+                @exec('php -l ' . escapeshellarg($absPath) . ' 2>&1', $output, $returnCode);
+                if ($returnCode !== 0) {
+                    $phpStats['syntax_valid'] = false;
+                    $phpStats['syntax_errors'][] = $fileName . ': ' . implode(' ', $output);
+                }
+            } elseif ($ext === 'sql') {
+                $manifest['sql'][] = $fileName;
+                $sqlStats['has_sql'] = true;
+                $sqlStats['file_count']++;
+                preg_match_all('/CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:[`"\[]?([a-zA-Z0-9_]+)[`"\]]?)/i', $content, $tMatches);
+                if (!empty($tMatches[1])) {
+                    $sqlStats['tables_created'] = array_values(array_unique(array_map('strtolower', $tMatches[1])));
+                }
+                if (preg_match('/\b(SELECT|INSERT|UPDATE|DELETE)\b/i', $content)) {
+                    $sqlStats['has_queries'] = true;
+                }
+            } else {
+                $manifest['other'][] = $fileName;
+            }
+        }
+
+        return [
+            'manifest'         => $manifest,
+            'total_files'      => count($filePaths),
+            'html'             => $htmlStats,
+            'css'              => $cssStats,
+            'js'               => $jsStats,
+            'php'              => $phpStats,
+            'sql'              => $sqlStats,
+            'combined_preview' => substr($combinedContent, 0, 8000),
         ];
     }
 
@@ -284,11 +427,31 @@ class FileParserService
         if (file_exists($filePath)) {
             return $filePath;
         }
-        $storagePath = Storage::path($filePath);
-        if (file_exists($storagePath)) {
-            return $storagePath;
+        try {
+            $storagePath = Storage::path($filePath);
+            if (file_exists($storagePath)) {
+                return $storagePath;
+            }
+        } catch (\Throwable) {}
+
+        // Check storage/app/private/ (Laravel 11 default local disk location)
+        $privatePath = storage_path('app/private/' . ltrim($filePath, '/\\'));
+        if (file_exists($privatePath)) {
+            return $privatePath;
         }
-        $appPath = storage_path('app/' . ltrim($filePath, '/'));
+
+        // If an absolute path with storage/app/ was passed, try private/
+        $normalized = str_replace('\\', '/', $filePath);
+        if (str_contains($normalized, 'storage/app/')) {
+            $parts = explode('storage/app/', $normalized);
+            $relative = $parts[1] ?? '';
+            $checkPrivate = storage_path('app/private/' . ltrim($relative, '/'));
+            if (file_exists($checkPrivate)) {
+                return $checkPrivate;
+            }
+        }
+
+        $appPath = storage_path('app/' . ltrim($filePath, '/\\'));
         if (file_exists($appPath)) {
             return $appPath;
         }
@@ -541,14 +704,8 @@ class FileParserService
             $styleName = $styleNames[$styleId] ?? ($styleId !== '' ? $styleId : 'Normal');
             $stylesUsed[] = $styleName;
 
-            if (stripos($styleName, 'heading') !== false || stripos($styleId, 'heading') !== false) {
-                $headings[] = [
-                    'level' => $this->docxHeadingLabel($styleName !== '' ? $styleName : $styleId),
-                    'text'  => $text,
-                ];
-            }
-
             $bold = false;
+            $sizes = [];
             foreach ($xpath->query('./w:r', $p) as $run) {
                 /** @var \DOMElement $run */
                 $runText = '';
@@ -571,14 +728,13 @@ class FileParserService
                         $bold = true;
                     }
                 }
-            }
 
-            $sizes = [];
-            foreach ($xpath->query('./w:r/w:rPr/w:sz', $p) as $sizeNode) {
-                /** @var \DOMElement $sizeNode */
-                $halfPoints = (int) $sizeNode->getAttribute('w:val');
-                if ($halfPoints > 0) {
-                    $sizes[] = $halfPoints / 2;
+                $sizeNode = $xpath->query('./w:rPr/w:sz', $run)->item(0);
+                if ($sizeNode instanceof \DOMElement) {
+                    $halfPoints = (int) $sizeNode->getAttribute('w:val');
+                    if ($halfPoints > 0) {
+                        $sizes[] = $halfPoints / 2;
+                    }
                 }
             }
 
@@ -588,6 +744,16 @@ class FileParserService
                 'bold'       => $bold,
                 'font_sizes' => array_values(array_unique($sizes)),
             ];
+
+            $isHeadingStyle = stripos($styleName, 'heading') !== false || stripos($styleId, 'heading') !== false;
+            $isVisualHeading = $bold && !empty($sizes) && max($sizes) >= 13 && strlen($text) < 120 && !str_ends_with($text, '.');
+            if ($isHeadingStyle || $isVisualHeading) {
+                $headings[] = [
+                    'level' => $isHeadingStyle ? $this->docxHeadingLabel($styleName !== '' ? $styleName : $styleId) : 'Heading',
+                    'text'  => $text,
+                ];
+            }
+
             $allText[] = $text;
         }
 
