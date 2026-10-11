@@ -33,7 +33,7 @@ export default function LoginRedesign() {
       const loggedInUser = await login(loginEmail, loginPass);
       const roleRoutes: Record<string, string> = {
         student: "/student",
-        faculty: "/faculty",
+        proctor: "/proctor",
         admin: "/admin",
       };
       const destination = roleRoutes[loggedInUser?.role];
@@ -176,7 +176,7 @@ export default function LoginRedesign() {
         <div className="grid grid-cols-3 gap-1.5">
           <button
             type="button"
-            onClick={() => performLogin("student@smccnasipit.edu.ph", "student123")}
+            onClick={() => performLogin("2022-01438", "student123")}
             className="rounded-lg border border-[#E4E7EE] bg-white px-2 py-1.5 text-center text-xs font-semibold text-[#1D2433] shadow-xs hover:border-[#2A4AA8] hover:text-[#2A4AA8] transition-colors"
           >
             Student
