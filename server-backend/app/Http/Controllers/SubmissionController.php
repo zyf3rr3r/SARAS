@@ -14,6 +14,7 @@ use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
+use App\Services\FileParserService;
 
 class SubmissionController extends Controller
 {
@@ -191,12 +192,84 @@ class SubmissionController extends Controller
         return response()->json($submission->files);
     }
 
-    public function downloadFile($id, $fileId)
+    public function downloadFile(Request $request, $id, $fileId)
     {
         $submission = Submission::findOrFail($id);
         ProctorAccess::requireSubmission(auth('api')->user(), $submission);
         $file = SubmissionFile::where('submission_id', $id)->findOrFail($fileId);
+
+        if (!Storage::exists($file->file_path)) {
+            abort(404, 'File not found on storage server.');
+        }
+
+        if ($request->boolean('preview') || $request->query('disposition') === 'inline') {
+            $ext = strtolower(pathinfo($file->original_name, PATHINFO_EXTENSION));
+            $textExtensions = [
+                'c', 'h', 'cpp', 'cc', 'java', 'py', 'sql', 'js', 'jsx',
+                'ts', 'tsx', 'php', 'html', 'htm', 'css', 'json', 'xml',
+                'txt', 'md', 'csv', 'yaml', 'yml'
+            ];
+
+            if (in_array($ext, $textExtensions, true)) {
+                $mimeType = 'text/plain; charset=utf-8';
+            } elseif ($ext === 'pdf') {
+                $mimeType = 'application/pdf';
+            } elseif (in_array($ext, ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'], true)) {
+                $mimeType = Storage::mimeType($file->file_path) ?: 'image/' . ($ext === 'svg' ? 'svg+xml' : $ext);
+            } else {
+                $mimeType = Storage::mimeType($file->file_path) ?: 'application/octet-stream';
+            }
+
+            return Storage::response($file->file_path, $file->original_name, [
+                'Content-Type' => $mimeType,
+                'Content-Disposition' => 'inline; filename="' . addslashes($file->original_name) . '"',
+            ]);
+        }
+
         return Storage::download($file->file_path, $file->original_name);
+    }
+
+    /**
+     * Parse and inspect office deliverables (Word DOCX, Excel XLSX, CSV) for in-system review.
+     */
+    public function inspectFile(Request $request, $id, $fileId, FileParserService $parser)
+    {
+        $submission = Submission::findOrFail($id);
+        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
+        $file = SubmissionFile::where('submission_id', $id)->findOrFail($fileId);
+
+        if (!Storage::exists($file->file_path)) {
+            abort(404, 'File not found on storage server.');
+        }
+
+        $fullPath = Storage::path($file->file_path);
+        $ext = strtolower(pathinfo($file->original_name, PATHINFO_EXTENSION));
+
+        if (in_array($ext, ['docx', 'doc'])) {
+            $data = $parser->parseDocxForPreview($fullPath);
+            return response()->json([
+                'type'      => 'docx',
+                'file_name' => $file->original_name,
+                'file_size' => $file->file_size,
+                'data'      => $data,
+            ]);
+        }
+
+        if (in_array($ext, ['xlsx', 'xls', 'csv'])) {
+            $data = $parser->parseXlsxForPreview($fullPath);
+            return response()->json([
+                'type'      => 'xlsx',
+                'file_name' => $file->original_name,
+                'file_size' => $file->file_size,
+                'data'      => $data,
+            ]);
+        }
+
+        return response()->json([
+            'type'      => 'unsupported',
+            'file_name' => $file->original_name,
+            'file_size' => $file->file_size,
+        ]);
     }
 
     /**

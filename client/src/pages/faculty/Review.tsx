@@ -9,6 +9,8 @@ import { proctorApi, gradingApi, submissionsApi, resultsApi } from "@/api/servic
 import { Link, useLocation, useSearchParams } from "wouter";
 import {
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   Download,
   FileText,
   Loader2,
@@ -20,6 +22,7 @@ import {
   X,
   Clock,
   User,
+  Users,
   ShieldCheck,
   Cpu,
   ArrowRight,
@@ -28,10 +31,13 @@ import {
   AlertTriangle,
   ArrowLeft,
   Send,
+  Eye,
+  Search,
 } from "lucide-react";
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, Fragment } from "react";
 import { toast } from "sonner";
 import { downloadBlob } from "@/lib/utils";
+import FilePreviewModal from "@/components/saras/FilePreviewModal";
 
 const DOMAIN_FILTER_OPTIONS = [
   { key: "all", label: "All" },
@@ -70,16 +76,149 @@ export default function FacultyReview() {
   const [releasingResults, setReleasingResults] = useState(false);
   const [downloadingFullPdf, setDownloadingFullPdf] = useState(false);
   const [activeQueueFilter, setActiveQueueFilter] = useState<string>("all");
+  const [evaluationFilter, setEvaluationFilter] = useState<"all" | "pending" | "evaluated">("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [expandedCandidateIds, setExpandedCandidateIds] = useState<Set<string | number>>(new Set());
+  const [previewFile, setPreviewFile] = useState<any | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+
+  const isSubmissionEvaluated = useCallback((item: any) => {
+    return item?.status === "graded" || item?.status === "confirmed" || Boolean(item?.final_score?.confirmed_at);
+  }, []);
+
+  const candidateGroups = useMemo<any[]>(() => {
+    const map = new Map<string | number, { student: any; submissions: any[] }>();
+
+    for (const item of queue) {
+      const key = item.student?.id ?? item.student_id ?? `sub-${item.id}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          student: item.student || { id: item.student_id, name: "Student Candidate" },
+          submissions: [],
+        });
+      }
+      map.get(key)!.submissions.push(item);
+    }
+
+    const groups: any[] = [];
+
+    for (const [studentId, data] of map.entries()) {
+      const subs = data.submissions;
+      const total = subs.length;
+
+      let evaluatedCount = 0;
+      let officialScoresTotal = 0;
+      let officialScoresCount = 0;
+      let provisionalScoresTotal = 0;
+      let provisionalScoresCount = 0;
+
+      for (const sub of subs) {
+        const isEval = isSubmissionEvaluated(sub);
+        if (isEval) {
+          evaluatedCount++;
+          const officialScore = sub.final_score?.final_score ?? sub.final_score?.faculty_score ?? sub.final_score?.proctor_score;
+          if (officialScore != null && !isNaN(Number(officialScore))) {
+            officialScoresTotal += Number(officialScore);
+            officialScoresCount++;
+          }
+        }
+        if (sub.ai_assessment?.score != null && !isNaN(Number(sub.ai_assessment.score))) {
+          provisionalScoresTotal += Number(sub.ai_assessment.score);
+          provisionalScoresCount++;
+        }
+      }
+
+      const pendingCount = total - evaluatedCount;
+
+      groups.push({
+        studentId,
+        student: data.student,
+        submissions: subs,
+        totalDomains: total,
+        evaluatedDomains: evaluatedCount,
+        pendingDomains: pendingCount,
+        officialAvgScore: officialScoresCount > 0 ? Math.round((officialScoresTotal / officialScoresCount) * 10) / 10 : null,
+        provisionalAvgScore: provisionalScoresCount > 0 ? Math.round((provisionalScoresTotal / provisionalScoresCount) * 10) / 10 : null,
+      });
+    }
+
+    return groups.sort((a, b) => {
+      if (a.pendingDomains > 0 && b.pendingDomains === 0) return -1;
+      if (a.pendingDomains === 0 && b.pendingDomains > 0) return 1;
+      const nameA = a.student?.name || "";
+      const nameB = b.student?.name || "";
+      return nameA.localeCompare(nameB);
+    });
+  }, [queue, isSubmissionEvaluated]);
+
+  const pendingCandidatesCount = useMemo(() => {
+    return candidateGroups.filter((c) => c.pendingDomains > 0).length;
+  }, [candidateGroups]);
+
+  const evaluatedCandidatesCount = useMemo(() => {
+    return candidateGroups.filter((c) => c.pendingDomains === 0).length;
+  }, [candidateGroups]);
 
   const domainCounts = useMemo(() => {
-    const counts: Record<string, number> = { all: queue.length };
-    for (const item of queue) {
-      if (item.skill_area) {
-        counts[item.skill_area] = (counts[item.skill_area] || 0) + 1;
+    const subset =
+      evaluationFilter === "all"
+        ? candidateGroups
+        : candidateGroups.filter((c) =>
+            evaluationFilter === "evaluated" ? c.pendingDomains === 0 : c.pendingDomains > 0
+          );
+
+    const counts: Record<string, number> = { all: subset.length };
+    for (const c of subset) {
+      const domainsTaken = new Set(c.submissions.map((s: any) => s.skill_area));
+      for (const domain of domainsTaken) {
+        if (domain) {
+          counts[domain as string] = (counts[domain as string] || 0) + 1;
+        }
       }
     }
     return counts;
-  }, [queue]);
+  }, [candidateGroups, evaluationFilter]);
+
+  const filteredCandidates = useMemo(() => {
+    return candidateGroups.filter((c) => {
+      if (evaluationFilter === "pending" && c.pendingDomains === 0) return false;
+      if (evaluationFilter === "evaluated" && c.pendingDomains > 0) return false;
+      if (activeQueueFilter !== "all") {
+        const hasDomain = c.submissions.some((s: any) => s.skill_area === activeQueueFilter);
+        if (!hasDomain) return false;
+      }
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase().trim();
+        const name = (c.student?.name || "").toLowerCase();
+        const email = (c.student?.email || "").toLowerCase();
+        const sId = String(c.student?.id || "").toLowerCase();
+        if (!name.includes(q) && !email.includes(q) && !sId.includes(q)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [candidateGroups, evaluationFilter, activeQueueFilter, searchQuery]);
+
+  const toggleCandidateExpand = useCallback((studentId: string | number) => {
+    setExpandedCandidateIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(studentId)) {
+        next.delete(studentId);
+      } else {
+        next.add(studentId);
+      }
+      return next;
+    });
+  }, []);
+
+  const expandAll = useCallback(() => {
+    setExpandedCandidateIds(new Set(filteredCandidates.map((c) => c.studentId)));
+  }, [filteredCandidates]);
+
+  const collapseAll = useCallback(() => {
+    setExpandedCandidateIds(new Set());
+  }, []);
 
   useEffect(() => {
     const qId = searchParams.get("id") || (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("id") : null);
@@ -97,9 +236,14 @@ export default function FacultyReview() {
 
   const handleSelectSubmission = useCallback((id: string | number) => {
     const strId = String(id);
+    const foundSub = queue.find((q) => String(q.id) === strId);
+    if (foundSub) {
+      const studentKey = foundSub.student?.id ?? foundSub.student_id ?? `sub-${foundSub.id}`;
+      setExpandedCandidateIds((prev) => new Set(prev).add(studentKey));
+    }
     setSubmissionId(strId);
     setSearchParams({ id: strId });
-  }, [setSearchParams]);
+  }, [queue, setSearchParams]);
 
   const handleBackToQueue = useCallback(() => {
     setSubmissionId(null);
@@ -288,11 +432,6 @@ export default function FacultyReview() {
 
   // REVIEW QUEUE VIEW
   if (!submissionId) {
-    const filteredQueue =
-      activeQueueFilter === "all"
-        ? queue
-        : queue.filter(q => q.skill_area === activeQueueFilter);
-
     return (
       <AppShell role="proctor" title="Proctor Review Queue">
         <div className="space-y-6">
@@ -302,144 +441,489 @@ export default function FacultyReview() {
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-                    Candidate Submissions for Evaluation
+                    Candidate Evaluation Roster
                   </h2>
                   <span className="rounded-full bg-[#10B981]/25 px-2.5 py-0.5 text-xs font-bold text-[#34D399] border border-[#10B981]/40">
-                    Active Queue
+                    Proctor Queue
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-white/75 max-w-2xl">
-                  Review deterministic execution test evidence, inspect AI rubric assessments, and record official proctor grades.
+                  Select any candidate to expand and inspect their submitted domains, review AI test evidence, and record or modify official scores.
                 </p>
               </div>
 
               <div className="hidden lg:flex items-center gap-2 rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-xs font-semibold text-white/90 shrink-0">
-                <span className="h-2 w-2 rounded-full bg-[#34D399]" />
-                <span>{queue.length} Submissions in Queue</span>
+                <Users size={14} className="text-[#93C5FD]" />
+                <span>{candidateGroups.length} Examinees ({queue.length} Domain Submissions)</span>
               </div>
             </div>
 
-            {/* Dedicated Domain Filter Bar */}
-            <div className="border-t border-white/15 pt-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
-              <div className="flex items-center gap-2 text-xs font-bold text-white/90 shrink-0">
-                <Filter size={14} className="text-[#93C5FD]" />
-                <span>Domain:</span>
-              </div>
+            {/* Evaluation Status & Domain Filter Bars */}
+            <div className="border-t border-white/15 pt-3.5 space-y-3">
+              {/* Review Status Filter */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2 text-xs font-bold text-white/90 shrink-0">
+                  <CheckCircle2 size={14} className="text-[#34D399]" />
+                  <span>Review Status:</span>
+                </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 p-1 shadow-2xs backdrop-blur-xs w-full md:w-auto">
-                {DOMAIN_FILTER_OPTIONS.map((opt) => {
-                  const isActive = activeQueueFilter === opt.key;
-                  const count = domainCounts[opt.key] ?? 0;
-                  return (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      onClick={() => setActiveQueueFilter(opt.key)}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
-                        isActive
-                          ? "bg-white text-[#1E3576] shadow-xs font-bold"
-                          : "text-white/80 hover:text-white hover:bg-white/10"
+                <div className="flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 p-1 shadow-2xs backdrop-blur-xs overflow-x-auto no-scrollbar w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={() => setEvaluationFilter("all")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                      evaluationFilter === "all"
+                        ? "bg-white text-[#1E3576] shadow-xs font-bold"
+                        : "text-white/80 hover:text-white hover:bg-white/10"
+                    }`}
+                  >
+                    <span>All Candidates</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold ${
+                        evaluationFilter === "all"
+                          ? "bg-[#1E3576]/10 text-[#1E3576]"
+                          : "bg-white/15 text-white/90"
                       }`}
                     >
-                      {opt.key !== "all" && (
-                        <div className="flex h-4 w-4 items-center justify-center rounded bg-white p-0.5 shrink-0 shadow-2xs">
-                          <SkillIcon skill={opt.key} className="h-3 w-3 object-contain" />
-                        </div>
-                      )}
-                      <span>{opt.label}</span>
-                      <span
-                        className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold ${
+                      {candidateGroups.length}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setEvaluationFilter("pending")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                      evaluationFilter === "pending"
+                        ? "bg-white text-[#1E3576] shadow-xs font-bold"
+                        : "text-white/80 hover:text-white hover:bg-white/10"
+                    }`}
+                  >
+                    <Clock size={12} className={evaluationFilter === "pending" ? "text-[#B45309]" : "text-amber-300"} />
+                    <span>Needs Evaluation</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold ${
+                        evaluationFilter === "pending"
+                          ? "bg-[#1E3576]/10 text-[#1E3576]"
+                          : "bg-white/15 text-white/90"
+                      }`}
+                    >
+                      {pendingCandidatesCount}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setEvaluationFilter("evaluated")}
+                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
+                      evaluationFilter === "evaluated"
+                        ? "bg-white text-[#1E3576] shadow-xs font-bold"
+                        : "text-white/80 hover:text-white hover:bg-white/10"
+                    }`}
+                  >
+                    <CheckCheck size={12} className={evaluationFilter === "evaluated" ? "text-[#0A6B0A]" : "text-emerald-300"} />
+                    <span>Fully Evaluated</span>
+                    <span
+                      className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold ${
+                        evaluationFilter === "evaluated"
+                          ? "bg-[#1E3576]/10 text-[#1E3576]"
+                          : "bg-white/15 text-white/90"
+                      }`}
+                    >
+                      {evaluatedCandidatesCount}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Dedicated Domain Filter Bar */}
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 pt-2 border-t border-white/10">
+                <div className="flex items-center gap-2 text-xs font-bold text-white/90 shrink-0">
+                  <Filter size={14} className="text-[#93C5FD]" />
+                  <span>Domain Filter:</span>
+                </div>
+
+                <div className="flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 p-1 shadow-2xs backdrop-blur-xs overflow-x-auto no-scrollbar w-full md:w-auto">
+                  {DOMAIN_FILTER_OPTIONS.map((opt) => {
+                    const isActive = activeQueueFilter === opt.key;
+                    const count = domainCounts[opt.key] ?? 0;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setActiveQueueFilter(opt.key)}
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                           isActive
-                            ? "bg-[#1E3576]/10 text-[#1E3576]"
-                            : "bg-white/15 text-white/90"
+                            ? "bg-white text-[#1E3576] shadow-xs font-bold"
+                            : "text-white/80 hover:text-white hover:bg-white/10"
                         }`}
                       >
-                        {count}
-                      </span>
-                    </button>
-                  );
-                })}
+                        {opt.key !== "all" && (
+                          <div className="flex h-4 w-4 items-center justify-center rounded bg-white p-0.5 shrink-0 shadow-2xs">
+                            <SkillIcon skill={opt.key} className="h-3 w-3 object-contain" />
+                          </div>
+                        )}
+                        <span>{opt.label}</span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] font-bold ${
+                            isActive
+                              ? "bg-[#1E3576]/10 text-[#1E3576]"
+                              : "bg-white/15 text-white/90"
+                          }`}
+                        >
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Queue Table */}
+          {/* Search & Bulk Expand Controls */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-md">
+              <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#94A3B8]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search examinee by name, email, or student ID..."
+                className="h-10 w-full rounded-xl border border-[#E4E7EE] bg-white pl-9 pr-8 text-xs text-[#1D2433] placeholder:text-[#94A3B8] transition-colors focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-[#94A3B8] hover:text-[#1D2433] cursor-pointer"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={() => {
+                  if (expandedCandidateIds.size > 0) {
+                    collapseAll();
+                  } else {
+                    expandAll();
+                  }
+                }}
+                className="inline-flex min-h-[38px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-lg border border-[#E4E7EE] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#475569] hover:bg-[#F8FAFC] shadow-2xs transition-colors cursor-pointer"
+              >
+                {expandedCandidateIds.size > 0 ? (
+                  <>
+                    <ChevronUp size={14} className="text-[#2A4AA8]" />
+                    <span>Collapse All</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown size={14} className="text-[#2A4AA8]" />
+                    <span>Expand All</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Candidate Table */}
           <div className="overflow-hidden rounded-2xl border border-[#E4E7EE] bg-white shadow-xs">
-            {filteredQueue.length === 0 ? (
+            {filteredCandidates.length === 0 ? (
               <div className="py-16 text-center">
                 <CheckCheck size={36} className="mx-auto text-[#0A6B0A] mb-3" />
-                <h3 className="text-base font-bold text-[#1D2433]">Evaluation Queue Clear</h3>
+                <h3 className="text-base font-bold text-[#1D2433]">
+                  {searchQuery
+                    ? "No Matching Candidates"
+                    : evaluationFilter === "evaluated"
+                    ? "No Evaluated Candidates Yet"
+                    : evaluationFilter === "pending"
+                    ? "Evaluation Queue Clear"
+                    : "No Candidates Found"}
+                </h3>
                 <p className="mt-1 text-xs text-[#64748B]">
-                  All candidate submissions in this domain have been evaluated and confirmed.
+                  {searchQuery
+                    ? "Try adjusting your search query or clearing the active domain filter."
+                    : evaluationFilter === "evaluated"
+                    ? "Candidates whose domains have been fully evaluated will appear here."
+                    : evaluationFilter === "pending"
+                    ? "All candidate domain submissions have been evaluated and confirmed."
+                    : "No candidate submissions match your active filter criteria."}
                 </p>
               </div>
             ) : (
               <div className="overflow-x-auto w-full min-w-0">
-                <table className="w-full min-w-[620px] text-left text-xs">
+                <table className="w-full min-w-[760px] text-left text-xs">
                   <thead>
                     <tr className="border-b border-[#E4E7EE] bg-[#F8FAFC] text-xs font-bold text-[#64748B] uppercase tracking-wider">
-                      <th className="px-5 py-3.5">Candidate</th>
-                      <th className="px-4 py-3.5">Domain</th>
-                      <th className="px-4 py-3.5">Provisional Score</th>
-                      <th className="px-4 py-3.5">AI Confidence</th>
+                      <th className="px-5 py-3.5">Candidate Examinee</th>
+                      <th className="px-4 py-3.5">Submitted Domains</th>
+                      <th className="px-4 py-3.5">Evaluation Progress</th>
+                      <th className="px-4 py-3.5">Grade</th>
                       <th className="px-4 py-3.5">Status</th>
-                      <th className="px-5 py-3.5 text-right">Action</th>
+                      <th className="px-5 py-3.5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E4E7EE]">
-                    {filteredQueue.map(item => (
-                      <tr key={item.id} className="hover:bg-[#F8FAFC] transition-colors">
-                        <td className="px-5 py-3.5">
-                          <div className="flex items-center gap-3">
-                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#2A4AA8]/10 text-xs font-bold text-[#2A4AA8]">
-                              {item.student?.name?.charAt(0) ?? "S"}
-                            </div>
-                            <div>
-                              <div className="font-bold text-[#1D2433]">
-                                {item.student?.name ?? "Student"}
-                              </div>
-                              <div className="text-xs text-[#64748B]">
-                                {item.student?.email ?? `Candidate #${item.id}`}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <div className="flex items-center gap-2">
-                            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-white border border-[#E4E7EE] p-1 shrink-0 shadow-2xs">
-                              <SkillIcon skill={item.skill_area} className="h-5 w-5 object-contain" />
-                            </div>
-                            <span className="font-medium text-[#475569]">
-                              {formatDomainName(item.skill_area)}
-                            </span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <div className="font-mono font-bold text-sm text-[#1D2433] tabular-nums">
-                            {item.ai_assessment?.score ?? "-"}{" "}
-                            <span className="text-xs font-normal text-[#94A3B8]">/ 100</span>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <div className="font-mono text-xs font-semibold text-[#64748B] tabular-nums">
-                            {item.ai_assessment?.confidence ? `${item.ai_assessment.confidence}%` : "-"}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <StatusChip status={item.status} />
-                        </td>
-                        <td className="px-5 py-3.5 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleSelectSubmission(item.id)}
-                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#2A4AA8] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-[#1E3576] transition-colors cursor-pointer"
+                    {filteredCandidates.map((c) => {
+                      const isExpanded = expandedCandidateIds.has(c.studentId);
+
+                      return (
+                        <Fragment key={c.studentId}>
+                          {/* Main Candidate Row */}
+                          <tr
+                            onClick={() => toggleCandidateExpand(c.studentId)}
+                            className={`transition-colors cursor-pointer ${
+                              isExpanded ? "bg-[#F8FAFC]/90" : "hover:bg-[#F8FAFC]/60"
+                            }`}
                           >
-                            <span>Evaluate</span>
-                            <ArrowRight size={13} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                            {/* Col 1: Candidate Examinee */}
+                            <td className="px-5 py-4 whitespace-nowrap">
+                              <div className="flex items-center gap-3">
+                                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2A4AA8]/10 text-sm font-bold text-[#2A4AA8] shrink-0">
+                                  {c.student?.name?.charAt(0) ?? "S"}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="font-bold text-[#1D2433] text-sm truncate">
+                                    {c.student?.name ?? "Student Candidate"}
+                                  </div>
+                                  <div className="text-xs text-[#64748B] whitespace-nowrap">
+                                    {c.student?.email || `Student ID: ${c.studentId}`}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
+
+                            {/* Col 2: Submitted Domains */}
+                            <td className="px-4 py-4">
+                              <div className="flex flex-wrap items-center gap-1.5 max-w-sm">
+                                {c.submissions.map((sub: any) => (
+                                  <span
+                                    key={sub.id}
+                                    title={formatDomainName(sub.skill_area)}
+                                    className="inline-flex items-center gap-1 rounded-md border border-[#E4E7EE] bg-white px-2 py-0.5 text-[11px] font-medium text-[#475569] shadow-2xs whitespace-nowrap"
+                                  >
+                                    <SkillIcon skill={sub.skill_area} className="h-3 w-3 object-contain shrink-0" />
+                                    <span className="capitalize">{sub.skill_area?.replace(/_/g, " ")}</span>
+                                  </span>
+                                ))}
+                              </div>
+                            </td>
+
+                            {/* Col 3: Evaluation Progress */}
+                            <td className="px-4 py-4 whitespace-nowrap">
+                              {c.pendingDomains === 0 ? (
+                                <div className="flex items-center gap-1.5 text-xs font-bold text-[#0A6B0A]">
+                                  <CheckCheck size={15} className="text-[#0A6B0A] shrink-0" />
+                                  <span>{c.totalDomains} of {c.totalDomains} Evaluated</span>
+                                </div>
+                              ) : (
+                                <div className="space-y-1">
+                                  <div className="flex items-center gap-1.5 text-xs font-semibold text-[#B45309]">
+                                    <Clock size={13} className="shrink-0" />
+                                    <span>{c.evaluatedDomains} of {c.totalDomains} Evaluated</span>
+                                  </div>
+                                  <div className="h-1.5 w-24 bg-[#E4E7EE] rounded-full overflow-hidden">
+                                    <div
+                                      className="h-full bg-[#B45309] rounded-full"
+                                      style={{ width: `${(c.evaluatedDomains / c.totalDomains) * 100}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              )}
+                            </td>
+
+                            {/* Col 4: Grade */}
+                            <td className="px-4 py-4 whitespace-nowrap">
+                              {c.officialAvgScore != null ? (
+                                <div>
+                                  <div className="font-mono font-bold text-sm text-[#0A6B0A] tabular-nums">
+                                    {c.officialAvgScore} <span className="text-xs font-normal text-[#64748B]">/ 100</span>
+                                  </div>
+                                  <span className="text-[10px] font-semibold text-[#0A6B0A]">
+                                    Official Avg
+                                  </span>
+                                </div>
+                              ) : c.provisionalAvgScore != null ? (
+                                <div>
+                                  <div className="font-mono font-bold text-sm text-[#1D2433] tabular-nums">
+                                    {c.provisionalAvgScore} <span className="text-xs font-normal text-[#94A3B8]">/ 100</span>
+                                  </div>
+                                  <span className="text-[10px] text-[#64748B]">
+                                    AI Provisional
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-xs text-[#94A3B8]">-</span>
+                              )}
+                            </td>
+
+                            {/* Col 5: Status */}
+                            <td className="px-4 py-4 whitespace-nowrap">
+                              {c.pendingDomains === 0 ? (
+                                <StatusChip status="graded" label="Fully Graded" />
+                              ) : c.evaluatedDomains > 0 ? (
+                                <StatusChip status="provisional" label="In Progress" />
+                              ) : (
+                                <StatusChip status="pending" label="Pending Review" />
+                              )}
+                            </td>
+
+                            {/* Col 6: Actions */}
+                            <td className="px-5 py-4 text-right whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleCandidateExpand(c.studentId);
+                                }}
+                                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                                  isExpanded
+                                    ? "bg-[#1E3576] text-white shadow-xs"
+                                    : "border border-[#2A4AA8] bg-white text-[#2A4AA8] shadow-xs hover:bg-[#2A4AA8]/5"
+                                }`}
+                              >
+                                <span>{isExpanded ? "Hide Domains" : "Review Domains"}</span>
+                                {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                              </button>
+                            </td>
+                          </tr>
+
+                          {/* In-Place Expanded Sub-Table */}
+                          {isExpanded && (
+                            <tr className="bg-[#F8FAFC]">
+                              <td colSpan={6} className="px-4 sm:px-6 py-4 border-b border-[#E4E7EE]">
+                                <div className="rounded-2xl border border-[#CBD5E1] bg-white p-4 sm:p-5 shadow-2xs space-y-4">
+                                  {/* Expanded Header */}
+                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#E4E7EE] pb-3">
+                                    <div className="flex items-center gap-2.5">
+                                      <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#2A4AA8]/10 text-[#2A4AA8]">
+                                        <Sparkles size={15} />
+                                      </div>
+                                      <div>
+                                        <h4 className="font-bold text-sm text-[#1D2433]">
+                                          Domain Submissions for {c.student?.name}
+                                        </h4>
+                                        <p className="text-xs text-[#64748B]">
+                                          {c.evaluatedDomains} of {c.totalDomains} domains officially evaluated & confirmed. Click &ldquo;Review / Edit&rdquo; or &ldquo;Evaluate&rdquo; to open each domain workstation.
+                                        </p>
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-center gap-2">
+                                      <span className="text-xs font-semibold text-[#64748B]">
+                                        Examinee ID: <span className="font-mono text-[#1D2433]">{c.studentId}</span>
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  {/* Domains Table */}
+                                  <div className="overflow-x-auto">
+                                    <table className="w-full min-w-[580px] text-left text-xs">
+                                      <thead>
+                                        <tr className="border-b border-[#E4E7EE] bg-[#F8FAFC] text-[11px] font-bold text-[#64748B] uppercase tracking-wider">
+                                          <th className="py-2.5 px-3.5">Assessment Domain</th>
+                                          <th className="py-2.5 px-3">AI Provisional</th>
+                                          <th className="py-2.5 px-3">AI Confidence</th>
+                                          <th className="py-2.5 px-3">Official Grade</th>
+                                          <th className="py-2.5 px-3">Status</th>
+                                          <th className="py-2.5 px-3.5 text-right">Actions</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-[#E4E7EE]">
+                                        {c.submissions.map((sub: any) => {
+                                          const isSubEval = isSubmissionEvaluated(sub);
+                                          const officialScore = sub.final_score?.final_score ?? sub.final_score?.faculty_score ?? sub.final_score?.proctor_score;
+
+                                          return (
+                                            <tr key={sub.id} className="hover:bg-[#F8FAFC]/70 transition-colors">
+                                              <td className="py-3 px-3.5">
+                                                <div className="flex items-center gap-2.5">
+                                                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-white border border-[#E4E7EE] p-1 shrink-0 shadow-2xs">
+                                                    <SkillIcon skill={sub.skill_area} className="h-4.5 w-4.5 object-contain" />
+                                                  </div>
+                                                  <div>
+                                                    <div className="font-bold text-[#1D2433]">
+                                                      {formatDomainName(sub.skill_area)}
+                                                    </div>
+                                                    <div className="text-[11px] text-[#64748B]">
+                                                      Submission #{sub.id}
+                                                    </div>
+                                                  </div>
+                                                </div>
+                                              </td>
+
+                                              <td className="py-3 px-3">
+                                                <div className="font-mono font-bold text-xs text-[#1D2433] tabular-nums">
+                                                  {sub.ai_assessment?.score ?? "-"} <span className="text-[10px] font-normal text-[#94A3B8]">/ 100</span>
+                                                </div>
+                                              </td>
+
+                                              <td className="py-3 px-3 font-mono text-xs text-[#64748B] tabular-nums">
+                                                {sub.ai_assessment?.confidence ? `${sub.ai_assessment.confidence}%` : "-"}
+                                              </td>
+
+                                              <td className="py-3 px-3">
+                                                {isSubEval ? (
+                                                  <div>
+                                                    <div className="font-mono font-bold text-xs text-[#0A6B0A] tabular-nums">
+                                                      {officialScore != null ? officialScore : (sub.ai_assessment?.score ?? "-")}{" "}
+                                                      <span className="text-[10px] font-normal text-[#64748B]">/ 100</span>
+                                                    </div>
+                                                    <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-[#0A6B0A] bg-[#BFF5D9]/50 border border-[#0A6B0A]/20 rounded px-1.5 py-0.2 mt-0.5">
+                                                      <CheckCheck size={9} />
+                                                      Official Grade
+                                                    </span>
+                                                  </div>
+                                                ) : (
+                                                  <div>
+                                                    <span className="text-[11px] text-[#B45309] font-medium bg-[#FEF3C7] px-2 py-0.5 rounded border border-[#B45309]/20">
+                                                      Awaiting Grade
+                                                    </span>
+                                                  </div>
+                                                )}
+                                              </td>
+
+                                              <td className="py-3 px-3">
+                                                <StatusChip status={sub.status} />
+                                              </td>
+
+                                              <td className="py-3 px-3.5 text-right">
+                                                {isSubEval ? (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleSelectSubmission(sub.id)}
+                                                    className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-[#2A4AA8] bg-white px-3 py-1 text-xs font-semibold text-[#2A4AA8] shadow-xs hover:bg-[#2A4AA8]/10 transition-colors cursor-pointer"
+                                                  >
+                                                    <span>Review / Edit</span>
+                                                    <ArrowRight size={12} />
+                                                  </button>
+                                                ) : (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => handleSelectSubmission(sub.id)}
+                                                    className="inline-flex min-h-[32px] items-center gap-1.5 rounded-lg bg-[#2A4AA8] px-3 py-1 text-xs font-semibold text-white shadow-xs hover:bg-[#1E3576] transition-colors cursor-pointer"
+                                                  >
+                                                    <span>Evaluate</span>
+                                                    <ArrowRight size={12} />
+                                                  </button>
+                                                )}
+                                              </td>
+                                            </tr>
+                                          );
+                                        })}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -709,18 +1193,35 @@ export default function FacultyReview() {
                         </div>
                       </div>
 
-                      <button
-                        onClick={() => handleDownload(file)}
-                        disabled={downloading === file.id}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#E4E7EE] bg-white px-3 py-1.5 text-xs font-semibold text-[#2A4AA8] shadow-xs hover:bg-[#2A4AA8] hover:text-white disabled:opacity-50 transition-colors"
-                      >
-                        {downloading === file.id ? (
-                          <Loader2 size={13} className="animate-spin" />
-                        ) : (
-                          <Download size={13} />
-                        )}
-                        <span>Download</span>
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPreviewFile(file);
+                            setPreviewOpen(true);
+                          }}
+                          title="Open deliverable preview in the system"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#2A4AA8] bg-[#2A4AA8]/10 px-3 py-1.5 text-xs font-semibold text-[#2A4AA8] shadow-xs hover:bg-[#2A4AA8] hover:text-white transition-colors"
+                        >
+                          <Eye size={13} />
+                          <span>View</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleDownload(file)}
+                          disabled={downloading === file.id}
+                          title="Download deliverable file"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#E4E7EE] bg-white px-3 py-1.5 text-xs font-semibold text-[#475467] shadow-xs hover:bg-[#F8FAFC] disabled:opacity-50 transition-colors"
+                        >
+                          {downloading === file.id ? (
+                            <Loader2 size={13} className="animate-spin" />
+                          ) : (
+                            <Download size={13} />
+                          )}
+                          <span>Download</span>
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -843,6 +1344,14 @@ export default function FacultyReview() {
           </div>
         </div>
       </div>
+
+      <FilePreviewModal
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        file={previewFile}
+        submissionId={submissionId}
+        studentName={submission?.student?.name}
+      />
     </AppShell>
   );
 }

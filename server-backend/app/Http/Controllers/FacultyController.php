@@ -15,7 +15,18 @@ class FacultyController extends Controller
     {
         $query = ProctorAccess::submissionsFor(auth('api')->user())
             ->with('student', 'exam', 'aiAssessment', 'finalScore')
-            ->whereIn('status', ['submitted', 'grading_failed', 'provisional', 'flagged']);
+            ->whereIn('status', [
+                'submitted',
+                'queued',
+                'checking',
+                'checked',
+                'ai_grading',
+                'provisional',
+                'flagged',
+                'graded',
+                'confirmed',
+                'grading_failed',
+            ]);
 
         if ($request->filled('school_year_id')) {
             $query->whereHas('exam', function ($q) use ($request) {

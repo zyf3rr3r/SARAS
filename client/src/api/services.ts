@@ -229,6 +229,18 @@ export const submissionsApi = {
   files: (id: number) => api.get<SubmissionFile[]>(`/submissions/${id}/files`),
   downloadFile: (id: number, fileId: number) =>
     api.get(`/submissions/${id}/files/${fileId}`, { responseType: "blob" }),
+  previewFile: (id: number, fileId: number) =>
+    api.get(`/submissions/${id}/files/${fileId}`, {
+      params: { preview: 1 },
+      responseType: "blob",
+    }),
+  inspectFile: (id: number, fileId: number) =>
+    api.get<{
+      type: "docx" | "xlsx" | "unsupported";
+      file_name: string;
+      file_size: number;
+      data: any;
+    }>(`/submissions/${id}/files/${fileId}/inspect`),
   downloadPdf: (id: number) =>
     api.get(`/submissions/${id}/export-pdf`, { responseType: "blob" }),
 };

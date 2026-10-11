@@ -16,8 +16,9 @@ import {
   LayoutDashboard, Upload, ListChecks, Award, ClipboardCheck,
   SlidersHorizontal, BarChart3, DoorOpen, FolderCog, ScrollText,
   Search, LogOut, FileText, Menu, X, Users, ChevronDown, User, ShieldCheck,
+  PanelLeftClose, PanelLeft,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Link, useLocation } from "wouter";
 
 export type Role = "student" | "proctor" | "admin";
@@ -45,32 +46,46 @@ const nav: Record<Role, { label: string; path: string; icon: any }[]> = {
 };
 
 function SidebarContent({
-  role, userName, userSub, location, onNavigate, onSignOut,
+  role, userName, userSub, location, onNavigate, onSignOut, onCollapse,
 }: {
   role: Role; userName: string; userSub: string;
   location: string; onNavigate?: () => void; onSignOut: () => void;
+  onCollapse?: () => void;
 }) {
   const programSub = role === "student" ? "BS Information Technology · 4th Year" : userSub;
 
   return (
     <div className="flex h-full flex-col">
-      {/* Brand */}
-      <div className="flex items-center gap-3 border-b border-white/10 px-5 py-5">
-        <img
-          src={SARAS_MARK}
-          alt="SARAS Brand Mark"
-          className="h-10 w-10 shrink-0 object-contain"
-        />
-        <div>
-          <div className="text-lg font-black tracking-wide text-white leading-none">
-            SARAS<span className="text-[#F5D000]">.</span>
-          </div>
-          <div className="mt-1 text-[11px] font-medium leading-tight text-white/70">
-            Skill-Based Automated
-            <br />
-            Revalida System
+      {/* Brand & Desktop Collapse Button */}
+      <div className="flex items-center justify-between border-b border-white/10 px-5 py-5">
+        <div className="flex items-center gap-3 min-w-0">
+          <img
+            src={SARAS_MARK}
+            alt="SARAS Brand Mark"
+            className="h-10 w-10 shrink-0 object-contain"
+          />
+          <div className="min-w-0">
+            <div className="text-lg font-black tracking-wide text-white leading-none">
+              SARAS<span className="text-[#F5D000]">.</span>
+            </div>
+            <div className="mt-1 text-[11px] font-medium leading-tight text-white/70">
+              Skill-Based Automated
+              <br />
+              Revalida System
+            </div>
           </div>
         </div>
+        {onCollapse && (
+          <button
+            type="button"
+            onClick={onCollapse}
+            aria-label="Collapse sidebar"
+            title="Collapse sidebar"
+            className="hidden lg:flex h-8 w-8 items-center justify-center rounded-lg text-white/70 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+          >
+            <PanelLeftClose size={18} />
+          </button>
+        )}
       </div>
 
       {/* Nav */}
@@ -210,7 +225,51 @@ export default function AppShell({
 }) {
   const [location] = useLocation();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return localStorage.getItem("saras_sidebar_collapsed") === "true";
+    } catch {
+      return false;
+    }
+  });
   const { user, logout } = useAuth();
+
+  const handleToggleSidebar = () => {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setDrawerOpen((prev) => !prev);
+    } else {
+      setSidebarCollapsed((prev) => {
+        const next = !prev;
+        try {
+          localStorage.setItem("saras_sidebar_collapsed", String(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+    }
+  };
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === "b" || e.key === "B")) {
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === "INPUT" ||
+            target.tagName === "TEXTAREA" ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        e.preventDefault();
+        handleToggleSidebar();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   // Derive role from prop → auth context → fallback
   const role: Role = roleProp ?? (user?.role as Role) ?? "student";
@@ -228,8 +287,23 @@ export default function AppShell({
   return (
     <div className="flex min-h-screen w-full max-w-full overflow-x-hidden bg-[#F6F7FB]">
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[260px] flex-col bg-[#1E3576] text-white lg:flex shadow-md">
-        <SidebarContent {...sidebarProps} />
+      <aside
+        className={cn(
+          "fixed inset-y-0 left-0 z-30 hidden w-[260px] flex-col bg-[#1E3576] text-white lg:flex shadow-md transition-transform duration-200 ease-in-out",
+          sidebarCollapsed ? "-translate-x-full" : "translate-x-0"
+        )}
+      >
+        <SidebarContent
+          {...sidebarProps}
+          onCollapse={() => {
+            setSidebarCollapsed(true);
+            try {
+              localStorage.setItem("saras_sidebar_collapsed", "true");
+            } catch {
+              // ignore
+            }
+          }}
+        />
       </aside>
 
       {/* Mobile drawer */}
@@ -241,7 +315,7 @@ export default function AppShell({
           <button
             onClick={() => setDrawerOpen(false)}
             aria-label="Close navigation menu"
-            className="absolute right-3 top-4 z-10 flex h-11 w-11 items-center justify-center rounded-lg text-white/70 transition-colors hover:bg-white/10 hover:text-white active:scale-95">
+            className="absolute right-3 top-4 z-10 flex h-11 w-11 items-center justify-center rounded-lg text-white/70 transition-colors hover:bg-white/10 hover:text-white active:scale-95 cursor-pointer">
             <X size={20} />
           </button>
           <SidebarContent {...sidebarProps} onNavigate={() => setDrawerOpen(false)} />
@@ -249,20 +323,51 @@ export default function AppShell({
       </Sheet>
 
       {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col lg:pl-[260px] max-w-full w-full">
+      <div
+        className={cn(
+          "flex min-w-0 flex-1 flex-col max-w-full w-full transition-[padding] duration-200 ease-in-out",
+          sidebarCollapsed ? "lg:pl-0" : "lg:pl-[260px]"
+        )}
+      >
         {/* Topbar */}
         <header className="sticky top-0 z-20 flex h-16 w-full max-w-full items-center gap-2 sm:gap-3 border-b border-[#E4E7EE] bg-white px-3 sm:px-4 md:gap-4 md:px-6 shadow-xs">
-          <div className="flex items-center gap-2 lg:hidden shrink-0">
+          {/* Universal Hamburger Toggle */}
+          <div className="flex items-center gap-2 shrink-0">
             <button
-              onClick={() => setDrawerOpen(true)}
-              aria-label="Open navigation menu"
-              className="flex h-11 w-11 items-center justify-center rounded-lg text-[#1E3576] transition-transform hover:bg-[#F6F7FB] active:scale-95 shrink-0">
+              type="button"
+              onClick={handleToggleSidebar}
+              aria-label={
+                sidebarCollapsed
+                  ? "Expand navigation sidebar"
+                  : "Collapse navigation sidebar"
+              }
+              title={
+                sidebarCollapsed
+                  ? "Expand sidebar (Ctrl+B)"
+                  : "Collapse sidebar (Ctrl+B)"
+              }
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-[#1E3576] hover:bg-[#F6F7FB] active:scale-95 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8] cursor-pointer shrink-0"
+            >
               <Menu size={20} color="#1E3576" />
             </button>
-            <img src={SARAS_MARK} alt="SARAS" className="h-8 w-8 shrink-0 object-contain" />
-            <span className="font-bold text-[#1E3576] tracking-tight">SARAS</span>
+
+            {/* Brand Mark: visible on mobile or when desktop sidebar is collapsed */}
+            <div
+              className={cn(
+                "flex items-center gap-2",
+                !sidebarCollapsed && "lg:hidden"
+              )}
+            >
+              <img src={SARAS_MARK} alt="SARAS" className="h-8 w-8 shrink-0 object-contain" />
+              <span className="font-bold text-[#1E3576] tracking-tight">SARAS</span>
+            </div>
           </div>
-          {title && <h1 className="hidden text-base font-bold text-[#1D2433] lg:block truncate">{title}</h1>}
+
+          {title && (
+            <h1 className="hidden text-base font-bold text-[#1D2433] sm:block truncate ml-1">
+              {title}
+            </h1>
+          )}
           <div className="ml-auto flex items-center gap-2 sm:gap-3 shrink-0">
             <SchoolYearSelector variant="header" />
             <NotificationDropdown role={role} />

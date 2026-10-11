@@ -92,6 +92,7 @@ Route::middleware('auth:api')->group(function () {
     Route::delete('submissions/{id}',                   [SubmissionController::class, 'destroy']);
     Route::get('submissions/{id}/files',                [SubmissionController::class, 'files']);
     Route::get('submissions/{id}/files/{fileId}',       [SubmissionController::class, 'downloadFile']);
+    Route::get('submissions/{id}/files/{fileId}/inspect', [SubmissionController::class, 'inspectFile']);
     Route::get('submissions/{id}/export-pdf',           [SubmissionController::class, 'exportPdf']);
 
     // ── Grading Pipeline ─────────────────────────────────────────────────

@@ -477,7 +477,7 @@ export default function ProctorOverview() {
                           href={`/proctor/review?id=${s.id}`}
                           className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#2A4AA8] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-[#1E3576] transition-colors"
                         >
-                          <span>Evaluate</span>
+                          <span>{s.status === "graded" || s.status === "confirmed" ? "Review" : "Evaluate"}</span>
                           <ChevronRight size={12} />
                         </Link>
                       </div>

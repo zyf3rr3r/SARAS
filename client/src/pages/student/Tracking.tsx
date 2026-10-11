@@ -71,7 +71,7 @@ const ASSESSMENT_DOMAINS: Record<
   },
   web_development: {
     name: "Full-Stack Web Development",
-    badge: "HTML/CSS/JS/PHP/SQL",
+    badge: "WEB",
     icon: Globe,
     taskNo: 5,
     taskTitle: "Full-Stack Web Application",
@@ -313,98 +313,102 @@ export default function TrackingPage() {
             </Link>
           </div>
 
-          {/* 4 Competency Domains Status Grid */}
-          <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 border-t border-white/15 pt-4">
-            {Object.entries(ASSESSMENT_DOMAINS).map(([key, domain]) => {
-              const sub = submissions.find(s => s.skill_area === key);
-              const Icon = domain.icon;
-              const isGraded = sub?.status === "graded" || sub?.status === "confirmed";
-              const isSubmitted = !!sub;
+          {/* 5 Competency Domains Status Grid */}
+          <div className="mt-5 border-t border-white/15 pt-4">
+            <div className="flex gap-2.5 overflow-x-auto pb-2 sm:pb-0 sm:grid sm:grid-cols-3 lg:grid-cols-5 no-scrollbar">
+              {Object.entries(ASSESSMENT_DOMAINS).map(([key, domain]) => {
+                const sub = submissions.find(s => s.skill_area === key);
+                const Icon = domain.icon;
+                const isGraded = sub?.status === "graded" || sub?.status === "confirmed";
+                const isSubmitted = !!sub;
 
-              return (
-                <div
-                  key={key}
-                  onClick={() => setActiveFilter(activeFilter === key ? "all" : key)}
-                  className={`cursor-pointer rounded-xl border p-3 transition-all ${
-                    activeFilter === key
-                      ? "border-[#F5D000] bg-white/15 shadow-xs ring-1 ring-[#F5D000]"
-                      : "border-white/15 bg-white/[0.08] hover:bg-white/[0.12] hover:border-white/25"
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-white p-1 shadow-xs">
-                      <SkillIcon skill={key} className="h-5 w-5 object-contain" />
-                    </div>
-                    <span className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[11px] font-bold text-white/90 border border-white/20">
-                      {domain.badge}
-                    </span>
-                  </div>
-                  <div className="mt-2 text-xs font-bold text-white truncate">
-                    {domain.name}
-                  </div>
-                  <div className="mt-1 flex items-center justify-between text-xs">
-                    <span className="text-white/70">Task {domain.taskNo}</span>
-                    {isGraded ? (
-                      <span className="font-semibold text-[#34D399] flex items-center gap-0.5">
-                        <CheckCircle size={12} /> Graded
+                return (
+                  <div
+                    key={key}
+                    onClick={() => setActiveFilter(activeFilter === key ? "all" : key)}
+                    className={`cursor-pointer rounded-xl border p-3 transition-all min-w-[145px] sm:min-w-0 flex-1 shrink-0 ${
+                      activeFilter === key
+                        ? "border-[#F5D000] bg-white/15 shadow-xs ring-1 ring-[#F5D000]"
+                        : "border-white/15 bg-white/[0.08] hover:bg-white/[0.12] hover:border-white/25"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-white p-1 shadow-xs shrink-0">
+                        <SkillIcon skill={key} className="h-5 w-5 object-contain" />
+                      </div>
+                      <span className="rounded bg-white/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white/90 border border-white/20 shrink-0 whitespace-nowrap">
+                        {domain.badge}
                       </span>
-                    ) : isSubmitted ? (
-                      <span className="font-semibold text-[#93C5FD]">In Review</span>
-                    ) : (
-                      <span className="text-white/50">Pending</span>
-                    )}
+                    </div>
+                    <div className="mt-2 text-xs font-bold text-white truncate" title={domain.name}>
+                      {domain.name}
+                    </div>
+                    <div className="mt-1 flex items-center justify-between text-xs gap-1">
+                      <span className="text-white/70 whitespace-nowrap">Task {domain.taskNo}</span>
+                      {isGraded ? (
+                        <span className="font-semibold text-[#34D399] flex items-center gap-0.5 shrink-0">
+                          <CheckCircle size={12} /> Graded
+                        </span>
+                      ) : isSubmitted ? (
+                        <span className="font-semibold text-[#93C5FD] shrink-0">In Review</span>
+                      ) : (
+                        <span className="text-white/50 shrink-0">Pending</span>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
         </div>
 
         {/* Assessment Domain Filtering Tabs */}
-        <div className="mb-4 flex flex-wrap items-center gap-2">
-          <div className="mr-1 flex items-center gap-1.5 text-xs font-bold text-[#475569]">
-            <Filter size={14} className="text-[#2A4AA8]" />
-            <span>Filter Domain:</span>
+        <div className="mb-4">
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1.5 sm:flex-wrap sm:pb-0">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-[#475569] shrink-0 mr-1">
+              <Filter size={14} className="text-[#2A4AA8]" />
+              <span className="hidden sm:inline">Filter Domain:</span>
+            </div>
+
+            <button
+              onClick={() => setActiveFilter("all")}
+              className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-all shrink-0 cursor-pointer ${
+                activeFilter === "all"
+                  ? "bg-[#2A4AA8] text-white shadow-xs"
+                  : "bg-white text-[#475569] border border-[#E4E7EE] hover:bg-[#F8FAFC]"
+              }`}
+            >
+              <span>All Assessments</span>
+              <span className={`ml-1.5 rounded-full px-1.5 py-0.2 text-xs font-bold ${
+                activeFilter === "all" ? "bg-white/20 text-white" : "bg-[#F1F5F9] text-[#64748B]"
+              }`}>
+                {filterCounts.all}
+              </span>
+            </button>
+
+            {Object.entries(ASSESSMENT_DOMAINS).map(([key, domain]) => {
+              const count = filterCounts[key] ?? 0;
+              const active = activeFilter === key;
+              return (
+                <button
+                  key={key}
+                  onClick={() => setActiveFilter(key)}
+                  className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold whitespace-nowrap transition-all shrink-0 cursor-pointer ${
+                    active
+                      ? "bg-[#2A4AA8] text-white shadow-xs"
+                      : "bg-white text-[#475569] border border-[#E4E7EE] hover:bg-[#F8FAFC]"
+                  }`}
+                >
+                  <span>{domain.name}</span>
+                  <span className={`ml-1.5 rounded-full px-1.5 py-0.2 text-xs font-bold ${
+                    active ? "bg-white/20 text-white" : "bg-[#F1F5F9] text-[#64748B]"
+                  }`}>
+                    {count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
-
-          <button
-            onClick={() => setActiveFilter("all")}
-            className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all ${
-              activeFilter === "all"
-                ? "bg-[#2A4AA8] text-white shadow-xs"
-                : "bg-white text-[#475569] border border-[#E4E7EE] hover:bg-[#F8FAFC]"
-            }`}
-          >
-            All Assessments
-            <span className={`ml-1.5 rounded-full px-1.5 py-0.2 text-xs font-bold ${
-              activeFilter === "all" ? "bg-white/20 text-white" : "bg-[#F1F5F9] text-[#64748B]"
-            }`}>
-              {filterCounts.all}
-            </span>
-          </button>
-
-          {Object.entries(ASSESSMENT_DOMAINS).map(([key, domain]) => {
-            const count = filterCounts[key] ?? 0;
-            const active = activeFilter === key;
-            return (
-              <button
-                key={key}
-                onClick={() => setActiveFilter(key)}
-                className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all ${
-                  active
-                    ? "bg-[#2A4AA8] text-white shadow-xs"
-                    : "bg-white text-[#475569] border border-[#E4E7EE] hover:bg-[#F8FAFC]"
-                }`}
-              >
-                {domain.name}
-                <span className={`ml-1.5 rounded-full px-1.5 py-0.2 text-xs font-bold ${
-                  active ? "bg-white/20 text-white" : "bg-[#F1F5F9] text-[#64748B]"
-                }`}>
-                  {count}
-                </span>
-              </button>
-            );
-          })}
         </div>
 
         {/* Submissions List Container */}
@@ -471,7 +475,7 @@ export default function TrackingPage() {
                             {domain.name}
                           </h4>
                           <span className="rounded bg-[#F1F5F9] px-2 py-0.5 text-xs font-mono font-semibold text-[#475569] border border-[#E2E8F0]">
-                            Task {domain.taskNo} of 4
+                            Task {domain.taskNo} of 5
                           </span>
                           <StatusChip status={s.status} />
                         </div>
@@ -556,7 +560,7 @@ export default function TrackingPage() {
         <ChevronRight size={14} />
         <span className="font-medium text-[#1D2433]">
           {domainInfo?.name ?? "Assessment"}
-          {domainInfo ? ` (Task ${domainInfo.taskNo} of 4)` : ""}
+          {domainInfo ? ` (Task ${domainInfo.taskNo} of 5)` : ""}
         </span>
       </div>
 
@@ -668,7 +672,7 @@ export default function TrackingPage() {
                 <div className="flex justify-between items-center">
                   <span className="text-[#667085]">Task Component</span>
                   <span className="font-semibold text-[#475569]">
-                    Task {domainInfo.taskNo} of 4
+                    Task {domainInfo.taskNo} of 5
                   </span>
                 </div>
               )}

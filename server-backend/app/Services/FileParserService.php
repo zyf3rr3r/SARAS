@@ -1232,4 +1232,434 @@ class FileParserService
 
         return $files;
     }
+
+    /**
+     * Complete extraction of DOCX content and structure for in-system UI inspection.
+     */
+    public function parseDocxForPreview(string $filePath): array
+    {
+        $absolutePath = $this->resolvePath($filePath);
+        if (!file_exists($absolutePath)) {
+            return ['error' => 'File not found: ' . $absolutePath, 'parsed' => false];
+        }
+
+        if (!class_exists('ZipArchive')) {
+            return ['error' => 'PHP zip extension is not available', 'parsed' => false];
+        }
+
+        $zip = new \ZipArchive();
+        if ($zip->open($absolutePath) !== true) {
+            return ['error' => 'File is not a valid DOCX archive', 'parsed' => false];
+        }
+
+        $docIndex = $zip->locateName('word/document.xml', \ZipArchive::FL_NOCASE);
+        if ($docIndex === false) {
+            $zip->close();
+            return ['error' => 'word/document.xml missing from archive', 'parsed' => false];
+        }
+        $documentXml = $zip->getFromIndex($docIndex);
+
+        $stylesXml = false;
+        $stylesIndex = $zip->locateName('word/styles.xml', \ZipArchive::FL_NOCASE);
+        if ($stylesIndex !== false) {
+            $stylesXml = $zip->getFromIndex($stylesIndex);
+        }
+        $zip->close();
+
+        if ($documentXml === false) {
+            return ['error' => 'word/document.xml could not be read', 'parsed' => false];
+        }
+
+        $document = $this->loadXmlDocument($documentXml);
+        if ($document === null) {
+            return ['error' => 'word/document.xml is malformed XML', 'parsed' => false];
+        }
+
+        $xpath = new \DOMXPath($document);
+        $xpath->registerNamespace('w', self::WORDML_NS);
+        $styleNames = $this->docxStyleNames($stylesXml);
+
+        $headings = [];
+        $paragraphs = [];
+        $tables = [];
+        $allText = [];
+        $stylesUsed = [];
+        $fontsUsed = [];
+
+        foreach ($xpath->query('//w:body/w:p') as $p) {
+            $text = trim($this->docxInnerText($p, $xpath));
+            if ($text === '') {
+                continue;
+            }
+
+            $styleId = '';
+            $styleNode = $xpath->query('./w:pPr/w:pStyle', $p)->item(0);
+            if ($styleNode instanceof \DOMElement) {
+                $styleId = $styleNode->getAttribute('w:val');
+            }
+            $styleName = $styleNames[$styleId] ?? ($styleId !== '' ? $styleId : 'Normal');
+            $stylesUsed[] = $styleName;
+
+            $bold = false;
+            $sizes = [];
+            foreach ($xpath->query('./w:r', $p) as $run) {
+                $runText = '';
+                foreach ($xpath->query('.//w:t', $run) as $t) {
+                    $runText .= $t->textContent;
+                }
+                if (trim($runText) === '') {
+                    continue;
+                }
+
+                $fontNode = $xpath->query('./w:rPr/w:rFonts', $run)->item(0);
+                if ($fontNode instanceof \DOMElement && $fontNode->getAttribute('w:ascii') !== '') {
+                    $fontsUsed[] = $fontNode->getAttribute('w:ascii');
+                }
+
+                $boldNode = $xpath->query('./w:rPr/w:b', $run)->item(0);
+                if ($boldNode !== null) {
+                    $val = strtolower($boldNode instanceof \DOMElement ? $boldNode->getAttribute('w:val') : '');
+                    if (!in_array($val, ['false', '0', 'none'], true)) {
+                        $bold = true;
+                    }
+                }
+
+                $sizeNode = $xpath->query('./w:rPr/w:sz', $run)->item(0);
+                if ($sizeNode instanceof \DOMElement) {
+                    $halfPoints = (int) $sizeNode->getAttribute('w:val');
+                    if ($halfPoints > 0) {
+                        $sizes[] = $halfPoints / 2;
+                    }
+                }
+            }
+
+            $isHeadingStyle = stripos($styleName, 'heading') !== false || stripos($styleId, 'heading') !== false;
+            $isVisualHeading = $bold && !empty($sizes) && max($sizes) >= 13 && strlen($text) < 120 && !str_ends_with($text, '.');
+            $level = $isHeadingStyle ? $this->docxHeadingLabel($styleName !== '' ? $styleName : $styleId) : ($isVisualHeading ? 'Heading' : null);
+
+            $pData = [
+                'text'       => $text,
+                'style'      => $styleName,
+                'bold'       => $bold,
+                'level'      => $level,
+                'font_sizes' => array_values(array_unique($sizes)),
+            ];
+            $paragraphs[] = $pData;
+
+            if ($level !== null) {
+                $headings[] = [
+                    'level' => $level,
+                    'text'  => $text,
+                ];
+            }
+
+            $allText[] = $text;
+        }
+
+        foreach ($xpath->query('//w:body/w:tbl') as $tbl) {
+            $gridCols = $xpath->query('./w:tblGrid/w:gridCol', $tbl)->length;
+            $rowsData = [];
+            foreach ($xpath->query('./w:tr', $tbl) as $tr) {
+                $rowCells = [];
+                foreach ($xpath->query('./w:tc', $tr) as $tc) {
+                    $rowCells[] = trim($this->docxInnerText($tc, $xpath));
+                }
+                $rowsData[] = $rowCells;
+            }
+            $tables[] = [
+                'index' => count($tables),
+                'rows'  => count($rowsData),
+                'cols'  => $gridCols,
+                'data'  => $rowsData,
+            ];
+        }
+
+        $joined = implode("\n\n", $allText);
+        $split = preg_split('/\s+/u', $joined, -1, PREG_SPLIT_NO_EMPTY);
+        $wordCount = $split === false ? str_word_count($joined) : count($split);
+
+        return [
+            'word_count'      => $wordCount,
+            'paragraph_count' => count($paragraphs),
+            'heading_count'   => count($headings),
+            'table_count'     => count($tables),
+            'headings'        => $headings,
+            'paragraphs'      => $paragraphs,
+            'tables'          => $tables,
+            'styles'          => array_values(array_unique($stylesUsed)),
+            'fonts'           => array_values(array_unique($fontsUsed)),
+            'full_text'       => $joined,
+            'parsed'          => true,
+        ];
+    }
+
+    /**
+     * Complete extraction of XLSX worksheets, formulas, and cells for in-system UI inspection.
+     */
+    public function parseXlsxForPreview(string $filePath): array
+    {
+        $absolutePath = $this->resolvePath($filePath);
+        if (!file_exists($absolutePath)) {
+            return ['error' => 'File not found: ' . $absolutePath, 'parsed' => false];
+        }
+
+        $ext = strtolower(pathinfo($absolutePath, PATHINFO_EXTENSION));
+        if ($ext === 'csv') {
+            return $this->parseCsvForPreview($absolutePath);
+        }
+
+        if (!class_exists('ZipArchive')) {
+            return ['error' => 'PHP zip extension is not available', 'parsed' => false];
+        }
+
+        $zip = new \ZipArchive();
+        if ($zip->open($absolutePath) !== true) {
+            return ['error' => 'File is not a valid XLSX archive', 'parsed' => false];
+        }
+
+        $workbookXml = $this->zipFileContents($zip, 'xl/workbook.xml');
+        if ($workbookXml === false) {
+            $zip->close();
+            return ['error' => 'xl/workbook.xml missing from XLSX archive', 'parsed' => false];
+        }
+
+        $workbook = $this->loadXmlDocument($workbookXml);
+        if ($workbook === null) {
+            $zip->close();
+            return ['error' => 'xl/workbook.xml is malformed XML', 'parsed' => false];
+        }
+
+        $wbXpath = new \DOMXPath($workbook);
+        $wbXpath->registerNamespace('m', self::SPREADSHEETML_NS);
+
+        $relsById = [];
+        foreach ($this->zipPartRelationships($zip, 'xl/workbook.xml') as $rel) {
+            $relsById[$rel['id']] = $rel['target'];
+        }
+
+        // Shared strings
+        $sharedStrings = [];
+        $ssXml = $this->zipFileContents($zip, 'xl/sharedStrings.xml');
+        if ($ssXml !== false && ($ssDoc = $this->loadXmlDocument($ssXml)) !== null) {
+            $ssXpath = new \DOMXPath($ssDoc);
+            $ssXpath->registerNamespace('m', self::SPREADSHEETML_NS);
+            foreach ($ssXpath->query('//m:si') as $siNode) {
+                $text = '';
+                foreach ($ssXpath->query('.//m:t', $siNode) as $tNode) {
+                    $text .= $tNode->textContent;
+                }
+                $sharedStrings[] = $text;
+            }
+        }
+
+        $sheets = [];
+        $allFormulaNames = [];
+        $totalFormulas = 0;
+        $totalCells = 0;
+
+        foreach ($wbXpath->query('//m:sheets/m:sheet') as $index => $sheetNode) {
+            /** @var \DOMElement $sheetNode */
+            $rid = $sheetNode->getAttributeNS(self::OFFICE_RELS_NS, 'id');
+            $target = $relsById[$rid] ?? '';
+            $sheetPath = $target !== '' ? $target : 'xl/worksheets/sheet' . ($index + 1) . '.xml';
+
+            $sheetXml = $this->zipFileContents($zip, $sheetPath);
+            if ($sheetXml === false || ($sheetDoc = $this->loadXmlDocument($sheetXml)) === null) {
+                continue;
+            }
+
+            $sXpath = new \DOMXPath($sheetDoc);
+            $sXpath->registerNamespace('m', self::SPREADSHEETML_NS);
+
+            $dimension = '';
+            $dimNode = $sXpath->query('//m:dimension')->item(0);
+            if ($dimNode instanceof \DOMElement) {
+                $dimension = $dimNode->getAttribute('ref');
+            }
+
+            $formulas = [];
+            $rowsData = [];
+            $maxRow = 1;
+            $maxColIndex = 1;
+            $sheetCellCount = 0;
+            $sharedFormulaMasters = [];
+
+            foreach ($sXpath->query('//m:sheetData/m:row') as $row) {
+                /** @var \DOMElement $row */
+                $rowNum = (int) $row->getAttribute('r');
+                if ($rowNum > $maxRow) {
+                    $maxRow = $rowNum;
+                }
+
+                $cellsInRow = [];
+                foreach ($sXpath->query('./m:c', $row) as $cell) {
+                    /** @var \DOMElement $cell */
+                    $address = $cell->getAttribute('r');
+                    $colIndex = $this->xlsxColumnIndex($address);
+                    if ($colIndex > $maxColIndex) {
+                        $maxColIndex = $colIndex;
+                    }
+
+                    $valueNode = $sXpath->query('./m:v', $cell)->item(0);
+                    $formulaNode = $sXpath->query('./m:f', $cell)->item(0);
+                    $inlineNode = $sXpath->query('./m:is', $cell)->item(0);
+
+                    if ($valueNode === null && $inlineNode === null && $formulaNode === null) {
+                        continue;
+                    }
+
+                    $sheetCellCount++;
+                    $totalCells++;
+                    $colLetter = preg_replace('/[0-9]/', '', $address);
+                    $type = $cell->getAttribute('t');
+
+                    $cellVal = '';
+                    if ($type === 's' && $valueNode) {
+                        $idx = (int) $valueNode->textContent;
+                        $cellVal = $sharedStrings[$idx] ?? '';
+                    } elseif ($type === 'b' && $valueNode) {
+                        $cellVal = $valueNode->textContent === '1' ? 'TRUE' : 'FALSE';
+                    } elseif ($valueNode) {
+                        $cellVal = $valueNode->textContent;
+                    } elseif ($inlineNode) {
+                        $cellVal = trim($inlineNode->textContent);
+                    }
+
+                    $cellFormula = null;
+                    if ($formulaNode instanceof \DOMElement) {
+                        $fText = trim($formulaNode->textContent);
+                        if ($formulaNode->getAttribute('t') === 'shared') {
+                            $si = $formulaNode->getAttribute('si');
+                            if ($fText !== '') {
+                                $sharedFormulaMasters[$si] = $fText;
+                            } else {
+                                $fText = $sharedFormulaMasters[$si] ?? '';
+                            }
+                        }
+                        if ($fText !== '') {
+                            $cellFormula = '=' . $fText;
+                            $formulas[] = [
+                                'address' => $address,
+                                'formula' => $cellFormula,
+                            ];
+                            $totalFormulas++;
+                            if (preg_match_all('/([A-Z][A-Z0-9_\.]*)\s*\(/', strtoupper($cellFormula), $m)) {
+                                foreach ($m[1] as $fn) {
+                                    $allFormulaNames[$fn] = true;
+                                }
+                            }
+                        }
+                    }
+
+                    if ($rowNum <= 80 && $colIndex <= 40) {
+                        $cellsInRow[$colLetter] = [
+                            'address' => $address,
+                            'col'     => $colLetter,
+                            'value'   => $cellVal,
+                            'formula' => $cellFormula,
+                        ];
+                    }
+                }
+
+                if (!empty($cellsInRow)) {
+                    $rowsData[$rowNum] = $cellsInRow;
+                }
+            }
+
+            // Charts
+            $chartTypes = [];
+            foreach ($this->zipPartRelationships($zip, $sheetPath) as $rel) {
+                if (str_ends_with($rel['type'], '/drawing')) {
+                    foreach ($this->zipPartRelationships($zip, $rel['target']) as $drawRel) {
+                        if (str_ends_with($drawRel['type'], '/chart')) {
+                            foreach ($this->xlsxChartTypes($zip, $drawRel['target']) as $type) {
+                                $chartTypes[] = $type;
+                            }
+                        }
+                    }
+                }
+            }
+
+            $sheets[] = [
+                'name'          => $sheetNode->getAttribute('name'),
+                'dimensions'    => $dimension !== '' ? $dimension : 'A1:' . $this->xlsxColumnLetters($maxColIndex) . $maxRow,
+                'formula_count' => count($formulas),
+                'formulas'      => $formulas,
+                'charts'        => $chartTypes,
+                'cell_count'    => $sheetCellCount,
+                'max_row'       => $maxRow,
+                'max_col'       => $maxColIndex,
+                'grid'          => $rowsData,
+            ];
+        }
+
+        $zip->close();
+        $formulaNamesList = array_keys($allFormulaNames);
+        sort($formulaNamesList, SORT_STRING);
+
+        return [
+            'sheet_count'    => count($sheets),
+            'sheets'         => $sheets,
+            'total_formulas' => $totalFormulas,
+            'total_cells'    => $totalCells,
+            'formula_names'  => $formulaNamesList,
+            'has_charts'     => collect($sheets)->contains(fn($s) => !empty($s['charts'])),
+            'parsed'         => true,
+        ];
+    }
+
+    private function parseCsvForPreview(string $filePath): array
+    {
+        $handle = fopen($filePath, 'r');
+        if (!$handle) {
+            return ['error' => 'Failed to open CSV file', 'parsed' => false];
+        }
+
+        $rowsData = [];
+        $rowNum = 1;
+        $maxCol = 1;
+        $totalCells = 0;
+
+        while (($row = fgetcsv($handle)) !== false && $rowNum <= 100) {
+            $cellsInRow = [];
+            foreach ($row as $colIdx => $val) {
+                $colLetter = $this->xlsxColumnLetters($colIdx + 1);
+                $cellsInRow[$colLetter] = [
+                    'address' => $colLetter . $rowNum,
+                    'col'     => $colLetter,
+                    'value'   => $val,
+                    'formula' => null,
+                ];
+                $totalCells++;
+                if (($colIdx + 1) > $maxCol) {
+                    $maxCol = $colIdx + 1;
+                }
+            }
+            $rowsData[$rowNum] = $cellsInRow;
+            $rowNum++;
+        }
+        fclose($handle);
+
+        return [
+            'sheet_count'    => 1,
+            'sheets'         => [
+                [
+                    'name'          => 'CSV Data',
+                    'dimensions'    => 'A1:' . $this->xlsxColumnLetters($maxCol) . ($rowNum - 1),
+                    'formula_count' => 0,
+                    'formulas'      => [],
+                    'charts'        => [],
+                    'cell_count'    => $totalCells,
+                    'max_row'       => $rowNum - 1,
+                    'max_col'       => $maxCol,
+                    'grid'          => $rowsData,
+                ],
+            ],
+            'total_formulas' => 0,
+            'total_cells'    => $totalCells,
+            'formula_names'  => [],
+            'has_charts'     => false,
+            'parsed'         => true,
+        ];
+    }
 }
