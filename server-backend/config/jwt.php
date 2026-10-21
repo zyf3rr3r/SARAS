@@ -167,6 +167,7 @@ return [
     */
 
     'persistent_claims' => [
+        'sid',
         // 'foo',
         // 'bar',
     ],

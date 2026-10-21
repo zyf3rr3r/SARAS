@@ -1,4 +1,3 @@
-import { cn } from "@/lib/utils";
 import { AlertTriangle, RotateCcw } from "lucide-react";
 import { Component, ReactNode } from "react";
 
@@ -24,34 +23,23 @@ class ErrorBoundary extends Component<Props, State> {
   render() {
     if (this.state.hasError) {
       return (
-        <div className="flex items-center justify-center min-h-screen p-8 bg-background">
-          <div className="flex flex-col items-center w-full max-w-2xl p-8">
+        <main className="flex min-h-screen items-center justify-center bg-[#F6F7FB] p-4 text-[#1D2433]">
+          <div role="alert" className="flex w-full max-w-xl flex-col items-start rounded-2xl border border-[#E4E7EE] bg-white p-6 sm:p-8">
             <AlertTriangle
-              size={48}
-              className="text-destructive mb-6 flex-shrink-0"
+              size={32}
+              className="mb-5 shrink-0 text-[#D92D20]"
             />
-
-            <h2 className="text-xl mb-4">An unexpected error occurred.</h2>
-
-            <div className="p-4 w-full rounded bg-muted overflow-auto mb-6">
-              <pre className="text-sm text-muted-foreground whitespace-break-spaces">
-                {this.state.error?.stack}
-              </pre>
-            </div>
-
+            <h1 className="text-xl font-bold">This page could not be displayed</h1>
+            <p className="mt-2 text-sm leading-6 text-[#475467]">Your work may still be saved. Reload the page to try again.</p>
             <button
               onClick={() => window.location.reload()}
-              className={cn(
-                "flex items-center gap-2 px-4 py-2 rounded-lg",
-                "bg-primary text-primary-foreground",
-                "hover:opacity-90 cursor-pointer"
-              )}
+              className="mt-6 flex min-h-11 items-center gap-2 rounded-lg bg-[#2A4AA8] px-5 text-sm font-semibold text-white hover:bg-[#1E3576] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1E3576]"
             >
               <RotateCcw size={16} />
               Reload Page
             </button>
           </div>
-        </div>
+        </main>
       );
     }
 

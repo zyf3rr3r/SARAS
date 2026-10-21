@@ -8,6 +8,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { authApi, User } from '../api/services';
 import { getToken, setToken, removeToken } from '../api/client';
+import { toast } from 'sonner';
 
 interface AuthContextType {
   user: User | null;
@@ -26,10 +27,56 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [token, setTokenState] = useState<string | null>(getToken());
   const [isLoading, setIsLoading] = useState(true);
 
+  useEffect(() => {
+    const onSessionReplaced = () => {
+      setTokenState(null);
+      setUser(null);
+      toast.error('This account was signed in elsewhere. Sign in again to continue.');
+    };
+    window.addEventListener('saras:session-replaced', onSessionReplaced);
+    return () => window.removeEventListener('saras:session-replaced', onSessionReplaced);
+  }, []);
+
   // Demo users for panel reviewers and offline prototype testing
   const DEMO_ACCOUNTS: Record<string, { user: User; passwords: string[] }> = {
     "2022-01438": {
       user: { id: 11, name: "Frenzel RG T. Ferrer", email: "2022-01438@smccnasipit.edu.ph", role: "student", student_id: "2022-01438" },
+      passwords: ["student123", "Student@123"],
+    },
+    "fferrer@smccnasipit.edu.ph": {
+      user: { id: 11, name: "Frenzel RG T. Ferrer", email: "fferrer@smccnasipit.edu.ph", role: "student", student_id: "2022-01438" },
+      passwords: ["student123", "Student@123"],
+    },
+    "2022-01430": {
+      user: { id: 12, name: "Student Candidate", email: "student@smccnasipit.edu.ph", role: "student", student_id: "2022-01430" },
+      passwords: ["student123", "Student@123"],
+    },
+    "student@smccnasipit.edu.ph": {
+      user: { id: 12, name: "Student Candidate", email: "student@smccnasipit.edu.ph", role: "student", student_id: "2022-01430" },
+      passwords: ["student123", "Student@123"],
+    },
+    "2022-01431": {
+      user: { id: 13, name: "Juan Dela Cruz", email: "jdelacruz@smccnasipit.edu.ph", role: "student", student_id: "2022-01431" },
+      passwords: ["student123", "Student@123"],
+    },
+    "jdelacruz@smccnasipit.edu.ph": {
+      user: { id: 13, name: "Juan Dela Cruz", email: "jdelacruz@smccnasipit.edu.ph", role: "student", student_id: "2022-01431" },
+      passwords: ["student123", "Student@123"],
+    },
+    "2022-01432": {
+      user: { id: 14, name: "Maria Reyes", email: "mreyes@smccnasipit.edu.ph", role: "student", student_id: "2022-01432" },
+      passwords: ["student123", "Student@123"],
+    },
+    "mreyes@smccnasipit.edu.ph": {
+      user: { id: 14, name: "Maria Reyes", email: "mreyes@smccnasipit.edu.ph", role: "student", student_id: "2022-01432" },
+      passwords: ["student123", "Student@123"],
+    },
+    "2022-01433": {
+      user: { id: 15, name: "Pedro Bautista", email: "pbautista@smccnasipit.edu.ph", role: "student", student_id: "2022-01433" },
+      passwords: ["student123", "Student@123"],
+    },
+    "pbautista@smccnasipit.edu.ph": {
+      user: { id: 15, name: "Pedro Bautista", email: "pbautista@smccnasipit.edu.ph", role: "student", student_id: "2022-01433" },
       passwords: ["student123", "Student@123"],
     },
     "proctor@smccnasipit.edu.ph": {
@@ -108,8 +155,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.setItem("saras_user", JSON.stringify(data.user));
       return data.user;
     } catch (err: unknown) {
-      // If live backend API is unreachable or returns error, check if this is a demo account
-      if (demo && demo.passwords.includes(password)) {
+      // Offline demo access is available only in development when the API cannot be reached.
+      if (import.meta.env.DEV && !(err as { response?: unknown })?.response
+          && demo && demo.passwords.includes(password)) {
         const demoToken = `demo-token-${demo.user.role}-${Date.now()}`;
         setToken(demoToken);
         setTokenState(demoToken);

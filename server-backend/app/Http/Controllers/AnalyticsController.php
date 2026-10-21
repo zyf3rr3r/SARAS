@@ -31,7 +31,11 @@ class AnalyticsController extends Controller
 
         $total = $allSubmissions->count();
         $graded = $allSubmissions->where('status', 'graded')->count();
-        $scores = $submissions->map(fn($s) => $s->finalScore?->final_score)->filter(fn($sc) => $sc !== null);
+        $normalized = fn ($s) => $s->finalScore?->final_score === null ? null : round(
+            ((float) $s->finalScore->final_score / ((float) ($s->finalScore->max_points ?? 0) > 0 ? (float) $s->finalScore->max_points : 100.0)) * 100.0,
+            2
+        );
+        $scores = $submissions->map($normalized)->filter(fn($sc) => $sc !== null);
 
         $avgScore = $scores->count() > 0 ? $scores->avg() : null;
 
@@ -56,7 +60,7 @@ class AnalyticsController extends Controller
         $skillAvgs = [];
         foreach ($skills as $sk) {
             $subList = $submissions->where('skill_area', $sk);
-            $skScores = $subList->map(fn($s) => $s->finalScore?->final_score)->filter(fn($sc) => $sc !== null);
+            $skScores = $subList->map($normalized)->filter(fn($sc) => $sc !== null);
             $skillAvgs[$sk] = $skScores->count() > 0 ? round($skScores->avg(), 1) : null;
         }
         $availableSkillAvgs = array_filter($skillAvgs, fn ($score) => $score !== null);
@@ -79,6 +83,65 @@ class AnalyticsController extends Controller
                 'skill'     => $lowestSkillKey,
                 'avg_score' => $lowestSkillKey !== null ? $skillAvgs[$lowestSkillKey] : null,
             ],
+        ]);
+    }
+
+    public function examRanking($id)
+    {
+        $exam = Exam::with('revalidaCycle')->findOrFail($id);
+        $viewer = auth('api')->user();
+        ProctorAccess::requireExam($viewer, $exam);
+
+        $ranking = [];
+        $cycle = $exam->revalidaCycle;
+        if ($cycle) {
+            $studentIds = RoomAssignment::query()
+                ->where('exam_id', $exam->id)
+                ->whereNotNull('student_user_id')
+                ->whereNotNull('room_id')
+                ->when($viewer->role === 'proctor', fn ($query) => $query->where('proctor_user_id', $viewer->id))
+                ->distinct()
+                ->pluck('student_user_id');
+
+            $students = User::query()->whereIn('id', $studentIds)->where('role', 'student')->get();
+            foreach ($students as $student) {
+                $result = $this->officialResults->evaluate($student, $cycle, $exam);
+                if (!$result['is_released']) {
+                    continue;
+                }
+
+                // Rank on normalized percentages so rubrics with different maximums compare fairly.
+                $scores = $result['competencies']->pluck('percentage');
+                if ($scores->isEmpty() || $scores->containsStrict(null)) {
+                    continue;
+                }
+
+                $ranking[] = [
+                    'student_id' => $student->id,
+                    'student_name' => $student->name,
+                    'overall_average' => round((float) $scores->avg(), 2),
+                    'competency_count' => $scores->count(),
+                ];
+            }
+        }
+
+        usort($ranking, fn (array $a, array $b) =>
+            ($b['overall_average'] <=> $a['overall_average']) ?: ($a['student_id'] <=> $b['student_id'])
+        );
+
+        $previousAverage = null;
+        foreach ($ranking as $index => &$row) {
+            $row['rank'] = $previousAverage !== null && $row['overall_average'] === $previousAverage
+                ? $ranking[$index - 1]['rank']
+                : $index + 1;
+            $previousAverage = $row['overall_average'];
+        }
+        unset($row);
+
+        return response()->json([
+            'exam_id' => $exam->id,
+            'eligible_count' => count($ranking),
+            'ranking' => $ranking,
         ]);
     }
 

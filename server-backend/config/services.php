@@ -33,6 +33,14 @@ return [
         'api_key' => env('JUDGE0_API_KEY'),
     ],
 
+    'ollama' => [
+        'url'            => env('OLLAMA_URL', 'http://localhost:11434'),
+        'model'          => env('OLLAMA_MODEL', 'qwen3.5:4b'),
+        'timeout'        => (int) env('OLLAMA_TIMEOUT', 120),
+        'num_ctx'        => (int) env('OLLAMA_NUM_CTX', 4096),
+        'prompt_version' => env('OLLAMA_PROMPT_VERSION', 'saras-eval-v1.0'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

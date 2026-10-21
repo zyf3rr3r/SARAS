@@ -6,6 +6,8 @@ use App\Models\Exam;
 use App\Models\FinalScore;
 use App\Models\Room;
 use App\Models\RoomAssignment;
+use App\Models\Rubric;
+use App\Models\RubricCriterion;
 use App\Models\Submission;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -74,6 +76,7 @@ class ProctorRosterTest extends TestCase
         $assigned = RoomAssignment::create([
             'student_id' => 'S-200', 'student_name' => 'Assigned Student', 'room_id' => $room->id,
             'exam_id' => $exam->id, 'proctor_user_id' => $proctor->id,
+            'program' => 'BSIT', 'year_level' => 4,
         ]);
         $outside = RoomAssignment::create([
             'student_id' => 'S-201', 'student_name' => 'Other Student', 'room_id' => $room->id,
@@ -81,10 +84,77 @@ class ProctorRosterTest extends TestCase
         ]);
 
         $this->actingAs($proctor, 'api')->getJson('/api/proctor/roster')
-            ->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $assigned->id);
+            ->assertOk()
+            ->assertJsonCount(1)
+            ->assertJsonPath('0.id', $assigned->id)
+            ->assertJsonPath('0.program', 'BSIT')
+            ->assertJsonPath('0.year_level', 4);
         $this->postJson("/api/proctor/room-assignments/{$assigned->id}/check-in", ['attendance_status' => 'present'])
             ->assertOk()->assertJsonPath('attendance_status', 'present');
         $this->postJson("/api/proctor/room-assignments/{$outside->id}/check-in", ['attendance_status' => 'present'])
+            ->assertForbidden();
+
+        $admin = $this->user('admin', 'roster-admin@saras.test');
+        $this->actingAs($admin, 'api')->getJson('/api/proctor/roster')
+            ->assertOk()
+            ->assertJsonCount(2);
+        $this->postJson("/api/proctor/room-assignments/{$outside->id}/check-in", ['attendance_status' => 'present'])
+            ->assertOk()->assertJsonPath('attendance_status', 'present');
+    }
+
+    public function test_admin_can_update_valid_academic_fields_and_invalid_values_are_rejected(): void
+    {
+        $admin = $this->user('admin');
+        $assignment = RoomAssignment::create([
+            'student_id' => 'S-ACADEMIC',
+            'student_name' => 'Academic Student',
+            'section' => 'BSIT 4-A',
+        ]);
+
+        $this->actingAs($admin, 'api')->putJson("/api/admin/room-assignments/{$assignment->id}", [
+            'program' => 'BSIS',
+            'year_level' => 3,
+        ])->assertOk()->assertJsonPath('program', 'BSIS')->assertJsonPath('year_level', 3);
+
+        $this->putJson("/api/admin/room-assignments/{$assignment->id}", [
+            'program' => 'BSED',
+            'year_level' => 5,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['program', 'year_level']);
+    }
+
+    public function test_student_can_see_their_assigned_proctor_for_the_selected_exam(): void
+    {
+        $student = $this->user('student', 'assigned-student@saras.test');
+        $student->update(['student_id' => 'S-PROCTOR-1']);
+        $proctor = $this->user('proctor', 'visible-proctor@saras.test');
+        $room = Room::create(['name' => 'Lab B', 'capacity' => 20]);
+        $exam = Exam::create(['name' => 'Practical', 'code' => 'PRACTICAL-PROCTOR', 'status' => 'active']);
+
+        RoomAssignment::create([
+            'student_id' => $student->student_id,
+            'student_name' => $student->name,
+            'student_user_id' => $student->id,
+            'room_id' => $room->id,
+            'exam_id' => $exam->id,
+            'proctor_user_id' => $proctor->id,
+        ]);
+
+        $this->actingAs($student, 'api')
+            ->getJson("/api/admin/room-assignments/lookup/{$student->student_id}?exam_id={$exam->id}")
+            ->assertOk()
+            ->assertJsonPath('room.name', 'Lab B')
+            ->assertJsonPath('proctor.id', $proctor->id)
+            ->assertJsonPath('proctor.name', $proctor->name)
+            ->assertJsonMissingPath('proctor.email');
+    }
+
+    public function test_student_cannot_look_up_another_students_proctor(): void
+    {
+        $student = $this->user('student', 'scoped-student@saras.test');
+        $student->update(['student_id' => 'S-PROCTOR-2']);
+
+        $this->actingAs($student, 'api')
+            ->getJson('/api/admin/room-assignments/lookup/ANOTHER-STUDENT')
             ->assertForbidden();
     }
 
@@ -138,6 +208,15 @@ class ProctorRosterTest extends TestCase
         $proctor = $this->user('proctor');
         $room = Room::create(['name' => 'Lab C', 'capacity' => 20]);
         $exam = Exam::create(['name' => 'Integrated Practical', 'code' => 'FLOW-1', 'status' => 'active']);
+        $rubric = Rubric::create(['exam_id' => $exam->id, 'created_by' => $admin->id, 'name' => 'Rubric FLOW-1']);
+        RubricCriterion::create([
+            'rubric_id' => $rubric->id,
+            'skill_type' => 'programming',
+            'criterion_code' => 'P-01',
+            'criteria' => 'Python implementation',
+            'max_points' => 100.0,
+            'eval_type' => 'deterministic',
+        ]);
         $assignment = RoomAssignment::create([
             'student_id' => 'S-FLOW-1', 'student_name' => 'Integrated Student', 'room_id' => $room->id,
         ]);
@@ -194,6 +273,7 @@ class ProctorRosterTest extends TestCase
         $this->postJson("/api/proctor/submissions/{$submission->id}/review", [
             'faculty_score' => 91,
             'feedback' => 'Clear solution and correct output.',
+            'remark' => 'Adjusted after reviewing the submitted work.',
         ])->assertOk()->assertJsonPath('final_score.final_score', 91);
 
         // Student sees the confirmed score, while an unassigned Proctor remains denied.

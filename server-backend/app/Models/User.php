@@ -34,6 +34,7 @@ class User extends Authenticatable implements JWTSubject
     protected $hidden = [
         'password',
         'remember_token',
+        'active_session_id',
     ];
 
     /**
@@ -76,6 +77,6 @@ class User extends Authenticatable implements JWTSubject
 
     public function getJWTCustomClaims()
     {
-        return [];
+        return ['sid' => $this->active_session_id];
     }
 }

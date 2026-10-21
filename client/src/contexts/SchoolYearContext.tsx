@@ -22,30 +22,30 @@ const STORAGE_KEY = "saras_selected_sy_id";
 const DEFAULT_CYCLES: RevalidaCycle[] = [
   {
     id: 3,
-    school_year_label: "SY 2026–2027",
+    school_year_label: "SY 2026-2027",
     start_date: "2026-08-01",
     end_date: "2027-05-31",
     status: "active",
     is_active: true,
-    description: "Current Active Academic Year 2026–2027 Revalida assessment cycle.",
+    description: "Current Active Academic Year 2026-2027 Revalida assessment cycle.",
   },
   {
     id: 2,
-    school_year_label: "SY 2025–2026",
+    school_year_label: "SY 2025-2026",
     start_date: "2025-08-01",
     end_date: "2026-05-31",
     status: "archived",
     is_active: false,
-    description: "Historical Academic Year 2025–2026 Revalida assessment cycle.",
+    description: "Historical Academic Year 2025-2026 Revalida assessment cycle.",
   },
   {
     id: 1,
-    school_year_label: "SY 2024–2025",
+    school_year_label: "SY 2024-2025",
     start_date: "2024-08-01",
     end_date: "2025-05-31",
     status: "archived",
     is_active: false,
-    description: "Historical Academic Year 2024–2025 Revalida assessment cycle.",
+    description: "Historical Academic Year 2024-2025 Revalida assessment cycle.",
   },
 ];
 
@@ -74,8 +74,8 @@ export const SchoolYearProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       if (matched) {
         localStorage.setItem(STORAGE_KEY, String(matched.id));
       }
-    } catch (err) {
-      console.warn("Using offline Revalida School Year cycles:", err);
+    } catch {
+      toast.error("School years could not be refreshed. Showing the saved cycles; try again when connected.");
       setCycles(DEFAULT_CYCLES);
       setSelectedCycleState(DEFAULT_CYCLES[0]);
     } finally {

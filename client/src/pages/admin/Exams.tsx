@@ -51,6 +51,7 @@ export default function AdminExams() {
 
   const [exams, setExams] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [modal, setModal] = useState(false);
   const [deleteExamTarget, setDeleteExamTarget] = useState<any | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -147,6 +148,8 @@ export default function AdminExams() {
   };
 
   const load = async () => {
+    setLoading(true);
+    setLoadError("");
     try {
       const { data } = await examsApi.list();
       const list = Array.isArray(data)
@@ -156,8 +159,8 @@ export default function AdminExams() {
         : [];
       setExams(list);
     } catch {
-      // Demo fallback
       setExams([]);
+      setLoadError("Examination cycles could not be loaded. Check your connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -301,38 +304,42 @@ export default function AdminExams() {
     );
   }
 
+  if (loadError) {
+    return <AppShell role="admin" title="Exam Management"><div role="alert" className="rounded-xl border border-[#D92D20]/30 bg-[#FEE2E2] p-5 text-sm text-[#7A271A]">{loadError} <button type="button" onClick={() => void load()} className="ml-2 min-h-11 font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[#2A4AA8]">Try again</button></div></AppShell>;
+  }
+
   const activeCount = exams.filter((e) => e.status === "active").length;
 
   return (
     <AppShell role="admin" title="Exam Management">
       <div className="space-y-6">
         {/* Navigation Tabs between Examination Cohorts and Academic School Years */}
-        <div className="flex border-b border-[#E4E7EE] gap-6 text-sm font-bold">
+        <div className="flex flex-wrap border-b border-[#E4E7EE] gap-4 sm:gap-6 text-xs sm:text-sm font-bold">
           <button
             type="button"
             onClick={() => setPageTab("exams")}
             className={cn(
-              "pb-3.5 relative transition-colors cursor-pointer min-h-[44px] flex items-center gap-2",
+              "pb-3.5 relative transition-colors cursor-pointer min-h-[44px] flex items-center gap-2 tabular-nums",
               pageTab === "exams"
                 ? "text-[#2A4AA8] border-b-2 border-[#2A4AA8]"
                 : "text-[#64748B] hover:text-[#1D2433]"
             )}
           >
             <GraduationCap size={16} />
-            <span>Examination Cohorts ({exams.length})</span>
+            <span>Examinations ({exams.length})</span>
           </button>
           <button
             type="button"
             onClick={() => setPageTab("school_years")}
             className={cn(
-              "pb-3.5 relative transition-colors cursor-pointer min-h-[44px] flex items-center gap-2",
+              "pb-3.5 relative transition-colors cursor-pointer min-h-[44px] flex items-center gap-2 tabular-nums",
               pageTab === "school_years"
                 ? "text-[#2A4AA8] border-b-2 border-[#2A4AA8]"
                 : "text-[#64748B] hover:text-[#1D2433]"
             )}
           >
             <Calendar size={16} />
-            <span>Academic School Years ({cycles.length})</span>
+            <span>School Years ({cycles.length})</span>
           </button>
         </div>
 
@@ -343,23 +350,23 @@ export default function AdminExams() {
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-                    Revalida Examination Cycles
+                    Examinations
                   </h2>
                   <span className="rounded-full bg-[#10B981]/25 px-2.5 py-0.5 text-xs font-bold text-[#34D399] border border-[#10B981]/40 tabular-nums">
-                    {activeCount} Active Cycle{activeCount === 1 ? "" : "s"}
+                    {activeCount} Active
                   </span>
                 </div>
                 <p className="text-xs text-white/75 mt-1">
-                  Configure CCIS cohorts by Year Level (1st-4th Year), assign Word/Excel tracks, and control student examination sessions.
+                  Manage exam schedules, year-level tracks, and session status.
                 </p>
               </div>
 
               <button
                 onClick={() => setModal(true)}
-                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#1E3576] shadow-xs hover:bg-white/90 transition-colors cursor-pointer"
+                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#1E3576] shadow-xs hover:bg-white/90 transition-colors cursor-pointer shrink-0"
               >
                 <Plus size={15} />
-                <span>Create New Exam</span>
+                <span>Create Exam</span>
               </button>
             </div>
 
@@ -369,19 +376,19 @@ export default function AdminExams() {
                 <table className="w-full min-w-[700px] text-left text-xs">
                   <thead>
                     <tr className="border-b border-[#E4E7EE] bg-[#F8FAFC] text-xs font-bold text-[#64748B] uppercase tracking-wider">
-                      <th className="px-5 py-3.5">Examination Cycle</th>
-                      <th className="px-4 py-3.5">Year Level &amp; Track</th>
-                      <th className="px-4 py-3.5">Scheduled Date</th>
+                      <th className="px-5 py-3.5">Examination</th>
+                      <th className="px-4 py-3.5">Year &amp; Track</th>
+                      <th className="px-4 py-3.5">Date</th>
                       <th className="px-4 py-3.5">Duration</th>
                       <th className="px-4 py-3.5">Status</th>
-                      <th className="px-5 py-3.5 text-right">Lifecycle Actions</th>
+                      <th className="px-5 py-3.5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E4E7EE]">
                     {exams.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="px-6 py-12 text-center text-[#64748B]">
-                          No examination cycles registered yet. Click &quot;Create New Exam&quot; to initialize one.
+                          No exams created yet. Click &quot;Create Exam&quot; to add one.
                         </td>
                       </tr>
                     ) : (
@@ -393,23 +400,23 @@ export default function AdminExams() {
                           </td>
                           <td className="px-4 py-3.5">
                             <div className="flex flex-col gap-1 items-start">
-                              <span className="inline-flex items-center gap-1 rounded-full bg-[#1E3576]/10 px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#1E3576] border border-[#1E3576]/20">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-[#1E3576]/10 px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#1E3576] border border-[#1E3576]/20 tabular-nums">
                                 BSIT {e.year_level ?? 1}
                                 {e.year_level <= 2 && e.track ? ` · ${String(e.track).toUpperCase()}` : ""}
                               </span>
                               <span className="text-[11px] text-[#64748B]">
                                 {e.year_level >= 3
-                                  ? "Excel + Web Dev (2 Skills)"
+                                  ? "Excel + Web Dev"
                                   : e.year_level === 2
-                                  ? `${e.track === "excel" ? "Excel" : "Word"} + SQL + Java (3 Skills)`
-                                  : `${e.track === "excel" ? "Excel" : "Word"} + SQL + C (3 Skills)`}
+                                  ? `${e.track === "excel" ? "Excel" : "Word"} + SQL + Java`
+                                  : `${e.track === "excel" ? "Excel" : "Word"} + SQL + C`}
                               </span>
                             </div>
                           </td>
                           <td className="px-4 py-3.5">
                             <div className="flex items-center gap-1.5 text-[#334155]">
                               <Calendar size={13} className="text-[#64748B]" />
-                              <span className="font-medium">
+                              <span className="font-medium tabular-nums">
                                 {e.date
                                   ? new Date(e.date).toLocaleDateString(undefined, {
                                       month: "short",
@@ -434,8 +441,8 @@ export default function AdminExams() {
                               {e.status !== "active" && (
                                 <button
                                   onClick={() => handleStatus(e.id, "activate")}
-                                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#0A6B0A]/30 bg-[#0A6B0A]/10 px-2.5 py-1 text-xs font-bold text-[#0A6B0A] hover:bg-[#0A6B0A] hover:text-white transition-colors cursor-pointer"
-                                  title="Activate Exam Cycle"
+                                  className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-[#0A6B0A]/30 bg-[#0A6B0A]/10 px-3 py-1.5 text-xs font-bold text-[#0A6B0A] hover:bg-[#0A6B0A] hover:text-white transition-colors cursor-pointer"
+                                  title="Activate Exam"
                                 >
                                   <PlayCircle size={13} />
                                   <span>Activate</span>
@@ -444,8 +451,8 @@ export default function AdminExams() {
                               {e.status === "active" && (
                                 <button
                                   onClick={() => handleStatus(e.id, "close")}
-                                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700 hover:bg-amber-600 hover:text-white transition-colors cursor-pointer"
-                                  title="Close Exam Cycle"
+                                  className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700 hover:bg-amber-600 hover:text-white transition-colors cursor-pointer"
+                                  title="Close Exam"
                                 >
                                   <StopCircle size={13} />
                                   <span>Close</span>
@@ -453,8 +460,8 @@ export default function AdminExams() {
                               )}
                               <button
                                 onClick={() => setDeleteExamTarget(e)}
-                                className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#64748B] hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
-                                title="Delete Exam Cycle"
+                                className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[#64748B] hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer"
+                                title="Delete Exam"
                               >
                                 <Trash2 size={15} />
                               </button>
@@ -475,7 +482,7 @@ export default function AdminExams() {
               <div>
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-                    Revalida School Year Cycles
+                    School Years
                   </h2>
                   {selectedCycle && (
                     <span className="rounded-full bg-[#10B981]/25 px-2.5 py-0.5 text-xs font-bold text-[#34D399] border border-[#10B981]/40 tabular-nums">
@@ -484,7 +491,7 @@ export default function AdminExams() {
                   )}
                 </div>
                 <p className="text-xs text-white/75 mt-1">
-                  Manage institutional academic cohorts. School Years filter student rosters, Proctor supervision assignments, and final assessment score archives.
+                  Manage academic school years for rosters, proctor assignments, and score records.
                 </p>
               </div>
 
@@ -493,7 +500,7 @@ export default function AdminExams() {
                   setSyModalTab("create");
                   setSyModalOpen(true);
                 }}
-                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#1E3576] shadow-xs hover:bg-white/90 transition-colors cursor-pointer"
+                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-xs font-bold text-[#1E3576] shadow-xs hover:bg-white/90 transition-colors cursor-pointer shrink-0"
               >
                 <Plus size={15} />
                 <span>Create School Year</span>
@@ -506,10 +513,10 @@ export default function AdminExams() {
                 <table className="w-full min-w-[700px] text-left text-xs">
                   <thead>
                     <tr className="border-b border-[#E4E7EE] bg-[#F8FAFC] text-xs font-bold text-[#64748B] uppercase tracking-wider">
-                      <th className="px-5 py-3.5">School Year Label</th>
-                      <th className="px-4 py-3.5">Academic Term Dates</th>
+                      <th className="px-5 py-3.5">School Year</th>
+                      <th className="px-4 py-3.5">Term Dates</th>
                       <th className="px-4 py-3.5">Status</th>
-                      <th className="px-4 py-3.5">Description</th>
+                      <th className="px-4 py-3.5">Notes</th>
                       <th className="px-5 py-3.5 text-right">Actions</th>
                     </tr>
                   </thead>
@@ -517,7 +524,7 @@ export default function AdminExams() {
                     {cycles.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="px-6 py-12 text-center text-[#64748B]">
-                          No Revalida School Years configured. Click &quot;Create School Year&quot; to initialize one.
+                          No school years configured yet. Click &quot;Create School Year&quot; to add one.
                         </td>
                       </tr>
                     ) : (
@@ -528,18 +535,18 @@ export default function AdminExams() {
                         return (
                           <tr key={c.id} className="hover:bg-[#F8FAFC] transition-colors">
                             <td className="px-5 py-3.5">
-                              <div className="flex items-center gap-2">
-                                <span className="font-bold text-[#1D2433] text-sm">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="font-bold text-[#1D2433] text-sm tabular-nums">
                                   {c.school_year_label}
                                 </span>
                                 {c.is_active && (
                                   <span className="rounded bg-[#BFF5D9] px-2 py-0.5 text-[10px] font-bold text-[#0A6B0A]">
-                                    Current Active
+                                    Active
                                   </span>
                                 )}
                                 {isSelected && (
                                   <span className="rounded bg-[#2A4AA8]/10 px-2 py-0.5 text-[10px] font-bold text-[#2A4AA8]">
-                                    Selected View
+                                    Viewing
                                   </span>
                                 )}
                               </div>
@@ -547,7 +554,7 @@ export default function AdminExams() {
                             <td className="px-4 py-3.5">
                               <div className="flex items-center gap-1.5 text-[#334155]">
                                 <Calendar size={13} className="text-[#64748B]" />
-                                <span className="font-medium">
+                                <span className="font-medium tabular-nums">
                                   {c.start_date
                                     ? new Date(c.start_date).toLocaleDateString(undefined, {
                                         month: "short",
@@ -580,7 +587,7 @@ export default function AdminExams() {
                               )}
                             </td>
                             <td className="px-4 py-3.5 text-[#64748B] max-w-xs truncate">
-                              {c.description || "CCIS Revalida cycle"}
+                              {c.description || "Revalida cycle"}
                             </td>
                             <td className="px-5 py-3.5 text-right">
                               <div className="flex items-center justify-end gap-1.5">
@@ -589,8 +596,8 @@ export default function AdminExams() {
                                     type="button"
                                     disabled={isProcessing}
                                     onClick={() => handleSetSyActive(c)}
-                                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#0A6B0A]/30 bg-[#0A6B0A]/10 px-2.5 py-1 text-xs font-bold text-[#0A6B0A] hover:bg-[#0A6B0A] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
-                                    title="Set as Current Active School Year"
+                                    className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-[#0A6B0A]/30 bg-[#0A6B0A]/10 px-3 py-1.5 text-xs font-bold text-[#0A6B0A] hover:bg-[#0A6B0A] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                                    title="Set as Active School Year"
                                   >
                                     {isProcessing ? (
                                       <Loader2 size={13} className="animate-spin" />
@@ -606,8 +613,8 @@ export default function AdminExams() {
                                     type="button"
                                     disabled={isProcessing}
                                     onClick={() => handleArchiveSy(c)}
-                                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#E4E7EE] bg-white px-2.5 py-1 text-xs font-semibold text-[#64748B] hover:bg-[#F1F5F9] transition-colors cursor-pointer disabled:opacity-50"
-                                    title="Archive this School Year"
+                                    className="inline-flex min-h-[40px] items-center gap-1 rounded-lg border border-[#E4E7EE] bg-white px-3 py-1.5 text-xs font-semibold text-[#64748B] hover:bg-[#F1F5F9] transition-colors cursor-pointer disabled:opacity-50"
+                                    title="Archive School Year"
                                   >
                                     <Archive size={13} />
                                     <span>Archive</span>
@@ -620,7 +627,7 @@ export default function AdminExams() {
                                     disabled={isProcessing}
                                     onClick={() => handleDeleteSy(c)}
                                     aria-label={`Delete ${c.school_year_label}`}
-                                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#64748B] hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer disabled:opacity-50"
+                                    className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-[#64748B] hover:bg-red-50 hover:text-red-600 transition-colors cursor-pointer disabled:opacity-50"
                                     title="Delete School Year"
                                   >
                                     <Trash2 size={14} />
@@ -642,15 +649,15 @@ export default function AdminExams() {
         {/* Modal: New Exam Dialog */}
         {modal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 backdrop-blur-xs">
-            <div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-xl space-y-4">
+            <div className="w-[calc(100vw-2rem)] max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-[#E4E7EE] bg-white p-5 sm:p-6 shadow-xl space-y-4">
               <div className="flex items-center justify-between border-b border-[#E4E7EE] pb-3">
                 <div className="flex items-center gap-2">
-                  <GraduationCap size={18} className="text-[#2A4AA8]" />
-                  <h3 className="text-base font-bold text-[#1D2433]">Create Revalida Examination Cycle</h3>
+                  <GraduationCap size={18} className="text-[#2A4AA8] shrink-0" />
+                  <h3 className="text-base font-bold text-[#1D2433]">Create Exam</h3>
                 </div>
                 <button
                   onClick={() => setModal(false)}
-                  className="flex h-9 w-9 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#1D2433] transition-colors cursor-pointer"
+                  className="flex h-10 w-10 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#1D2433] transition-colors cursor-pointer"
                 >
                   <X size={16} />
                 </button>
@@ -660,17 +667,17 @@ export default function AdminExams() {
                 {/* Year Level & Track Selector */}
                 <div className="rounded-xl border border-[#2A4AA8]/20 bg-[#2A4AA8]/5 p-3.5 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-[#1E3576]">Curriculum Year Level &amp; Track</span>
-                    <span className="text-[11px] font-semibold text-[#2A4AA8]">SMCC CCIS Standards</span>
+                    <span className="font-bold text-[#1E3576]">Year Level &amp; Track</span>
+                    <span className="text-[11px] font-semibold text-[#2A4AA8]">CCIS Curriculum</span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="font-bold text-[#1D2433]">Year Level *</label>
                       <select
                         value={form.year_level}
                         onChange={(e) => handleYearChange(Number(e.target.value))}
-                        className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-bold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none"
+                        className="h-11 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-bold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none"
                       >
                         <option value={1}>1st Year (BSIT 1)</option>
                         <option value={2}>2nd Year (BSIT 2)</option>
@@ -685,14 +692,14 @@ export default function AdminExams() {
                         <select
                           value={form.track}
                           onChange={(e) => handleTrackChange(e.target.value as "word" | "excel")}
-                          className="h-10 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-bold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none"
+                          className="h-11 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-bold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none"
                         >
                           <option value="word">Word Track (Word + SQL + Prog)</option>
                           <option value="excel">Excel Track (Excel + SQL + Prog)</option>
                         </select>
                       ) : (
-                        <div className="flex h-10 items-center rounded-xl border border-[#E2E8F0] bg-white/70 px-3 font-semibold text-[#64748B]">
-                          Full-Stack Web Dev + Excel
+                        <div className="flex h-11 items-center rounded-xl border border-[#E2E8F0] bg-white/70 px-3 font-semibold text-[#64748B]">
+                          Web Dev + Excel
                         </div>
                       )}
                     </div>
@@ -700,38 +707,38 @@ export default function AdminExams() {
 
                   {/* Skills Summary Banner */}
                   <div className="rounded-lg bg-white p-2.5 border border-[#2A4AA8]/20 text-[11px] text-[#1E3576]">
-                    <strong>Assigned Competencies:</strong>{" "}
+                    <strong>Domains:</strong>{" "}
                     {form.year_level === 1 && (
                       <span>
-                        {form.track === "word" ? "Word Processing" : "Spreadsheet Modeling"} + Database Design (SQL) + Programming (<strong>C Language</strong>)
+                        {form.track === "word" ? "Word Processing" : "Spreadsheets"} + SQL Database + Programming (<strong>C</strong>)
                       </span>
                     )}
                     {form.year_level === 2 && (
                       <span>
-                        {form.track === "word" ? "Word Processing" : "Spreadsheet Modeling"} + Database Design (SQL) + Programming (<strong>Java Language</strong>)
+                        {form.track === "word" ? "Word Processing" : "Spreadsheets"} + SQL Database + Programming (<strong>Java</strong>)
                       </span>
                     )}
                     {form.year_level >= 3 && (
                       <span>
-                        Spreadsheet Modeling (Excel) + Full-Stack Web Development (<strong>HTML, CSS, JS, PHP + MySQL</strong>)
+                        Spreadsheets (Excel) + Web Development (<strong>HTML, CSS, JS, PHP + MySQL</strong>)
                       </span>
                     )}
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="font-bold text-[#1D2433]">Examination Title *</label>
+                  <label className="font-bold text-[#1D2433]">Exam Title *</label>
                   <input
                     value={form.name}
                     onChange={(e) => handleNameChange(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-[#E4E7EE] px-3.5 text-xs text-[#1D2433] placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
-                    placeholder="e.g. Practical Revalida Examination 2026 — BSIT 1 Word Track"
+                    className="h-11 w-full rounded-xl border border-[#E4E7EE] px-3.5 text-xs text-[#1D2433] placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
+                    placeholder="e.g. Practical Revalida 2026 - BSIT 1 Word Track"
                   />
                 </div>
 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <label className="font-bold text-[#1D2433]">Examination Code *</label>
+                    <label className="font-bold text-[#1D2433]">Exam Code *</label>
                     <button
                       type="button"
                       onClick={handleRegenerateCode}
@@ -743,22 +750,19 @@ export default function AdminExams() {
                   <input
                     value={form.code}
                     onChange={(e) => handleCodeChange(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-[#E4E7EE] px-3.5 font-mono text-xs uppercase tracking-wide text-[#1D2433] placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
+                    className="h-11 w-full rounded-xl border border-[#E4E7EE] px-3.5 font-mono text-xs uppercase tracking-wide text-[#1D2433] placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
                     placeholder="e.g. REV-2026-Y1A"
                   />
-                  <p className="text-[11px] text-[#64748B]">
-                    Unique code used for submission folders, scoring records, and starter files.
-                  </p>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
-                    <label className="font-bold text-[#1D2433]">Examination Date</label>
+                    <label className="font-bold text-[#1D2433]">Exam Date</label>
                     <input
                       type="date"
                       value={form.date}
                       onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
-                      className="h-10 w-full rounded-xl border border-[#E4E7EE] px-3 text-xs text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
+                      className="h-11 w-full rounded-xl border border-[#E4E7EE] px-3 text-xs text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
                     />
                   </div>
 
@@ -768,7 +772,7 @@ export default function AdminExams() {
                       type="number"
                       value={form.time_limit}
                       onChange={(e) => setForm((f) => ({ ...f, time_limit: Number(e.target.value) }))}
-                      className="h-10 w-full rounded-xl border border-[#E4E7EE] px-3 text-xs font-mono font-bold text-[#1D2433] tabular-nums focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
+                      className="h-11 w-full rounded-xl border border-[#E4E7EE] px-3 text-xs font-mono font-bold text-[#1D2433] tabular-nums focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
                     />
                   </div>
                 </div>
@@ -778,26 +782,26 @@ export default function AdminExams() {
                   <select
                     value={form.status}
                     onChange={(e) => setForm((f) => ({ ...f, status: e.target.value as "active" | "draft" }))}
-                    className="h-10 w-full rounded-xl border border-[#E4E7EE] bg-white px-3 text-xs font-semibold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
+                    className="h-11 w-full rounded-xl border border-[#E4E7EE] bg-white px-3 text-xs font-semibold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
                   >
-                    <option value="active">Active (Available to examinees immediately)</option>
+                    <option value="active">Active (Available immediately)</option>
                     <option value="draft">Draft (Hidden until activated)</option>
                   </select>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="font-bold text-[#1D2433]">Candidate Instructions</label>
+                  <label className="font-bold text-[#1D2433]">Student Instructions</label>
                   <textarea
                     value={form.instructions}
                     onChange={(e) => setForm((f) => ({ ...f, instructions: e.target.value }))}
                     rows={3}
                     className="w-full rounded-xl border border-[#E4E7EE] p-3 text-xs leading-relaxed text-[#1D2433] placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors resize-none"
-                    placeholder="Instructions shown to students at the beginning of the exam..."
+                    placeholder="Instructions shown to students..."
                   />
                 </div>
               </div>
 
-              <div className="flex gap-3 pt-2">
+              <div className="flex flex-col-reverse sm:flex-row gap-2.5 pt-2">
                 <button
                   type="button"
                   onClick={() => setModal(false)}
@@ -811,7 +815,7 @@ export default function AdminExams() {
                   disabled={saving || !form.name.trim()}
                   className="flex-1 min-h-[44px] rounded-xl bg-[#2A4AA8] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors cursor-pointer"
                 >
-                  {saving ? <Loader2 size={14} className="animate-spin mx-auto" /> : "Create Exam Cycle"}
+                  {saving ? <Loader2 size={14} className="animate-spin mx-auto" /> : "Create Exam"}
                 </button>
               </div>
             </div>
@@ -820,19 +824,19 @@ export default function AdminExams() {
 
         {/* Modal: Delete Confirmation Alert Dialog */}
         <AlertDialog open={!!deleteExamTarget} onOpenChange={(open) => !open && setDeleteExamTarget(null)}>
-          <AlertDialogContent className="rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-2xl">
+          <AlertDialogContent className="w-[calc(100vw-2rem)] max-w-md rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-2xl">
             <AlertDialogHeader>
               <AlertDialogTitle className="text-base font-bold text-[#1D2433]">
-                Delete Examination Cycle?
+                Delete Exam?
               </AlertDialogTitle>
               <AlertDialogDescription className="text-xs text-[#64748B] leading-relaxed">
-                Are you sure you want to permanently delete &quot;{deleteExamTarget?.name}&quot; ({deleteExamTarget?.code})? This action cannot be undone and will affect associated student records.
+                Permanently delete &quot;{deleteExamTarget?.name}&quot; ({deleteExamTarget?.code})? This cannot be undone.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter className="mt-4 gap-2">
               <AlertDialogCancel
                 disabled={deleting}
-                className="rounded-xl border-[#E4E7EE] text-xs font-bold text-[#64748B] hover:bg-[#F8FAFC]"
+                className="min-h-[44px] rounded-xl border-[#E4E7EE] text-xs font-bold text-[#64748B] hover:bg-[#F8FAFC]"
               >
                 Cancel
               </AlertDialogCancel>
@@ -842,9 +846,9 @@ export default function AdminExams() {
                   e.preventDefault();
                   confirmDelete();
                 }}
-                className="rounded-xl bg-[#D92D20] text-xs font-bold text-white hover:bg-[#B42318] shadow-xs"
+                className="min-h-[44px] rounded-xl bg-[#D92D20] text-xs font-bold text-white hover:bg-[#B42318] shadow-xs"
               >
-                {deleting ? <Loader2 size={14} className="animate-spin" /> : "Permanently Delete"}
+                {deleting ? <Loader2 size={14} className="animate-spin" /> : "Delete"}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

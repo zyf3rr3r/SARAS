@@ -154,18 +154,26 @@ class ExamController extends Controller
                 ];
             } elseif (str_contains($yl, '3') || str_contains($yl, 'third') || str_contains($yl, '3rd') ||
                       str_contains($yl, '4') || str_contains($yl, 'fourth') || str_contains($yl, '4th')) {
-                $targetCount = 2;
+                $targetCount = 3;
                 $defaultSkills = [
                     [
-                        'skill_type'           => 'spreadsheet',
-                        'task_description'     => 'Spreadsheet Modeling, Data Analytics & Embedded Charts',
+                        'skill_type'           => ($track === 'word_track') ? 'word' : 'spreadsheet',
+                        'task_description'     => ($track === 'word_track')
+                            ? 'Document Formatting & Institutional Layout'
+                            : 'Spreadsheet Modeling, Data Analytics & Dynamic Formulas',
                         'programming_language' => null,
                         'enabled'              => true,
                     ],
                     [
-                        'skill_type'           => 'web_development',
-                        'task_description'     => 'Full-Stack Web Development (HTML, CSS, JavaScript, PHP with MySQL Database)',
-                        'programming_language' => 'php',
+                        'skill_type'           => 'database',
+                        'task_description'     => 'Relational Database Schema Design & SQL Queries',
+                        'programming_language' => null,
+                        'enabled'              => true,
+                    ],
+                    [
+                        'skill_type'           => 'programming',
+                        'task_description'     => 'Algorithmic Problem Solving in Python',
+                        'programming_language' => 'python',
                         'enabled'              => true,
                     ],
                 ];

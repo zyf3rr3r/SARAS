@@ -22,7 +22,7 @@ class RoomAssignmentController extends Controller
 
     public function proctors()
     {
-        return response()->json(User::query()->where('role', 'proctor')->orderBy('name')->get(['id', 'name', 'email', 'role']));
+        return response()->json(User::query()->whereIn('role', ['proctor', 'admin'])->orderBy('name')->get(['id', 'name', 'email', 'role']));
     }
 
     public function proctorRosters(Request $request)
@@ -51,8 +51,8 @@ class RoomAssignmentController extends Controller
             'assignment_ids.*' => 'required|integer|distinct|exists:room_assignments,id',
         ]);
 
-        if (!empty($data['proctor_user_id']) && !User::whereKey($data['proctor_user_id'])->where('role', 'proctor')->exists()) {
-            return response()->json(['message' => 'Choose an active Proctor account.'], 422);
+        if (!empty($data['proctor_user_id']) && !User::whereKey($data['proctor_user_id'])->whereIn('role', ['proctor', 'admin'])->exists()) {
+            return response()->json(['message' => 'Choose an active Proctor or Administrator account.'], 422);
         }
 
         $exam = Exam::findOrFail($data['exam_id']);
@@ -136,10 +136,13 @@ class RoomAssignmentController extends Controller
             'room_id' => 'nullable|integer|exists:rooms,id',
         ]);
 
+        $user = auth('api')->user();
         $query = RoomAssignment::with('room', 'exam', 'studentUser', 'proctor')
-            ->where('proctor_user_id', auth('api')->id())
             ->whereNotNull('exam_id')
             ->whereNotNull('room_id');
+        if ($user?->role === 'proctor') {
+            $query->where('proctor_user_id', $user->id);
+        }
         if ($request->filled('exam_id')) $query->where('exam_id', $request->integer('exam_id'));
         if ($request->filled('room_id')) $query->where('room_id', $request->integer('room_id'));
 
@@ -151,19 +154,51 @@ class RoomAssignmentController extends Controller
         return response()->json(RoomAssignment::with('room', 'instructor')->findOrFail($id));
     }
 
-    public function lookup($studentId)
+    public function lookup(Request $request, string $studentId)
     {
-        $assignment = RoomAssignment::with('room', 'instructor')
-            ->where('student_id', $studentId)->first();
+        $user = $request->user();
+        if ($user?->role === 'student' && $user->student_id !== $studentId) {
+            abort(403, 'Students may only view their own room assignment.');
+        }
+
+        $validated = $request->validate([
+            'exam_id' => 'nullable|integer|exists:exams,id',
+        ]);
+
+        $query = RoomAssignment::with(['room', 'instructor', 'proctor:id,name'])
+            ->where('student_id', $studentId);
+
+        if (!empty($validated['exam_id'])) {
+            $query->where('exam_id', $validated['exam_id']);
+        }
+
+        $assignment = $query->latest('id')->first();
         if (!$assignment) return response()->json(['error' => 'No assignment found'], 404);
 
         return response()->json([
+            'id'           => $assignment->id,
             'student_id'   => $assignment->student_id,
             'student_name' => $assignment->student_name,
+            'exam_id'      => $assignment->exam_id,
             'section'      => $assignment->section,
-            'room'         => $assignment->room?->name ?? $assignment->room_id,
+            'program'      => $assignment->program,
+            'year_level'   => $assignment->year_level,
+            'room'         => $assignment->room ? [
+                'id' => $assignment->room->id,
+                'name' => $assignment->room->name,
+                'time_slot' => $assignment->room->time_slot,
+            ] : null,
+            'seat_number'  => $assignment->seat_number,
             'time_slot'    => $assignment->time_slot,
-            'instructor'   => $assignment->instructor?->name ?? null,
+            'date'         => $assignment->date,
+            'instructor'   => $assignment->instructor ? [
+                'id' => $assignment->instructor->id,
+                'name' => $assignment->instructor->name,
+            ] : null,
+            'proctor'      => $assignment->proctor ? [
+                'id' => $assignment->proctor->id,
+                'name' => $assignment->proctor->name,
+            ] : null,
         ]);
     }
 
@@ -179,6 +214,8 @@ class RoomAssignmentController extends Controller
             'time_slot' => 'sometimes|nullable|string|max:255',
             'date' => 'sometimes|nullable|date',
             'section' => 'sometimes|nullable|string|max:255',
+            'program' => 'sometimes|nullable|string|in:BSIT,BSCS,BSIS,BLIS',
+            'year_level' => 'sometimes|nullable|integer|between:1,4',
             'seat_number' => 'sometimes|nullable|string|max:50',
         ]);
         if (!empty($data['student_user_id'])) {
@@ -317,10 +354,10 @@ class RoomAssignmentController extends Controller
      * Upload CSV/XLSX to bulk-import room assignments.
      *
      * Accepted CSV columns (case-insensitive, any order):
-     *   student_id, student_name, section, room, time_slot, date, instructor
+     *   student_id, student_name, program, year_level, section, room, time_slot, date, instructor
      *
      * Example CSV row:
-     *   2021-00001,Juan Dela Cruz,BSIT-3A,Room 101,8:00 AM - 10:00 AM,2026-07-25,Prof. Santos
+     *   2021-00001,Juan Dela Cruz,BSIT,3,BSIT-3A,Room 101,8:00 AM - 10:00 AM,2026-07-25,Prof. Santos
      */
     public function upload(Request $request)
     {
@@ -368,6 +405,12 @@ class RoomAssignmentController extends Controller
                 continue;
             }
 
+            $academic = $this->normalizeAcademicFields($data);
+            if ($academic['error']) {
+                $errors[] = "Row " . ($i + 2) . ": " . $academic['error'];
+                continue;
+            }
+
             $roomId = (int) $request->input('room_id');
 
             // Resolve instructor_id from instructor name
@@ -392,6 +435,8 @@ class RoomAssignmentController extends Controller
             $assignmentValues = [
                 'student_name'  => $data['student_name'] ?? $data['name'] ?? $data['studentname'] ?? 'Unknown',
                 'section'       => $data['section'] ?? null,
+                'program'       => $academic['program'],
+                'year_level'    => $academic['year_level'],
                 'room_id'       => $roomId,
                 'instructor_id' => $instructorId,
                 'time_slot'     => $data['time_slot'] ?? $data['timeslot'] ?? $data['time'] ?? null,
@@ -456,11 +501,11 @@ class RoomAssignmentController extends Controller
             'Content-Disposition' => 'attachment; filename="saras_room_assignments_template.csv"',
         ];
 
-        $columns = ['student_id', 'student_name', 'section', 'room', 'time_slot', 'date', 'instructor'];
+        $columns = ['student_id', 'student_name', 'program', 'year_level', 'section', 'room', 'time_slot', 'date', 'instructor'];
         $sampleRows = [
-            ['2022-01438', 'Frenzel RG T. Ferrer', 'BSIT 4-A', 'Room 301', '08:00 AM - 10:00 AM', '2026-07-21', 'Prof. Rowena Dela Cruz'],
-            ['2022-01439', 'Juan Dela Cruz', 'BSIT 4-A', 'Room 301', '08:00 AM - 10:00 AM', '2026-07-21', 'Prof. Rowena Dela Cruz'],
-            ['2022-01440', 'Maria Clara Reyes', 'BSIT 4-B', 'Room 302', '10:00 AM - 12:00 PM', '2026-07-21', 'Prof. Rowena Dela Cruz'],
+            ['2022-01438', 'Frenzel RG T. Ferrer', 'BSIT', '4', 'BSIT 4-A', 'Room 301', '08:00 AM - 10:00 AM', '2026-07-21', 'Prof. Rowena Dela Cruz'],
+            ['2022-01439', 'Juan Dela Cruz', 'BSCS', '4', 'BSCS 4-A', 'Room 301', '08:00 AM - 10:00 AM', '2026-07-21', 'Prof. Rowena Dela Cruz'],
+            ['2022-01440', 'Maria Clara Reyes', 'BLIS', '3', 'BLIS 3-B', 'Room 302', '10:00 AM - 12:00 PM', '2026-07-21', 'Prof. Rowena Dela Cruz'],
         ];
 
         $callback = function () use ($columns, $sampleRows) {
@@ -473,5 +518,39 @@ class RoomAssignmentController extends Controller
         };
 
         return response()->stream($callback, 200, $headers);
+    }
+
+    private function normalizeAcademicFields(array $data): array
+    {
+        $programInput = strtoupper(trim((string) ($data['program'] ?? $data['course'] ?? '')));
+        $yearInput = trim((string) ($data['year_level'] ?? $data['yearlevel'] ?? $data['year'] ?? ''));
+        $section = trim((string) ($data['section'] ?? ''));
+        $derivedProgram = null;
+        $derivedYear = null;
+
+        if ($section !== '' && preg_match('/\b(BSIT|BSCS|BSIS|BLIS)[\s-]*([1-4])(?:ST|ND|RD|TH)?(?:\s*YEAR)?/i', $section, $matches)) {
+            $derivedProgram = strtoupper($matches[1]);
+            $derivedYear = (int) $matches[2];
+        }
+
+        if ($programInput !== '' && !in_array($programInput, ['BSIT', 'BSCS', 'BSIS', 'BLIS'], true)) {
+            return ['program' => null, 'year_level' => null, 'error' => "invalid program '{$programInput}'"];
+        }
+
+        $yearLevel = null;
+        if ($yearInput !== '') {
+            if (!preg_match('/^([1-4])(?:st|nd|rd|th)?(?:\s*year)?$/i', $yearInput, $yearMatches)) {
+                return ['program' => null, 'year_level' => null, 'error' => "invalid year_level '{$yearInput}'"];
+            }
+            $yearLevel = (int) $yearMatches[1];
+        }
+
+        $program = $programInput !== '' ? $programInput : $derivedProgram;
+        $yearLevel ??= $derivedYear;
+        if (!$program || !$yearLevel) {
+            return ['program' => null, 'year_level' => null, 'error' => 'program and year_level are missing and could not be inferred from section'];
+        }
+
+        return ['program' => $program, 'year_level' => $yearLevel, 'error' => null];
     }
 }

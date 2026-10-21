@@ -65,7 +65,7 @@ class Judge0ServiceLocalSyntaxTest extends TestCase
         $this->assertStringContainsStringIgnoringCase('error', $broken['message']);
     }
 
-    public function test_offline_test_suite_passes_first_case_only_on_real_syntax(): void
+    public function test_offline_test_suite_never_marks_runtime_cases_as_passed(): void
     {
         $service = $this->offlineService();
         $testCases = [
@@ -78,19 +78,19 @@ class Judge0ServiceLocalSyntaxTest extends TestCase
 
         $this->assertTrue($result['sandbox_offline']);
         $this->assertSame(3, $result['total_tests']);
-        $this->assertSame(1, $result['passed_tests']);
-        $this->assertSame(10.0, $result['earned_points']);
+        $this->assertSame(0, $result['passed_tests']);
+        $this->assertSame(0.0, $result['earned_points']);
         $this->assertSame(30.0, $result['total_points']);
-        $this->assertSame(33.3, $result['pass_rate']);
+        $this->assertSame(0.0, $result['pass_rate']);
 
-        $this->assertTrue($result['results'][0]['passed']);
-        $this->assertSame('Syntax Check Passed (Sandbox Offline)', $result['results'][0]['status']);
-        $this->assertFalse($result['results'][1]['passed']);
-        $this->assertSame('Not Executed (Sandbox Offline)', $result['results'][1]['status']);
-        $this->assertFalse($result['results'][2]['passed']);
+        foreach ($result['results'] as $row) {
+            $this->assertFalse($row['passed']);
+            $this->assertSame(0.0, $row['earned_points']);
+            $this->assertSame('Not Executed (Sandbox Offline)', $row['status']);
+        }
     }
 
-    public function test_offline_test_suite_fails_when_code_has_syntax_errors(): void
+    public function test_offline_test_suite_reports_unexecuted_when_code_has_syntax_errors(): void
     {
         $service = $this->offlineService();
         $testCases = [
@@ -100,13 +100,10 @@ class Judge0ServiceLocalSyntaxTest extends TestCase
 
         $result = $service->runTestCases("def broken(:\n    pass\n", 'python', $testCases);
 
-        if (!$result['results'][0]['is_hidden'] && str_contains($result['results'][0]['actual_output'], 'toolchain')) {
-            $this->markTestSkipped('No local Python toolchain on this host');
-        }
         $this->assertTrue($result['sandbox_offline']);
         $this->assertSame(0, $result['passed_tests']);
         $this->assertSame(0.0, $result['earned_points']);
         $this->assertFalse($result['results'][0]['passed']);
-        $this->assertSame('Syntax Check Failed (Sandbox Offline)', $result['results'][0]['status']);
+        $this->assertSame('Not Executed (Sandbox Offline)', $result['results'][0]['status']);
     }
 }

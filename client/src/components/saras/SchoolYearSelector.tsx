@@ -149,13 +149,13 @@ export default function SchoolYearSelector({ className = "", variant = "header" 
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" sideOffset={6} className="w-60 rounded-xl border border-[#E4E7EE] bg-white p-1.5 shadow-xl z-50">
-            <DropdownMenuLabel className="px-2 py-1.5 text-xs font-bold text-[#1D2433]">
-              {isStudent ? "Select Your Revalida SY" : "Select Revalida SY Cycle"}
+            <DropdownMenuLabel className="px-2 py-1 text-xs font-bold text-[#1D2433]">
+              School Year
             </DropdownMenuLabel>
             <div className="px-2 pb-1.5 text-[11px] text-[#667085]">
               {isStudent
-                ? "Access validated against your CCIS assignment."
-                : "Filters student records and analytics."}
+                ? "Switch between your assigned school years."
+                : "Filter records by school year."}
             </div>
             <DropdownMenuSeparator className="bg-[#E4E7EE]" />
             {cycles.map((c) => {

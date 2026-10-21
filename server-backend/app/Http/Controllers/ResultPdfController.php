@@ -38,7 +38,8 @@ class ResultPdfController extends Controller
                 'name' => $meta['name'],
                 'desc' => $meta['desc'],
                 'score' => $canSeeReleasedContent ? $competency['score'] : null,
-                'max_score' => 100,
+                'max_score' => $competency['max_score'],
+                'percentage' => $canSeeReleasedContent ? $competency['percentage'] : null,
                 'is_verified' => $competency['is_confirmed'],
                 'is_released' => $state['is_released'] && $competency['is_released'],
                 'status' => $competency['status'],
@@ -89,6 +90,8 @@ class ResultPdfController extends Controller
                 'name' => $meta['name'],
                 'desc' => $meta['desc'],
                 'score' => $competency['score'],
+                'max_score' => $competency['max_score'],
+                'percentage' => $competency['percentage'],
                 'feedback' => $competency['feedback'],
             ];
         })->values()->all();
@@ -175,10 +178,12 @@ class ResultPdfController extends Controller
     public function releaseResults(Request $request, $studentId)
     {
         $authUser = auth('api')->user();
-        abort_unless($authUser?->role === 'proctor', 403, 'Only an authorized Proctor Evaluator can release academic results.');
+        abort_unless(in_array($authUser?->role, ['proctor', 'admin'], true), 403, 'Only an authorized Proctor Evaluator or Administrator can release academic results.');
 
         [$student, $cycle, $exam] = $this->resolveScope($request, $studentId);
-        $this->authorizeProctor($authUser, $student, $exam);
+        if ($authUser->role === 'proctor') {
+            $this->authorizeProctor($authUser, $student, $exam);
+        }
 
         $outcome = DB::transaction(function () use ($request, $authUser, $student, $cycle, $exam) {
             $state = $this->officialResults->evaluate($student, $cycle, $exam, true);

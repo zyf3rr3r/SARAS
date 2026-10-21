@@ -12,6 +12,7 @@ class RubricCriterion extends Model
 
     protected $fillable = [
         'rubric_id',
+        'criterion_code',
         'skill_type',
         'eval_type',
         'criteria',
@@ -19,12 +20,14 @@ class RubricCriterion extends Model
         'rule_config',
         'max_points',
         'weight',
+        'sort_order',
     ];
 
     protected $casts = [
         'rule_config' => 'array',
         'max_points'  => 'float',
         'weight'      => 'float',
+        'sort_order'  => 'integer',
     ];
 
     public function rubric(): BelongsTo

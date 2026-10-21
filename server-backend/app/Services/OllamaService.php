@@ -5,213 +5,328 @@ namespace App\Services;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
-/**
- * OllamaService
- *
- * Handles communication with the locally hosted Ollama LLM server.
- * Supports model routing based on skill area:
- *   - word/spreadsheet → llama3.1 or qwen3
- *   - programming/database → qwen2.5-coder
- */
 class OllamaService
 {
     protected string $baseUrl;
+    protected string $defaultModel;
     protected int $timeout;
+    protected int $numCtx;
+    protected string $promptVersion;
 
     public function __construct()
     {
-        $this->baseUrl = config('services.ollama.url', 'http://localhost:11434');
-        $this->timeout = config('services.ollama.timeout', 120);
+        $this->baseUrl = rtrim((string) config('services.ollama.url', 'http://localhost:11434'), '/');
+        $this->defaultModel = (string) config('services.ollama.model', 'qwen3.5:4b');
+        $this->timeout = (int) config('services.ollama.timeout', 120);
+        $this->numCtx = (int) config('services.ollama.num_ctx', 4096);
+        $this->promptVersion = (string) config('services.ollama.prompt_version', 'saras-eval-v1.0');
+    }
+
+    public function selectModel(?string $skillArea = null): string
+    {
+        return $this->defaultModel;
+    }
+
+    public function getPromptVersion(): string
+    {
+        return $this->promptVersion;
     }
 
     /**
-     * Select the appropriate model based on skill area.
+     * Call Ollama /api/generate with deterministic options, JSON mode, and thinking disabled.
      */
-    public function selectModel(string $skillArea): string
+    public function generate(string $model, string $prompt, bool $jsonFormat = true): array
     {
-        return match ($skillArea) {
-            'programming', 'database' => 'qwen2.5-coder',
-            'spreadsheet'             => 'qwen3',
-            default                   => 'llama3.1',
-        };
-    }
+        $startedAt = microtime(true);
 
-    /**
-     * Send a prompt to Ollama and return the response.
-     */
-    public function generate(string $model, string $prompt): array
-    {
         try {
+            $payload = [
+                'model'   => $model,
+                'prompt'  => $prompt,
+                'stream'  => false,
+                'think'   => false,
+                'options' => [
+                    'temperature' => 0,
+                    'num_ctx'     => $this->numCtx,
+                ],
+            ];
+
+            if ($jsonFormat) {
+                $payload['format'] = 'json';
+            }
+
             $response = Http::timeout($this->timeout)
-                ->post("{$this->baseUrl}/api/generate", [
-                    'model'  => $model,
-                    'prompt' => $prompt,
-                    'stream' => false,
-                ]);
+                ->post("{$this->baseUrl}/api/generate", $payload);
+
+            $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
 
             if ($response->successful()) {
+                $totalDurationNs = $response->json('total_duration');
+                $durationMs = is_numeric($totalDurationNs) && $totalDurationNs > 0
+                    ? (int) round(((float) $totalDurationNs) / 1_000_000)
+                    : $elapsedMs;
+
                 return [
-                    'success'  => true,
-                    'response' => $response->json('response', ''),
-                    'model'    => $model,
+                    'success'        => true,
+                    'response'       => (string) $response->json('response', ''),
+                    'model'          => $model,
+                    'duration_ms'    => $durationMs,
+                    'prompt_version' => $this->promptVersion,
                 ];
             }
 
             Log::error('Ollama API error', ['status' => $response->status(), 'body' => $response->body()]);
-            return ['success' => false, 'error' => 'Ollama API returned error: ' . $response->status()];
-        } catch (\Exception $e) {
+            return [
+                'success'        => false,
+                'status'         => 'failed',
+                'error'          => 'Ollama API returned HTTP ' . $response->status(),
+                'model'          => $model,
+                'duration_ms'    => $elapsedMs,
+                'prompt_version' => $this->promptVersion,
+            ];
+        } catch (\Throwable $e) {
+            $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
             Log::error('Ollama connection failed', ['error' => $e->getMessage()]);
-            return ['success' => false, 'error' => 'Ollama unavailable: ' . $e->getMessage()];
+            return [
+                'success'        => false,
+                'status'         => 'unavailable',
+                'error'          => 'Ollama unavailable: ' . $e->getMessage(),
+                'model'          => $model,
+                'duration_ms'    => $elapsedMs,
+                'prompt_version' => $this->promptVersion,
+            ];
         }
     }
 
     /**
-     * Build a prompt for evaluating a Word Processing submission.
+     * Generate evidence-grounded justification, feedback, and optional qualitative criterion proposals.
+     *
+     * Authoritative totals are always calculated by the backend; LLM arithmetic is never trusted.
      */
-    public function buildWordPrompt(string $content, array $rubricCriteria, array $checksResults): string
-    {
-        $criteria = collect($rubricCriteria)->map(fn($c) => "- {$c['criteria']}: {$c['description']}")->implode("\n");
-        $checks   = collect($checksResults)->map(fn($c) => "- {$c['check_type']}: {$c['status']}")->implode("\n");
+    public function evaluateEvidence(
+        string $skillArea,
+        array $verifiedCriteria,
+        float $verifiedObjectiveSubtotal,
+        float $maxScore,
+        ?string $qualitativeContext = null,
+        ?string $model = null
+    ): array {
+        $selectedModel = $model ?: $this->selectModel($skillArea);
 
-        return <<<PROMPT
-You are an expert evaluator for a Practical Revalida exam in IT education.
+        $qualitativeCriteria = array_values(array_filter(
+            $verifiedCriteria,
+            fn (array $c) => in_array($c['eval_type'] ?? 'deterministic', ['ai', 'hybrid'], true)
+        ));
 
-Evaluate this Word Processing submission based on the rubric criteria below.
+        $evidencePayload = [
+            'skill_area'                  => $skillArea,
+            'verified_objective_subtotal' => $verifiedObjectiveSubtotal,
+            'maximum_score'               => $maxScore,
+            'criteria'                    => array_map(fn (array $c) => [
+                'criterion_code' => $c['criterion_code'] ?? $c['check_type'] ?? null,
+                'criterion'      => $c['criterion'] ?? $c['check_type'] ?? '',
+                'eval_type'      => $c['eval_type'] ?? 'deterministic',
+                'status'         => $c['evaluation_status'] ?? $c['status'] ?? 'NEEDS_REVIEW',
+                'awarded'        => $c['score'] ?? null,
+                'maximum'        => $c['max_score'] ?? null,
+                'evidence'       => $c['evidence'] ?? $c['details'] ?? [],
+            ], $verifiedCriteria),
+        ];
 
-RUBRIC CRITERIA:
-{$criteria}
-
-DETERMINISTIC CHECK RESULTS:
-{$checks}
-
-DOCUMENT CONTENT:
-{$content}
-
-Provide your evaluation in this exact JSON format:
-{
-  "score": <number 0-100>,
-  "confidence": <number 0-100>,
-  "feedback": "<detailed feedback>",
-  "rubric_breakdown": {
-    "document_structure": <score>,
-    "formatting": <score>,
-    "content_quality": <score>
-  }
-}
-PROMPT;
-    }
-
-    /**
-     * Build a prompt for evaluating a Programming submission.
-     */
-    public function buildProgrammingPrompt(string $code, array $rubricCriteria, array $executionResults): string
-    {
-        $criteria  = collect($rubricCriteria)->map(fn($c) => "- {$c['criteria']}: {$c['description']}")->implode("\n");
-        $execution = json_encode($executionResults, JSON_PRETTY_PRINT);
-
-        return <<<PROMPT
-You are an expert code reviewer for a Practical Revalida exam in IT education.
-
-Evaluate this programming submission based on the rubric criteria below.
-
-RUBRIC CRITERIA:
-{$criteria}
-
-CODE EXECUTION RESULTS:
-{$execution}
-
-CODE SUBMISSION:
-{$code}
-
-Provide your evaluation in this exact JSON format:
-{
-  "score": <number 0-100>,
-  "confidence": <number 0-100>,
-  "feedback": "<detailed code review feedback>",
-  "rubric_breakdown": {
-    "code_quality": <score>,
-    "functionality": <score>,
-    "best_practices": <score>
-  }
-}
-PROMPT;
-    }
-
-    /**
-     * Build a prompt for evaluating a Database submission.
-     */
-    public function buildDatabasePrompt(string $sql, array $rubricCriteria, array $executionResults): string
-    {
-        $criteria  = collect($rubricCriteria)->map(fn($c) => "- {$c['criteria']}: {$c['description']}")->implode("\n");
-        $execution = json_encode($executionResults, JSON_PRETTY_PRINT);
-
-        return <<<PROMPT
-You are an expert database evaluator for a Practical Revalida exam in IT education.
-
-Evaluate this SQL/Database submission based on the rubric criteria below.
-
-RUBRIC CRITERIA:
-{$criteria}
-
-QUERY EXECUTION RESULTS:
-{$execution}
-
-SQL SUBMISSION:
-{$sql}
-
-Provide your evaluation in this exact JSON format:
-{
-  "score": <number 0-100>,
-  "confidence": <number 0-100>,
-  "feedback": "<detailed database evaluation feedback>",
-  "rubric_breakdown": {
-    "query_syntax": <score>,
-    "query_logic": <score>,
-    "schema_design": <score>
-  }
-}
-PROMPT;
-    }
-
-    /**
-     * Parse a JSON response from Ollama.
-     */
-    public function parseJsonResponse(string $response): array
-    {
-        // Extract JSON from the response (Ollama may include extra text)
-        preg_match('/\{.*\}/s', $response, $matches);
-        if (!empty($matches[0])) {
-            $decoded = json_decode($matches[0], true);
-            if ($decoded !== null) {
-                return $decoded;
-            }
+        if ($qualitativeContext !== null && trim($qualitativeContext) !== '') {
+            $evidencePayload['qualitative_excerpt'] = mb_substr(trim($qualitativeContext), 0, 1500);
         }
 
-        // Fallback: return a default structure
+        $schemaInstruction = empty($qualitativeCriteria)
+            ? 'Return ONLY a JSON object with exactly two non-empty string fields: "justification" and "feedback".'
+            : 'Return ONLY a JSON object with non-empty string fields "justification" and "feedback", plus "criterion_proposals" mapping each qualitative criterion_code to {"proposed_score": <number>, "rationale": "<string>"}.';
+
+        $prompt = implode("\n", [
+            "You are the SARAS AI assessment assistant for a practical {$skillArea} evaluation.",
+            "All deterministic criterion checks and numerical subtotals below were verified by the backend.",
+            "NEVER recalculate, replace, or invent deterministic scores or total scores.",
+            "Refer ONLY to the supplied evidence. Do not invent unseen qualities, student intent, or unsupported praise.",
+            "Explain unmet or unresolved rubric criteria accurately using the evidence and provide concise, actionable feedback.",
+            $schemaInstruction,
+            "",
+            "Verified Evaluation Evidence:",
+            json_encode($evidencePayload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ]);
+
+        $raw = $this->generate($selectedModel, $prompt, true);
+        if (!$raw['success']) {
+            return [
+                'success'              => false,
+                'status'               => $raw['status'] ?? 'unavailable',
+                'model'                => $selectedModel,
+                'prompt_version'       => $this->promptVersion,
+                'duration_ms'          => $raw['duration_ms'] ?? null,
+                'justification'        => null,
+                'feedback'             => null,
+                'criterion_proposals'  => [],
+                'error'                => $raw['error'] ?? 'AI service unavailable.',
+            ];
+        }
+
+        $validated = $this->validateEvidenceResponse($raw['response'], $qualitativeCriteria);
+        if (!$validated['valid']) {
+            return [
+                'success'              => false,
+                'status'               => 'failed',
+                'model'                => $selectedModel,
+                'prompt_version'       => $this->promptVersion,
+                'duration_ms'          => $raw['duration_ms'] ?? null,
+                'justification'        => null,
+                'feedback'             => null,
+                'criterion_proposals'  => [],
+                'error'                => $validated['error'],
+            ];
+        }
+
         return [
-            'score'      => 70,
-            'confidence' => 50,
-            'feedback'   => $response,
-            'rubric_breakdown' => [],
+            'success'              => true,
+            'status'               => 'completed',
+            'model'                => $selectedModel,
+            'prompt_version'       => $this->promptVersion,
+            'duration_ms'          => $raw['duration_ms'] ?? null,
+            'justification'        => $validated['justification'],
+            'feedback'             => $validated['feedback'],
+            'criterion_proposals'  => $validated['criterion_proposals'],
+            'error'                => null,
         ];
     }
 
     /**
-     * Check if Ollama is available.
+     * Validate structured JSON output from the model and enforce rubric bounds on qualitative proposals.
      */
+    public function validateEvidenceResponse(string $rawResponse, array $qualitativeCriteria = []): array
+    {
+        $decoded = json_decode(trim($rawResponse), true);
+        if (!is_array($decoded)) {
+            if (preg_match('/\{.*\}/s', $rawResponse, $matches)) {
+                $decoded = json_decode($matches[0], true);
+            }
+        }
+
+        if (!is_array($decoded)) {
+            return ['valid' => false, 'error' => 'Model response is not valid JSON.'];
+        }
+
+        $justification = $decoded['justification'] ?? null;
+        $feedback = $decoded['feedback'] ?? null;
+
+        if (!is_string($justification) || trim($justification) === '' || !is_string($feedback) || trim($feedback) === '') {
+            return [
+                'valid' => false,
+                'error' => 'Model JSON response must contain non-empty string fields "justification" and "feedback".',
+            ];
+        }
+
+        $allowedKeys = empty($qualitativeCriteria)
+            ? ['justification', 'feedback']
+            : ['justification', 'feedback', 'criterion_proposals'];
+
+        $unexpectedKeys = array_diff(array_keys($decoded), $allowedKeys);
+        if (!empty($unexpectedKeys)) {
+            return [
+                'valid' => false,
+                'error' => 'Model JSON response contained unexpected fields: ' . implode(', ', $unexpectedKeys),
+            ];
+        }
+
+        $proposals = [];
+        if (!empty($qualitativeCriteria) && isset($decoded['criterion_proposals'])) {
+            if (!is_array($decoded['criterion_proposals'])) {
+                return [
+                    'valid' => false,
+                    'error' => 'Field "criterion_proposals" must be a JSON object.',
+                ];
+            }
+
+            $criteriaByCode = [];
+            foreach ($qualitativeCriteria as $c) {
+                $code = (string) ($c['criterion_code'] ?? $c['check_type'] ?? '');
+                if ($code !== '') {
+                    $criteriaByCode[$code] = $c;
+                }
+            }
+
+            foreach ($decoded['criterion_proposals'] as $code => $proposal) {
+                if (!isset($criteriaByCode[$code])) {
+                    // Unknown or non-qualitative criterion proposals are ignored
+                    continue;
+                }
+
+                if (!is_array($proposal)) {
+                    continue;
+                }
+
+                $maxAllowed = (float) ($criteriaByCode[$code]['ai_max_points'] ?? $criteriaByCode[$code]['max_score'] ?? 0.0);
+                $proposedScore = $proposal['proposed_score'] ?? null;
+                if (!is_numeric($proposedScore) || !is_finite((float) $proposedScore)) {
+                    continue;
+                }
+
+                $scoreVal = (float) $proposedScore;
+                if ($scoreVal < 0.0 || $scoreVal > $maxAllowed) {
+                    // Out-of-bounds proposals are rejected; criterion remains NEEDS_REVIEW for faculty adjudication
+                    continue;
+                }
+
+                $rationale = $proposal['rationale'] ?? null;
+                if (!is_string($rationale) || trim($rationale) === '') {
+                    return [
+                        'valid' => false,
+                        'error' => "Proposal for criterion '{$code}' requires a non-empty string rationale grounded in evidence.",
+                    ];
+                }
+
+                $proposals[$code] = [
+                    'proposed_score' => round($scoreVal, 2),
+                    'rationale'      => trim($rationale),
+                ];
+            }
+        }
+
+        return [
+            'valid'               => true,
+            'justification'       => trim($justification),
+            'feedback'            => trim($feedback),
+            'criterion_proposals' => $proposals,
+        ];
+    }
+
+    public function parseJsonResponse(string $response): array
+    {
+        $decoded = json_decode(trim($response), true);
+        if (!is_array($decoded) && preg_match('/\{.*\}/s', $response, $matches)) {
+            $decoded = json_decode($matches[0], true);
+        }
+
+        if (is_array($decoded)) {
+            return $decoded;
+        }
+
+        return [
+            'score'            => null,
+            'confidence'       => null,
+            'justification'    => null,
+            'feedback'         => null,
+            'rubric_breakdown' => null,
+            'parse_error'      => true,
+        ];
+    }
+
     public function isAvailable(): bool
     {
         try {
             $response = Http::timeout(5)->get("{$this->baseUrl}/api/tags");
             return $response->successful();
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             return false;
         }
     }
 
-    /**
-     * List available models.
-     */
     public function listModels(): array
     {
         try {
@@ -219,34 +334,42 @@ PROMPT;
             if ($response->successful()) {
                 return $response->json('models', []);
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             Log::error('Failed to list Ollama models', ['error' => $e->getMessage()]);
         }
         return [];
     }
 
     /**
-     * High-level assess method used by GradingController.
-     * Builds the appropriate prompt and calls Ollama, returns score/feedback/confidence.
+     * Backward-compatible wrapper that delegates to evaluateEvidence and never fabricates fallback scores.
      */
-    public function assess(string $skillArea, string $fileContent, string $checkSummary, string $model): array
+    public function assess(string $skillArea, string $fileContent, string $checkSummary, ?string $model = null): array
     {
-        $prompt = match ($skillArea) {
-            'word', 'spreadsheet' => $this->buildWordPrompt($fileContent, [], [['result' => $checkSummary]]),
-            'programming'         => $this->buildProgrammingPrompt($fileContent, [], [['output' => $checkSummary]]),
-            'database'            => $this->buildDatabasePrompt($fileContent, [], [['result' => $checkSummary]]),
-            default               => $this->buildWordPrompt($fileContent, [], []),
-        };
+        $syntheticCriteria = [
+            [
+                'criterion_code'    => 'SUMMARY',
+                'criterion'         => 'Deterministic Check Summary',
+                'eval_type'         => 'deterministic',
+                'evaluation_status' => 'MET',
+                'score'             => 0,
+                'max_score'         => 0,
+                'evidence'          => ['summary' => $checkSummary],
+            ],
+        ];
 
-        $response = $this->generate($model, $prompt);
-        $parsed   = $this->parseJsonResponse($response['response'] ?? '');
+        $eval = $this->evaluateEvidence($skillArea, $syntheticCriteria, 0.0, 20.0, $fileContent, $model);
 
         return [
-            'score'      => $parsed['score'] ?? 70,
-            'feedback'   => $parsed['feedback'] ?? ($response['response'] ?? 'Assessment completed.'),
-            'confidence' => $parsed['confidence'] ?? 80,
+            'success'          => $eval['success'],
+            'status'           => $eval['status'],
+            'score'            => null,
+            'justification'    => $eval['justification'],
+            'feedback'         => $eval['feedback'],
+            'confidence'       => null,
+            'rubric_breakdown' => null,
+            'duration_ms'      => $eval['duration_ms'],
+            'prompt_version'   => $eval['prompt_version'],
+            'error'            => $eval['error'],
         ];
     }
-
 }
-

@@ -1,4 +1,4 @@
-﻿import { authApi } from "@/api/services";
+import { authApi } from "@/api/services";
 import AuthLayout from "@/components/auth/AuthLayout";
 import {
   ArrowLeft,
@@ -106,22 +106,18 @@ export default function ForgotPassword() {
           </>
         ) : (
           <div className="saras-forgot-success py-4">
-            <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-emerald-50 text-[#0A6B0A] shadow-[0_9px_24px_rgba(10,107,10,0.12)]">
-              <CheckCircle2 aria-hidden="true" size={42} />
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-[#0A6B0A]">
+              <CheckCircle2 aria-hidden="true" size={36} />
             </div>
-            <p className="mt-5 text-sm font-bold text-[#0A6B0A] sm:text-base">
-              Reset link requested
-            </p>
-            <h2 className="mt-2 text-3xl font-extrabold tracking-[-0.035em] text-[var(--saras-text)]">
+            <h2 className="mt-4 text-2xl sm:text-3xl font-extrabold tracking-[-0.035em] text-[var(--saras-text)]">
               Check your email
             </h2>
-            <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-[var(--saras-muted)]">
+            <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[var(--saras-muted)]">
               If{" "}
-              <span className="font-semibold text-[var(--saras-text)]">
+              <span className="font-semibold text-[var(--saras-text)] break-all">
                 {email}
               </span>{" "}
-              is registered in SARAS, you will receive a password reset link
-              shortly.
+              is registered, we sent a password reset link.
             </p>
           </div>
         )}

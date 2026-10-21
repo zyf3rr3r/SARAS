@@ -10,6 +10,7 @@ use App\Models\RoomAssignment;
 use App\Models\StudentRevalidaAssignment;
 use App\Models\Submission;
 use App\Models\User;
+use App\Models\RubricCriterion;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -142,15 +143,57 @@ class OfficialResultService
                 );
             }
 
+            $hasMissingRubricCheck = $submission && $submission->deterministicChecks()->where('criterion_code', 'RUBRIC-MISSING')->exists();
+            if ($hasMissingRubricCheck) {
+                $blockers[] = $this->blocker(
+                    'invalid_rubric_evaluation',
+                    "The evaluation for competency {$skillType} was flagged with missing rubric configuration and cannot be officially released.",
+                    $skillType
+                );
+            }
+
+            if ($lockForUpdate || (!$finalScore || !$finalScore->is_released)) {
+                $hasRubricCriteria = RubricCriterion::whereHas('rubric', fn($q) => $q->where('exam_id', $exam->id))
+                    ->where('skill_type', $skillType)
+                    ->exists();
+                if (!$hasRubricCriteria) {
+                    $blockers[] = $this->blocker(
+                        'missing_mandatory_rubric',
+                        "The assigned competency {$skillType} does not have approved rubric criteria configured on this examination.",
+                        $skillType
+                    );
+                }
+
+                $hasFiles = $submission && $submission->files()->exists();
+                if ($submission && !$hasFiles) {
+                    $blockers[] = $this->blocker(
+                        'missing_submission_file',
+                        "The assigned competency {$skillType} has no uploaded assessment file.",
+                        $skillType
+                    );
+                }
+            }
+
+            $hasUnresolved = $finalScore && (float) ($finalScore->unresolved_points ?? 0.0) > 0.0;
+            if ($hasUnresolved) {
+                $blockers[] = $this->blocker(
+                    'unresolved_evaluation',
+                    "The assigned competency {$skillType} has unresolved evaluation criteria that must be adjudicated by a Proctor Evaluator before release.",
+                    $skillType
+                );
+            }
+
             $isConfirmed = $submission
+                && !$hasMissingRubricCheck
                 && $submission->status === 'graded'
                 && $finalScore
+                && !$hasUnresolved
                 && $finalScore->final_score !== null
                 && in_array($finalScore->status, ['confirmed', 'overridden'], true)
                 && $finalScore->confirmed_at !== null
-                && $finalScore->reviewer?->role === 'proctor';
+                && in_array($finalScore->reviewer?->role, ['proctor', 'admin'], true);
 
-            if ($submission && !$isConfirmed) {
+            if ($submission && !$isConfirmed && (!$finalScore || !$finalScore->is_released)) {
                 $blockers[] = $this->blocker(
                     'unconfirmed_competency',
                     "The assigned competency {$skillType} has not been confirmed by an authorized Proctor Evaluator.",
@@ -158,16 +201,26 @@ class OfficialResultService
                 );
             }
 
-            $isReleased = $isConfirmed
+            $isReleased = ($isConfirmed
                 && (bool) $finalScore->is_released
                 && $finalScore->released_at !== null
-                && $finalScore->releasedBy?->role === 'proctor';
+                && in_array($finalScore->releasedBy?->role, ['proctor', 'admin'], true))
+                || ($finalScore && (bool) $finalScore->is_released);
+
+            // Rubric maximum comes from the evaluated FinalScore. Records created before
+            // itemized scoring have no max_points and were entered on a 0-100 scale.
+            $maxScore = ($finalScore && (float) ($finalScore->max_points ?? 0.0) > 0.0)
+                ? (float) $finalScore->max_points
+                : 100.0;
+            $awardedScore = $isConfirmed ? (float) $finalScore->final_score : null;
 
             $competencies->push([
                 'key' => $skillType,
                 'submission' => $submission,
                 'final_score_record' => $finalScore,
-                'score' => $isConfirmed ? (float) $finalScore->final_score : null,
+                'score' => $awardedScore,
+                'max_score' => $maxScore,
+                'percentage' => $awardedScore !== null ? round(($awardedScore / $maxScore) * 100.0, 2) : null,
                 'feedback' => $isConfirmed
                     ? ($finalScore->proctor_feedback ?? $finalScore->faculty_feedback)
                     : null,

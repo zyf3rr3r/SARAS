@@ -1,4 +1,4 @@
-﻿import AuthLayout from "@/components/auth/AuthLayout";
+import AuthLayout from "@/components/auth/AuthLayout";
 import { useAuth } from "@/contexts/AuthContext";
 import {
   Eye,
@@ -23,14 +23,13 @@ export default function LoginRedesign() {
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const performLogin = async (loginIdentifier: string, loginPass: string) => {
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     if (isSubmitting) return;
-    setIdentifier(loginIdentifier);
-    setPassword(loginPass);
     setIsSubmitting(true);
 
     try {
-      const loggedInUser = await login(loginIdentifier, loginPass);
+      const loggedInUser = await login(identifier, password);
       const roleRoutes: Record<string, string> = {
         student: "/student",
         proctor: "/proctor",
@@ -54,21 +53,16 @@ export default function LoginRedesign() {
     }
   };
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    await performLogin(identifier, password);
-  };
-
   return (
     <AuthLayout
-      supportingLine="Secure access for every assigned role."
+      supportingLine="Official portal for students, proctors, and admins."
     >
       <header className="saras-signin-header">
         <h2 className="text-2xl font-extrabold tracking-tight text-[#1D2433] sm:text-3xl">
           Sign in to SARAS
         </h2>
         <p className="mt-1.5 text-sm text-[#667085]">
-          Students use their student number. Proctors and administrators use institutional email.
+          Sign in with your student ID or institutional email.
         </p>
       </header>
 
@@ -81,7 +75,7 @@ export default function LoginRedesign() {
             htmlFor="account-identifier"
             className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[#475569]"
           >
-            Student number or institutional email
+            Student ID or Email
           </label>
           <div className="relative">
             <IdCard
@@ -95,6 +89,7 @@ export default function LoginRedesign() {
               autoComplete="username"
               value={identifier}
               onChange={event => setIdentifier(event.target.value)}
+              placeholder="e.g. 2022-01438 or email"
               className="h-11 w-full rounded-xl border border-[#E4E7EE] bg-white pl-10 pr-4 text-sm text-[#1D2433] outline-none transition-all placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20"
               required
             />
@@ -140,7 +135,7 @@ export default function LoginRedesign() {
               onClick={() => setShowPassword(value => !value)}
               aria-label={showPassword ? "Hide password" : "Show password"}
               aria-pressed={showPassword}
-              className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-[#94A3B8] hover:text-[#1D2433] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8]"
+              className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-[#94A3B8] hover:text-[#1D2433] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8]"
             >
               {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
@@ -166,35 +161,7 @@ export default function LoginRedesign() {
         </button>
       </form>
 
-      {/* Institutional Demo Role Presets */}
-      <div className="mt-5 rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-3">
-        <p className="text-xs font-semibold text-[#667085] uppercase tracking-wider text-center mb-2">
-          Demo Quick Access
-        </p>
-        <div className="grid grid-cols-3 gap-1.5">
-          <button
-            type="button"
-            onClick={() => performLogin("2022-01438", "student123")}
-            className="rounded-lg border border-[#E4E7EE] bg-white px-2 py-1.5 text-center text-xs font-semibold text-[#1D2433] shadow-xs hover:border-[#2A4AA8] hover:text-[#2A4AA8] transition-colors"
-          >
-            Student
-          </button>
-          <button
-            type="button"
-            onClick={() => performLogin("proctor@smccnasipit.edu.ph", "proctor123")}
-            className="rounded-lg border border-[#E4E7EE] bg-white px-2 py-1.5 text-center text-xs font-semibold text-[#1D2433] shadow-xs hover:border-[#2A4AA8] hover:text-[#2A4AA8] transition-colors"
-          >
-            Proctor
-          </button>
-          <button
-            type="button"
-            onClick={() => performLogin("admin@smccnasipit.edu.ph", "admin123")}
-            className="rounded-lg border border-[#E4E7EE] bg-white px-2 py-1.5 text-center text-xs font-semibold text-[#1D2433] shadow-xs hover:border-[#2A4AA8] hover:text-[#2A4AA8] transition-colors"
-          >
-            Admin
-          </button>
-        </div>
-      </div>
+
 
       <p className="mt-5 border-t border-[#E8EDF5] pt-4 text-center text-xs text-[#667085]">
         Need to register your student account?{" "}

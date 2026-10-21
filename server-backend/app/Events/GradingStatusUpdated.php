@@ -5,7 +5,7 @@ namespace App\Events;
 use App\Models\Submission;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
-use Illuminate\Contracts\Broadcasting\ShouldBroadcast;
+use Illuminate\Contracts\Broadcasting\ShouldBroadcastNow;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
@@ -14,7 +14,7 @@ use Illuminate\Queue\SerializesModels;
  * stage so the student tracking page updates in real time instead of polling.
  * The frontend listens for the ".grading.status" event (broadcastAs).
  */
-class GradingStatusUpdated implements ShouldBroadcast
+class GradingStatusUpdated implements ShouldBroadcastNow
 {
     use Dispatchable, InteractsWithSockets, SerializesModels;
 

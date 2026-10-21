@@ -23,25 +23,30 @@ import { Link, useLocation } from "wouter";
 
 export type Role = "student" | "proctor" | "admin";
 
-const nav: Record<Role, { label: string; path: string; icon: any }[]> = {
+const nav: Record<Role, { label: string; path: string; icon: any; section?: string }[]> = {
   student: [
-    { label: "Dashboard",         path: "/student",          icon: LayoutDashboard },
-    { label: "Submit Output",     path: "/student/submit",   icon: Upload },
-    { label: "Track Submission",  path: "/student/tracking", icon: ListChecks },
-    { label: "Results & Feedback",path: "/student/results",  icon: Award },
+    { label: "Dashboard",          path: "/student",          icon: LayoutDashboard },
+    { label: "Submit Output",      path: "/student/submit",   icon: Upload },
+    { label: "Track Submission",   path: "/student/tracking", icon: ListChecks },
+    { label: "Results & Feedback", path: "/student/results",  icon: Award },
   ],
   proctor: [
-    { label: "Overview",            path: "/proctor",            icon: LayoutDashboard },
-    { label: "My Roster",           path: "/proctor/roster",      icon: Users },
-    { label: "Review Queue",        path: "/proctor/review",      icon: ClipboardCheck },
-    { label: "Rubric Configuration",path: "/proctor/rubrics",     icon: SlidersHorizontal },
-    { label: "Analytics",           path: "/proctor/analytics",   icon: BarChart3 },
+    { label: "Overview",             path: "/proctor",           icon: LayoutDashboard },
+    { label: "My Roster",            path: "/proctor/roster",    icon: Users },
+    { label: "Review Queue",         path: "/proctor/review",    icon: ClipboardCheck },
+    { label: "Rubric Configuration", path: "/proctor/rubrics",   icon: SlidersHorizontal },
+    { label: "Analytics",            path: "/proctor/analytics", icon: BarChart3 },
   ],
   admin: [
-    { label: "Exam Management",   path: "/admin",                    icon: FolderCog },
-    { label: "Room Assignments",  path: "/admin/room-assignments",   icon: DoorOpen },
-    { label: "Audit Log",         path: "/admin/audit",              icon: ScrollText },
-    { label: "User Management",    path: "/admin/users",              icon: Users },
+    { label: "Exam Management",      path: "/admin",                  icon: FolderCog,         section: "Administration" },
+    { label: "Room Assignments",     path: "/admin/room-assignments", icon: DoorOpen,          section: "Administration" },
+    { label: "User Management",      path: "/admin/users",            icon: Users,             section: "Administration" },
+    { label: "Audit Log",            path: "/admin/audit",            icon: ScrollText,        section: "Administration" },
+    { label: "Analytics",            path: "/admin/analytics",        icon: BarChart3,         section: "Administration" },
+    { label: "Supervision Overview", path: "/proctor",                icon: LayoutDashboard,   section: "Proctoring & Evaluation" },
+    { label: "Supervised Roster",    path: "/proctor/roster",         icon: ShieldCheck,       section: "Proctoring & Evaluation" },
+    { label: "Review Queue",         path: "/proctor/review",         icon: ClipboardCheck,    section: "Proctoring & Evaluation" },
+    { label: "Rubric Configuration", path: "/proctor/rubrics",        icon: SlidersHorizontal, section: "Proctoring & Evaluation" },
   ],
 };
 
@@ -53,11 +58,11 @@ function SidebarContent({
   onCollapse?: () => void;
 }) {
   const programSub = role === "student" ? "BS Information Technology · 4th Year" : userSub;
+  const items = nav[role] ?? [];
 
   return (
     <div className="flex h-full flex-col">
-      {/* Brand & Desktop Collapse Button */}
-      <div className="flex items-center justify-between border-b border-white/10 px-5 py-5">
+      <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
         <div className="flex items-center gap-3 min-w-0">
           <img
             src={SARAS_MARK}
@@ -68,10 +73,8 @@ function SidebarContent({
             <div className="text-lg font-black tracking-wide text-white leading-none">
               SARAS<span className="text-[#F5D000]">.</span>
             </div>
-            <div className="mt-1 text-[11px] font-medium leading-tight text-white/70">
-              Skill-Based Automated
-              <br />
-              Revalida System
+            <div className="mt-1 text-[11px] font-medium leading-tight text-white/75">
+              Practical Revalida System
             </div>
           </div>
         </div>
@@ -81,7 +84,7 @@ function SidebarContent({
             onClick={onCollapse}
             aria-label="Collapse sidebar"
             title="Collapse sidebar"
-            className="hidden lg:flex h-8 w-8 items-center justify-center rounded-lg text-white/70 hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+            className="hidden lg:flex h-9 w-9 items-center justify-center rounded-lg text-white/70 hover:bg-white/10 hover:text-white transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5D000]"
           >
             <PanelLeftClose size={18} />
           </button>
@@ -89,48 +92,62 @@ function SidebarContent({
       </div>
 
       {/* Nav */}
-      <nav className="flex-1 space-y-1.5 px-3 py-4">
-        {(nav[role] ?? []).map(item => {
+      <nav className="flex-1 overflow-y-auto space-y-1 px-3 py-4">
+        {items.map((item, idx) => {
           const isRootRolePath = item.path === "/proctor" || item.path === "/student" || item.path === "/admin";
           const active = isRootRolePath
             ? location === item.path
             : (location === item.path || location.startsWith(item.path + "/") || location.startsWith(item.path + "?"));
+          const showSectionHeader = item.section && item.section !== items[idx - 1]?.section;
+
           return (
-            <Link
-              key={item.path}
-              href={item.path}
-              onClick={onNavigate}
-              className={cn(
-                "group flex min-h-[44px] items-center justify-between rounded-xl py-2.5 text-sm font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5D000]",
-                active
-                  ? "bg-white/14 text-white font-semibold shadow-xs border-l-2 border-[#F5D000] pl-3 pr-3.5"
-                  : "text-white/75 hover:bg-white/8 hover:text-white px-3.5",
-              )}>
-              <div className="flex items-center gap-3 min-w-0">
-                <item.icon
+            <div key={item.path}>
+              {showSectionHeader && (
+                <div
                   className={cn(
-                    "h-4.5 w-4.5 shrink-0 transition-colors",
-                    active ? "text-[#F5D000]" : "text-white/70 group-hover:text-white",
+                    "px-3.5 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-white/50",
+                    idx === 0 ? "pt-0" : "pt-3.5"
                   )}
-                  size={18}
-                />
-                <span className="truncate">{item.label}</span>
-              </div>
-              {active && (
-                <span className="h-1.5 w-1.5 rounded-full bg-[#F5D000] shrink-0 shadow-[0_0_8px_rgba(245,208,0,0.6)]" />
+                >
+                  {item.section}
+                </div>
               )}
-            </Link>
+              <Link
+                href={item.path}
+                onClick={onNavigate}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "group flex min-h-[44px] items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5D000]",
+                  active
+                    ? "bg-white/14 text-white font-semibold"
+                    : "text-white/75 hover:bg-white/8 hover:text-white",
+                )}>
+                <div className="flex items-center gap-3 min-w-0">
+                  <item.icon
+                    className={cn(
+                      "h-4.5 w-4.5 shrink-0 transition-colors",
+                      active ? "text-[#F5D000]" : "text-white/70 group-hover:text-white",
+                    )}
+                    size={18}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </div>
+                {active && (
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#F5D000] shrink-0" />
+                )}
+              </Link>
+            </div>
           );
         })}
       </nav>
 
-      {/* Student Profile + Menu at Bottom */}
+      {/* User Profile + Menu at Bottom */}
       <div className="border-t border-white/10 px-3.5 py-4 mt-auto">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
-              aria-label="Student profile menu"
-              className="flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5D000]"
+              aria-label="User profile menu"
+              className="flex min-h-[44px] w-full items-center gap-3 rounded-xl p-2 text-left transition-colors hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5D000]"
             >
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F5D000] text-sm font-black text-[#1D2433] shadow-xs">
                 {userName.charAt(0).toUpperCase()}
@@ -235,6 +252,8 @@ export default function AppShell({
   });
   const { user, logout } = useAuth();
 
+  useEffect(() => { setDrawerOpen(false); }, [location]);
+
   const handleToggleSidebar = () => {
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
       setDrawerOpen((prev) => !prev);
@@ -283,9 +302,15 @@ export default function AppShell({
   };
 
   const sidebarProps = { role, userName, userSub, location, onSignOut: handleSignOut };
+  const footerLinks = {
+    student: [{ label: "Dashboard", path: "/student" }, { label: "Submit output", path: "/student/submit" }, { label: "Results", path: "/student/results" }],
+    proctor: [{ label: "Overview", path: "/proctor" }, { label: "My roster", path: "/proctor/roster" }, { label: "Review queue", path: "/proctor/review" }],
+    admin: [{ label: "Exams", path: "/admin" }, { label: "Rooms", path: "/admin/room-assignments" }, { label: "Audit log", path: "/admin/audit" }],
+  }[role];
 
   return (
-    <div className="flex min-h-screen w-full max-w-full overflow-x-hidden bg-[#F6F7FB]">
+    <div className="flex min-h-screen w-full max-w-full bg-[#F6F7FB]">
+      <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-white focus:px-4 focus:py-3 focus:text-[#1E3576] focus:outline-2 focus:outline-[#2A4AA8]">Skip to main content</a>
       {/* Desktop sidebar */}
       <aside
         className={cn(
@@ -309,6 +334,7 @@ export default function AppShell({
       {/* Mobile drawer */}
       <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
         <SheetContent
+          id="mobile-navigation"
           side="left"
           className="w-[280px] max-w-[85vw] border-r-0 bg-[#1E3576] p-0 text-white [&>button]:hidden">
           <SheetTitle className="sr-only">SARAS Navigation</SheetTitle>
@@ -335,20 +361,16 @@ export default function AppShell({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={handleToggleSidebar}
-              aria-label={
-                sidebarCollapsed
-                  ? "Expand navigation sidebar"
-                  : "Collapse navigation sidebar"
-              }
-              title={
-                sidebarCollapsed
-                  ? "Expand sidebar (Ctrl+B)"
-                  : "Collapse sidebar (Ctrl+B)"
-              }
-              className="flex h-10 w-10 items-center justify-center rounded-xl text-[#1E3576] hover:bg-[#F6F7FB] active:scale-95 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8] cursor-pointer shrink-0"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Open navigation menu"
+              aria-controls="mobile-navigation"
+              aria-expanded={drawerOpen}
+              className="flex h-11 w-11 items-center justify-center rounded-xl text-[#1E3576] hover:bg-[#F6F7FB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8] lg:hidden"
             >
               <Menu size={20} color="#1E3576" />
+            </button>
+            <button type="button" onClick={handleToggleSidebar} aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!sidebarCollapsed} className="hidden h-11 w-11 items-center justify-center rounded-xl text-[#1E3576] hover:bg-[#F6F7FB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8] lg:flex">
+              <Menu size={20} aria-hidden="true" />
             </button>
 
             {/* Brand Mark: visible on mobile or when desktop sidebar is collapsed */}
@@ -378,12 +400,12 @@ export default function AppShell({
                 <DropdownMenuTrigger asChild>
                   <button
                     aria-label="Open user profile menu"
-                    className="flex items-center gap-2.5 rounded-xl p-1 transition-all hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8]"
+                    className="flex min-h-[44px] items-center gap-2.5 rounded-xl p-1 transition-all hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8]"
                   >
                     <div className="hidden text-right sm:block">
                       <div className="truncate text-xs font-bold text-[#1D2433] max-w-[130px]">{userName}</div>
                       <div className="text-[11px] font-medium text-[#667085] truncate max-w-[130px]">
-                        {role === "student" ? "Candidate" : role === "proctor" ? "Proctor" : role}
+                        {role === "student" ? "Candidate" : role === "proctor" ? "Proctor" : "Administrator"}
                       </div>
                     </div>
                     <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1E3576] text-xs font-black text-white shadow-xs ring-2 ring-white">
@@ -434,10 +456,13 @@ export default function AppShell({
           </div>
         </header>
 
-        <main className="flex-1 w-full max-w-full min-w-0 px-3.5 py-4 sm:px-6 sm:py-6 md:p-6 lg:p-8 overflow-x-hidden">{children}</main>
+        <main id="main-content" tabIndex={-1} className="flex-1 w-full max-w-full min-w-0 px-3.5 py-4 sm:px-6 sm:py-6 md:p-6 lg:p-8">{children}</main>
 
-        <footer className="w-full max-w-full border-t border-[#E4E7EE] bg-white px-4 py-3 text-center text-xs text-[#667085] md:px-6">
-          SARAS · Saint Michael College of Caraga · College of Computing and Information Sciences
+        <footer className="flex w-full max-w-full flex-col items-center gap-2 border-t border-[#E4E7EE] bg-white px-4 py-4 text-center text-xs text-[#667085] md:px-6">
+          <nav aria-label="Footer links" className="flex flex-wrap justify-center gap-x-5 gap-y-2">
+            {footerLinks.filter(link => link.path !== location).map(link => <Link key={link.path} href={link.path} className="min-h-11 content-center underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2A4AA8]">{link.label}</Link>)}
+          </nav>
+          <span>© {new Date().getFullYear()} SARAS · Group 8 · College of Computing and Information Sciences</span>
         </footer>
       </div>
     </div>

@@ -1,6 +1,6 @@
-student_id,student_name,section,room,time_slot,date,instructor
-2021-00001,Juan Dela Cruz,BSIT-3A,Room 101,8:00 AM - 10:00 AM,2026-07-25,Prof. Santos
-2021-00002,Maria Reyes,BSIT-3A,Room 101,8:00 AM - 10:00 AM,2026-07-25,Prof. Santos
-2021-00003,Pedro Garcia,BSIT-3B,Room 102,10:00 AM - 12:00 PM,2026-07-25,Prof. Mendoza
-2021-00004,Ana Lopez,BSIT-3B,Room 102,10:00 AM - 12:00 PM,2026-07-25,Prof. Mendoza
-2021-00005,Carlos Bautista,BSIT-3C,Room 103,1:00 PM - 3:00 PM,2026-07-25,Prof. Ramos
+student_id,student_name,program,year_level,section,room,time_slot,date,instructor
+2021-00001,Juan Dela Cruz,BSIT,3,BSIT-3A,Room 101,8:00 AM - 10:00 AM,2026-07-25,Prof. Santos
+2021-00002,Maria Reyes,BSIT,3,BSIT-3A,Room 101,8:00 AM - 10:00 AM,2026-07-25,Prof. Santos
+2021-00003,Pedro Garcia,BSCS,3,BSCS-3B,Room 102,10:00 AM - 12:00 PM,2026-07-25,Prof. Mendoza
+2021-00004,Ana Lopez,BSIS,3,BSIS-3B,Room 102,10:00 AM - 12:00 PM,2026-07-25,Prof. Mendoza
+2021-00005,Carlos Bautista,BLIS,3,BLIS-3C,Room 103,1:00 PM - 3:00 PM,2026-07-25,Prof. Ramos

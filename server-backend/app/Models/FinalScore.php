@@ -7,11 +7,15 @@ class FinalScore extends Model
 {
     protected $fillable = [
         'submission_id',
+        'awarded_points',
+        'max_points',
+        'unresolved_points',
         'rubric_score',
         'ai_score',
         'faculty_score',
         'proctor_score',
         'final_score',
+        'percentage_score',
         'faculty_feedback',
         'proctor_feedback',
         'reviewed_by',
@@ -23,13 +27,18 @@ class FinalScore extends Model
     ];
 
     protected $casts = [
-        'is_released'  => 'boolean',
-        'confirmed_at' => 'datetime',
-        'released_at'  => 'datetime',
-        'final_score'  => 'float',
-        'proctor_score'=> 'float',
-        'faculty_score'=> 'float',
-        'ai_score'     => 'float',
+        'is_released'       => 'boolean',
+        'confirmed_at'      => 'datetime',
+        'released_at'       => 'datetime',
+        'awarded_points'    => 'float',
+        'max_points'        => 'float',
+        'unresolved_points' => 'float',
+        'rubric_score'      => 'float',
+        'final_score'       => 'float',
+        'percentage_score'  => 'float',
+        'proctor_score'     => 'float',
+        'faculty_score'     => 'float',
+        'ai_score'          => 'float',
     ];
 
     public function submission()

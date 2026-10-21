@@ -141,7 +141,7 @@ export default function SchoolYearManagementModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-2xl">
+      <DialogContent className="w-[calc(100vw-2rem)] max-w-xl rounded-2xl border border-[#E4E7EE] bg-white p-4 sm:p-6 shadow-2xl max-h-[90dvh] overflow-y-auto">
         <DialogHeader className="space-y-1.5 pb-2 border-b border-[#E4E7EE]">
           <div className="flex items-center gap-2.5">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#2A4AA8]/10 text-[#2A4AA8]">
@@ -149,16 +149,15 @@ export default function SchoolYearManagementModal({
             </div>
             <div>
               <DialogTitle className="text-lg font-bold text-[#1D2433]">
-                Revalida School Year Cycles
+                School Years
               </DialogTitle>
               <DialogDescription className="text-xs text-[#64748B]">
-                Manage institutional academic cohorts and assessment filtering.
+                Create and manage academic school years.
               </DialogDescription>
             </div>
           </div>
         </DialogHeader>
 
-        {/* Tab Switcher */}
         <div className="mt-3 flex rounded-xl bg-[#F6F7FB] p-1 border border-[#E4E7EE]">
           <button
             type="button"
@@ -170,23 +169,22 @@ export default function SchoolYearManagementModal({
             }`}
           >
             <Plus size={14} />
-            <span>Create New School Year</span>
+            <span>Add School Year</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("list")}
-            className={`flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+            className={`flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-lg text-xs font-bold transition-all cursor-pointer tabular-nums ${
               activeTab === "list"
                 ? "bg-white text-[#2A4AA8] shadow-xs"
                 : "text-[#64748B] hover:text-[#1D2433]"
             }`}
           >
             <Layers size={14} />
-            <span>All Cycles ({cycles.length})</span>
+            <span>All Years ({cycles.length})</span>
           </button>
         </div>
 
-        {/* Create Tab */}
         {activeTab === "create" && (
           <form onSubmit={handleCreate} className="mt-4 space-y-4">
             <div>
@@ -206,7 +204,7 @@ export default function SchoolYearManagementModal({
                 className="w-full min-h-[44px] rounded-xl border border-[#E4E7EE] bg-white px-3.5 py-2.5 text-sm font-semibold text-[#1D2433] placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-all"
               />
               <p className="mt-1 text-[11px] text-[#64748B]">
-                Official designation displayed on examination rosters, dashboards, and PDF score reports.
+                Shown on rosters, dashboards, and PDF reports.
               </p>
             </div>
 
@@ -253,19 +251,18 @@ export default function SchoolYearManagementModal({
                 htmlFor="sy-desc"
                 className="block text-xs font-bold uppercase tracking-wider text-[#64748B] mb-1.5"
               >
-                Description / Notes (Optional)
+                Notes (Optional)
               </label>
               <textarea
                 id="sy-desc"
                 rows={2}
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
-                placeholder="Institutional notes regarding this Revalida batch..."
+                placeholder="Notes for this school year..."
                 className="w-full rounded-xl border border-[#E4E7EE] bg-white px-3.5 py-2 text-xs text-[#1D2433] placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-all"
               />
             </div>
 
-            {/* Set Active Checkbox */}
             <div className="rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-3">
               <label className="flex items-start gap-2.5 cursor-pointer">
                 <input
@@ -276,10 +273,10 @@ export default function SchoolYearManagementModal({
                 />
                 <div className="text-xs">
                   <span className="font-bold text-[#1D2433]">
-                    Set as active Revalida School Year immediately
+                    Set as active school year now
                   </span>
                   <p className="text-[11px] text-[#64748B] mt-0.5">
-                    When enabled, this becomes the default cohort across all student portals and proctor monitoring dashboards.
+                    Makes this the default school year across all portals.
                   </p>
                 </div>
               </label>

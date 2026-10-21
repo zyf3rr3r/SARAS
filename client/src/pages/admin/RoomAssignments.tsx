@@ -25,6 +25,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { downloadBlob } from "@/lib/utils";
+import { ACADEMIC_PROGRAMS, YEAR_LEVELS, formatYearLevel } from "@/lib/rosterFilters";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,7 +40,7 @@ import {
 type Tab = "assignments" | "proctors" | "rooms";
 
 const inputCls =
-  "h-10 w-full rounded-xl border border-[#E4E7EE] px-3.5 text-xs font-medium outline-none focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20 bg-white transition-colors";
+  "h-11 w-full rounded-xl border border-[#E4E7EE] px-3.5 text-xs font-medium outline-none focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20 bg-white transition-colors";
 
 interface Room {
   id: number;
@@ -51,7 +52,6 @@ interface Room {
 export default function RoomAssignments() {
   const [tab, setTab] = useState<Tab>("assignments");
 
-  // ── Assignments state ──────────────────────────────────────────────────────
   const [assignments, setAssignments] = useState<RoomAssignment[]>([]);
   const [loadingAssign, setLoadingAssign] = useState(true);
   const [errorAssign, setErrorAssign] = useState<string | null>(null);
@@ -63,7 +63,6 @@ export default function RoomAssignments() {
   const [importRoomId, setImportRoomId] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
-  // ── Rooms state ────────────────────────────────────────────────────────────
   const [rooms, setRooms] = useState<Room[]>([]);
   const [selectedRoomId, setSelectedRoomId] = useState<number>(1);
   const [loadingRooms, setLoadingRooms] = useState(true);
@@ -73,7 +72,6 @@ export default function RoomAssignments() {
   const [deleteAssignTarget, setDeleteAssignTarget] = useState<RoomAssignment | null>(null);
   const [deleteRoomTarget, setDeleteRoomTarget] = useState<Room | null>(null);
 
-  // ── Load assignments ───────────────────────────────────────────────────────
   const loadAssignments = async () => {
     setLoadingAssign(true);
     setErrorAssign(null);
@@ -87,13 +85,12 @@ export default function RoomAssignments() {
       setAssignments(list);
     } catch {
       setAssignments([]);
-      setErrorAssign("Room assignments could not be loaded. No sample data is shown; check the connection and refresh.");
+      setErrorAssign("Room assignments could not be loaded. Check your connection and refresh.");
     } finally {
       setLoadingAssign(false);
     }
   };
 
-  // ── Load rooms ─────────────────────────────────────────────────────────────
   const loadRooms = async () => {
     setLoadingRooms(true);
     try {
@@ -123,14 +120,13 @@ export default function RoomAssignments() {
 
   const [selectedRoomFilter, setSelectedRoomFilter] = useState<string>("all");
 
-  // ── Filter assignments ─────────────────────────────────────────────────────
   const filtered = useMemo(() => {
     return assignments.filter((a) => {
       const matchRoom = selectedRoomFilter === "all" || String(a.room?.id) === selectedRoomFilter;
       if (!matchRoom) return false;
       if (!q) return true;
       const s = q.toLowerCase();
-      return [a.student_id, a.student_name, a.section, a.room?.name, a.instructor?.name, a.time_slot]
+      return [a.student_id, a.student_name, a.program, a.year_level, a.section, a.room?.name, a.instructor?.name, a.time_slot]
         .filter(Boolean)
         .join(" ")
         .toLowerCase()
@@ -142,7 +138,6 @@ export default function RoomAssignments() {
     return rooms.find((r) => r.id === selectedRoomId) ?? rooms[0];
   }, [rooms, selectedRoomId]);
 
-  // ── Export Door Signage PDF ────────────────────────────────────────────────
   const handleExportDoorSignagePdf = async () => {
     if (!selectedRoomId) return;
     setExportingDoorPdf(true);
@@ -151,7 +146,7 @@ export default function RoomAssignments() {
       const cleanName = (activeRoomObj?.name || "Room").replace(/[^a-zA-Z0-9]/g, "_");
       const filename = `SMCC_Door_Signage_${cleanName}.pdf`;
       await downloadBlob(res.data, filename);
-      toast.success("Official Laboratory Door Signage PDF exported!");
+      toast.success("Door signage PDF exported!");
     } catch (err: any) {
       toast.error(err?.message || "Failed to export Door Signage PDF.");
     } finally {
@@ -159,7 +154,6 @@ export default function RoomAssignments() {
     }
   };
 
-  // ── CSV Upload ─────────────────────────────────────────────────────────────
   const handleFileUpload = async (file: File) => {
     if (!importExamId || !importRoomId) {
       toast.error("Select an exam and room before importing students.");
@@ -173,7 +167,13 @@ export default function RoomAssignments() {
       formData.append("exam_id", importExamId);
       formData.append("room_id", importRoomId);
       const { data } = await adminApi.uploadAssignments(formData);
-      toast.success(`Imported ${(data as { imported?: number }).imported ?? "?"} assignments`);
+      const result = data as { imported?: number; warnings?: string[] };
+      toast.success(`Imported ${result.imported ?? "?"} assignments`);
+      if (result.warnings?.length) {
+        toast.warning(`${result.warnings.length} row${result.warnings.length === 1 ? "" : "s"} skipped`, {
+          description: result.warnings.slice(0, 3).join(" "),
+        });
+      }
       await loadAssignments();
     } catch (err: unknown) {
       const msg =
@@ -187,30 +187,27 @@ export default function RoomAssignments() {
     }
   };
 
-  // ── Download CSV Template ──────────────────────────────────────────────────
   const [downloadingTemplate, setDownloadingTemplate] = useState(false);
   const handleDownloadTemplate = async () => {
     setDownloadingTemplate(true);
     try {
       const res = await adminApi.downloadRoomAssignmentsTemplateCsv();
       await downloadBlob(res.data, "saras_room_assignments_template.csv");
-      toast.success("Room assignments CSV template downloaded.");
+      toast.success("CSV template downloaded.");
     } catch {
-      // Offline fallback: generate CSV client-side
       const csv = [
-        "student_id,student_name,section,room,time_slot,date,instructor",
-        '2022-01438,"Frenzel RG T. Ferrer","BSIT 4-A","Room 301","08:00 AM - 10:00 AM",2026-07-21,"Prof. Rowena Dela Cruz"',
-        '2022-01439,"Juan Dela Cruz","BSIT 4-A","Room 301","08:00 AM - 10:00 AM",2026-07-21,"Prof. Rowena Dela Cruz"',
-        '2022-01440,"Maria Clara Reyes","BSIT 4-B","Room 302","10:00 AM - 12:00 PM",2026-07-21,"Prof. Rowena Dela Cruz"',
+        "student_id,student_name,program,year_level,section,room,time_slot,date,instructor",
+        '2022-01438,"Frenzel RG T. Ferrer",BSIT,4,"BSIT 4-A","Room 301","08:00 AM - 10:00 AM",2026-07-21,"Prof. Rowena Dela Cruz"',
+        '2022-01439,"Juan Dela Cruz",BSCS,4,"BSCS 4-A","Room 301","08:00 AM - 10:00 AM",2026-07-21,"Prof. Rowena Dela Cruz"',
+        '2022-01440,"Maria Clara Reyes",BLIS,3,"BLIS 3-B","Room 302","10:00 AM - 12:00 PM",2026-07-21,"Prof. Rowena Dela Cruz"',
       ].join("\r\n");
       await downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8;" }), "saras_room_assignments_template.csv");
-      toast.success("Room assignments CSV template downloaded.");
+      toast.success("CSV template downloaded.");
     } finally {
       setDownloadingTemplate(false);
     }
   };
 
-  // ── Delete assignment ──────────────────────────────────────────────────────
   const confirmDeleteAssignment = async () => {
     if (!deleteAssignTarget) return;
     try {
@@ -224,13 +221,14 @@ export default function RoomAssignments() {
     }
   };
 
-  // ── Save edited assignment ─────────────────────────────────────────────────
   const handleSaveAssignment = async () => {
     if (!editing) return;
     try {
       await adminApi.updateAssignment(editing.id, {
         student_id: editing.student_id,
         student_name: editing.student_name,
+        program: editing.program,
+        year_level: editing.year_level,
         section: editing.section,
         seat_number: editing.seat_number,
       });
@@ -242,7 +240,6 @@ export default function RoomAssignments() {
     }
   };
 
-  // ── Create room ────────────────────────────────────────────────────────────
   const handleCreateRoom = async () => {
     if (!newRoom.name || !newRoom.capacity) {
       toast.error("Room name and capacity are required");
@@ -284,21 +281,16 @@ export default function RoomAssignments() {
   ).size;
 
   return (
-    <AppShell role="admin" title="Room & Workstation Allocations">
+    <AppShell role="admin" title="Room Assignments">
       <div className="space-y-6">
         {/* Header with Navigation Tabs */}
         <div className="rounded-2xl border border-[#2A4AA8]/40 bg-gradient-to-br from-[#1E3576] via-[#1B3270] to-[#2A4AA8] p-5 sm:p-6 shadow-sm text-white flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-                Room & Workstation Allocations
-              </h2>
-              <span className="rounded-full bg-[#10B981]/25 px-2.5 py-0.5 text-xs font-bold text-[#34D399] border border-[#10B981]/40">
-                SMCC CCIS
-              </span>
-            </div>
+            <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+              Room Assignments
+            </h2>
             <p className="text-xs text-white/80 mt-1">
-              Manage examinee laboratory allocations, workstation assignments, and proctor schedules.
+              Manage student room assignments, seat numbers, and proctor schedules.
             </p>
           </div>
 
@@ -306,39 +298,42 @@ export default function RoomAssignments() {
           <div className="grid grid-cols-3 sm:inline-flex rounded-xl border border-white/20 bg-white/10 p-1 shadow-2xs w-full sm:w-auto backdrop-blur-xs">
             <button
               onClick={() => setTab("assignments")}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 sm:px-3.5 py-2 sm:py-1.5 text-xs font-semibold transition-colors ${
+              className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-2 sm:px-3.5 py-2 sm:py-1.5 text-xs font-semibold transition-colors ${
                 tab === "assignments"
                   ? "bg-white text-[#1E3576] shadow-xs font-bold"
                   : "text-white/80 hover:text-white hover:bg-white/10"
               }`}
             >
               <Users size={14} className="shrink-0" />
-              <span className="truncate">Examinees</span>
+              <span className="truncate">Students</span>
             </button>
             <button
               onClick={() => setTab("proctors")}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 sm:px-3.5 py-2 sm:py-1.5 text-xs font-semibold transition-colors ${tab === "proctors" ? "bg-white text-[#1E3576] shadow-xs font-bold" : "text-white/80 hover:text-white hover:bg-white/10"}`}
+              className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-2 sm:px-3.5 py-2 sm:py-1.5 text-xs font-semibold transition-colors ${
+                tab === "proctors"
+                  ? "bg-white text-[#1E3576] shadow-xs font-bold"
+                  : "text-white/80 hover:text-white hover:bg-white/10"
+              }`}
             >
               <UserCheck size={14} className="shrink-0" />
               <span className="truncate">Proctors</span>
             </button>
             <button
               onClick={() => setTab("rooms")}
-              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 sm:px-3.5 py-2 sm:py-1.5 text-xs font-semibold transition-colors ${
+              className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg px-2 sm:px-3.5 py-2 sm:py-1.5 text-xs font-semibold transition-colors ${
                 tab === "rooms"
                   ? "bg-white text-[#1E3576] shadow-xs font-bold"
                   : "text-white/80 hover:text-white hover:bg-white/10"
               }`}
             >
               <Building2 size={14} className="shrink-0" />
-              <span className="truncate">Laboratories</span>
+              <span className="truncate">Rooms</span>
             </button>
           </div>
         </div>
 
         {errorAssign && tab === "assignments" && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">{errorAssign}</div>}
 
-        {/* ── Tab 1: Examinee Roster ── */}
         {tab === "proctors" && <ProctorRosterManager />}
 
         {tab === "assignments" && (
@@ -347,32 +342,32 @@ export default function RoomAssignments() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div className="rounded-2xl border border-[#E4E7EE] bg-white p-4 text-center shadow-xs">
                 <div className="text-2xl font-mono font-bold text-[#1D2433] tabular-nums">{assignments.length}</div>
-                <div className="text-xs font-bold text-[#64748B] uppercase mt-1">Total Examinees</div>
+                <div className="text-xs font-bold text-[#64748B] uppercase mt-1">Students</div>
               </div>
               <div className="rounded-2xl border border-[#E4E7EE] bg-white p-4 text-center shadow-xs">
                 <div className="text-2xl font-mono font-bold text-[#2A4AA8] tabular-nums">{rooms.length}</div>
-                <div className="text-xs font-bold text-[#64748B] uppercase mt-1">Assigned Laboratories</div>
+                <div className="text-xs font-bold text-[#64748B] uppercase mt-1">Rooms</div>
               </div>
               <div className="rounded-2xl border border-[#E4E7EE] bg-white p-4 text-center shadow-xs">
                 <div className="text-2xl font-mono font-bold text-emerald-700 tabular-nums">{assignedSeatsCount}</div>
-                <div className="text-xs font-bold text-[#64748B] uppercase mt-1">Workstations Allocated</div>
+                <div className="text-xs font-bold text-[#64748B] uppercase mt-1">Assigned Seats</div>
               </div>
               <div className="rounded-2xl border border-[#E4E7EE] bg-white p-4 text-center shadow-xs">
                 <div className="text-2xl font-mono font-bold text-[#1D2433] tabular-nums">{uniqueProctorsCount}</div>
-                <div className="text-xs font-bold text-[#64748B] uppercase mt-1">Supervising Proctors</div>
+                <div className="text-xs font-bold text-[#64748B] uppercase mt-1">Proctors</div>
               </div>
             </div>
 
             {/* Search & Actions Bar */}
-            <div className="grid gap-3">
-              <div className="grid w-full gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(11rem,14rem)]">
-                <div className="relative min-w-0">
+            <div className="space-y-3 rounded-2xl border border-[#E4E7EE] bg-white p-4 shadow-xs">
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <div className="relative flex-1 min-w-0">
                   <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]" />
                   <input
                     value={q}
                     onChange={(e) => setQ(e.target.value)}
-                    placeholder="Search by examinee name, student ID, section..."
-                    className="h-10 sm:h-9 w-full rounded-xl border border-[#E4E7EE] bg-white pl-9 pr-3 text-xs text-[#1D2433] placeholder:text-[#94A3B8] shadow-xs outline-none focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
+                    placeholder="Search by student name, ID, or section..."
+                    className="h-11 w-full rounded-xl border border-[#E4E7EE] bg-white pl-9 pr-3 text-xs text-[#1D2433] placeholder:text-[#94A3B8] outline-none focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
                   />
                 </div>
 
@@ -384,70 +379,95 @@ export default function RoomAssignments() {
                       setSelectedRoomId(Number(e.target.value));
                     }
                   }}
-                  className="h-10 w-full min-w-0 truncate rounded-xl border border-[#E4E7EE] bg-white px-3 text-xs font-bold text-[#1D2433] shadow-xs outline-none transition-colors focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20"
+                  className="h-11 w-full sm:w-48 min-w-0 truncate rounded-xl border border-[#E4E7EE] bg-white px-3 text-xs font-bold text-[#1D2433] outline-none transition-colors focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20"
                 >
-                  <option value="all">All Laboratories</option>
+                  <option value="all">All Rooms</option>
                   {rooms.map((r) => (
                     <option key={r.id} value={r.id}>
                       {r.name}
                     </option>
                   ))}
                 </select>
-              </div>
-
-              <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2 min-[1100px]:grid-cols-[minmax(14rem,1fr)_minmax(7rem,0.5fr)_auto_auto_auto_2.5rem]">
-                <label className="sr-only" htmlFor="import-exam">Import exam</label>
-                <select id="import-exam" value={importExamId} onChange={event => setImportExamId(event.target.value)} className="h-11 w-full min-w-0 truncate rounded-xl border border-[#E4E7EE] bg-white px-2.5 text-xs outline-none transition-colors focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20 min-[1100px]:h-10" aria-label="Exam for imported students"><option value="">Select exam</option>{exams.map(exam => <option key={exam.id} value={exam.id}>{exam.name}</option>)}</select>
-                <label className="sr-only" htmlFor="import-room">Import room</label>
-                <select id="import-room" value={importRoomId} onChange={event => setImportRoomId(event.target.value)} className="h-11 w-full min-w-0 truncate rounded-xl border border-[#E4E7EE] bg-white px-2.5 text-xs outline-none transition-colors focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20 min-[1100px]:h-10" aria-label="Room for imported students"><option value="">Select room</option>{rooms.map(room => <option key={room.id} value={room.id}>{room.name}</option>)}</select>
-                <button
-                  onClick={handleExportDoorSignagePdf}
-                  disabled={exportingDoorPdf || rooms.length === 0}
-                  className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#2A4AA8] bg-white px-3 py-1.5 text-xs font-bold text-[#2A4AA8] shadow-xs transition-colors hover:bg-[#2A4AA8]/5 disabled:opacity-50 min-[1100px]:min-h-10"
-                  title="Export door posting roster for active laboratory"
-                >
-                  {exportingDoorPdf ? <Loader2 size={13} className="animate-spin" /> : <Printer size={13} />}
-                  <span>Export Door Signage</span>
-                </button>
-
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept=".csv,.xlsx"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) handleFileUpload(f);
-                  }}
-                />
-                <button
-                  onClick={handleDownloadTemplate}
-                  disabled={downloadingTemplate}
-                  className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#E4E7EE] bg-white px-3 py-1.5 text-xs font-bold text-[#1D2433] shadow-xs transition-colors hover:bg-[#F8FAFC] disabled:opacity-50 cursor-pointer min-[1100px]:min-h-10"
-                  title="Download official CSV template for bulk room assignments"
-                >
-                  {downloadingTemplate ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-                  <span>Download CSV Template</span>
-                </button>
-
-                <button
-                  onClick={() => fileRef.current?.click()}
-                  disabled={uploading || !importExamId || !importRoomId}
-                  className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#2A4AA8] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#1E3576] disabled:opacity-50 min-[1100px]:min-h-10"
-                >
-                  {uploading ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
-                  <span>{uploading ? "Importing..." : "Import CSV / Excel"}</span>
-                </button>
 
                 <button
                   onClick={loadAssignments}
                   disabled={loadingAssign}
-                  className="inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl border border-[#E4E7EE] bg-white px-3 text-xs font-bold text-[#64748B] shadow-xs transition-colors hover:bg-[#F8FAFC] disabled:opacity-50 min-[1100px]:h-10 min-[1100px]:min-h-10 min-[1100px]:w-10 min-[1100px]:px-0"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#E4E7EE] bg-white px-3.5 text-xs font-bold text-[#475569] hover:bg-[#F8FAFC] disabled:opacity-50 transition-colors shrink-0"
                   title="Refresh Roster"
                 >
                   <RefreshCw size={13} className={loadingAssign ? "animate-spin text-[#2A4AA8]" : ""} />
-                  <span className="min-[1100px]:sr-only">Refresh roster</span>
+                  <span>Refresh</span>
                 </button>
+              </div>
+
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 border-t border-[#E4E7EE] pt-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1 min-w-0">
+                  <div>
+                    <label className="sr-only" htmlFor="import-exam">Import exam</label>
+                    <select
+                      id="import-exam"
+                      value={importExamId}
+                      onChange={event => setImportExamId(event.target.value)}
+                      className="h-11 w-full min-w-0 truncate rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] px-3 text-xs font-medium text-[#1D2433] outline-none transition-colors focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20"
+                      aria-label="Exam for imported students"
+                    >
+                      <option value="">Select exam for import</option>
+                      {exams.map(exam => <option key={exam.id} value={exam.id}>{exam.name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="sr-only" htmlFor="import-room">Import room</label>
+                    <select
+                      id="import-room"
+                      value={importRoomId}
+                      onChange={event => setImportRoomId(event.target.value)}
+                      className="h-11 w-full min-w-0 truncate rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] px-3 text-xs font-medium text-[#1D2433] outline-none transition-colors focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20"
+                      aria-label="Room for imported students"
+                    >
+                      <option value="">Select room for import</option>
+                      {rooms.map(room => <option key={room.id} value={room.id}>{room.name}</option>)}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    accept=".csv,.xlsx"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handleFileUpload(f);
+                    }}
+                  />
+                  <button
+                    onClick={() => fileRef.current?.click()}
+                    disabled={uploading || !importExamId || !importRoomId}
+                    className="inline-flex min-h-[44px] flex-1 sm:flex-initial items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#2A4AA8] px-3.5 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#1E3576] disabled:opacity-50"
+                  >
+                    {uploading ? <Loader2 size={13} className="animate-spin" /> : <Upload size={13} />}
+                    <span>{uploading ? "Importing..." : "Import CSV / Excel"}</span>
+                  </button>
+
+                  <button
+                    onClick={handleDownloadTemplate}
+                    disabled={downloadingTemplate}
+                    className="inline-flex min-h-[44px] flex-1 sm:flex-initial items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#E4E7EE] bg-white px-3 py-2 text-xs font-bold text-[#1D2433] transition-colors hover:bg-[#F8FAFC] disabled:opacity-50 cursor-pointer"
+                  >
+                    {downloadingTemplate ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+                    <span>CSV Template</span>
+                  </button>
+
+                  <button
+                    onClick={handleExportDoorSignagePdf}
+                    disabled={exportingDoorPdf || rooms.length === 0}
+                    className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-[#2A4AA8] bg-white px-3 py-2 text-xs font-bold text-[#2A4AA8] transition-colors hover:bg-[#2A4AA8]/5 disabled:opacity-50"
+                  >
+                    {exportingDoorPdf ? <Loader2 size={13} className="animate-spin" /> : <Printer size={13} />}
+                    <span>Door Signage PDF</span>
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -457,19 +477,19 @@ export default function RoomAssignments() {
                 <table className="w-full min-w-[700px] text-left text-xs">
                   <thead>
                     <tr className="border-b border-[#E4E7EE] bg-[#F8FAFC] text-xs font-bold text-[#64748B] uppercase tracking-wider">
-                      <th className="px-5 py-3.5">Student ID No.</th>
-                      <th className="px-4 py-3.5">Examinee Name</th>
-                      <th className="px-4 py-3.5">Section</th>
-                      <th className="px-4 py-3.5">Assigned Laboratory</th>
+                      <th className="px-5 py-3.5">Student ID</th>
+                      <th className="px-4 py-3.5">Student Name</th>
+                      <th className="px-4 py-3.5">Course &amp; Section</th>
+                      <th className="px-4 py-3.5">Room</th>
                       <th className="px-4 py-3.5">Proctor</th>
                       <th className="px-4 py-3.5">Time Slot</th>
-                      <th className="px-4 py-3.5">Workstation / Seat</th>
+                      <th className="px-4 py-3.5">Seat</th>
                       <th className="px-5 py-3.5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#E4E7EE]">
                     {loadingAssign ? (
-                      <tr><td colSpan={8} className="px-6 py-12 text-center text-[#64748B]"><Loader2 size={16} className="mx-auto mb-2 animate-spin"/>Loading room assignments…</td></tr>
+                      <tr><td colSpan={8} className="px-6 py-12 text-center text-[#64748B]"><Loader2 size={16} className="mx-auto mb-2 animate-spin"/>Loading room assignments...</td></tr>
                     ) : filtered.length === 0 ? (
                       <tr>
                         <td colSpan={8} className="px-6 py-12 text-center text-[#64748B]">
@@ -486,7 +506,12 @@ export default function RoomAssignments() {
                             <td className="px-4 py-3.5 font-bold text-[#1D2433]">
                               {a.student_name}
                             </td>
-                            <td className="px-4 py-3.5 text-[#64748B]">{a.section ?? "-"}</td>
+                            <td className="px-4 py-3.5 text-[#64748B]">
+                              <div className="font-semibold text-[#344054]">
+                                {a.program ?? "Unspecified"} · {formatYearLevel(a.year_level)}
+                              </div>
+                              <div className="mt-0.5 text-xs">{a.section ?? "No section"}</div>
+                            </td>
                             <td className="px-4 py-3.5 font-medium text-[#1D2433]">
                               <div className="flex items-center gap-1.5">
                                 <Building2 size={13} className="text-[#2A4AA8]" />
@@ -496,7 +521,7 @@ export default function RoomAssignments() {
                             <td className="px-4 py-3.5 text-[#64748B]">{a.proctor?.name ?? "-"}</td>
                             <td className="px-4 py-3.5 font-mono text-xs text-[#64748B] tabular-nums">{a.time_slot ?? "-"}</td>
                             <td className="px-4 py-3.5">
-                              <span className="inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 font-mono text-xs font-semibold text-slate-700">
+                              <span className="inline-flex items-center rounded-md bg-slate-100 px-2.5 py-1 font-mono text-xs font-semibold text-slate-700 tabular-nums">
                                 {a.seat_number ? `Seat ${a.seat_number}` : "Unassigned"}
                               </span>
                             </td>
@@ -505,14 +530,14 @@ export default function RoomAssignments() {
                                 <button
                                   onClick={() => setEditing({ ...a })}
                                   title="Edit Assignment"
-                                  className="flex h-9 w-9 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#1D2433] transition-colors"
+                                  className="flex h-10 w-10 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#1D2433] transition-colors"
                                 >
                                   <Pencil size={15} />
                                 </button>
                                 <button
                                   onClick={() => setDeleteAssignTarget(a)}
                                   title="Delete Assignment"
-                                  className="flex h-9 w-9 items-center justify-center rounded-lg text-[#64748B] hover:bg-red-50 hover:text-red-600 transition-colors"
+                                  className="flex h-10 w-10 items-center justify-center rounded-lg text-[#64748B] hover:bg-red-50 hover:text-red-600 transition-colors"
                                 >
                                   <Trash2 size={15} />
                                 </button>
@@ -529,15 +554,14 @@ export default function RoomAssignments() {
           </div>
         )}
 
-        {/* ── Tab 3: Labs & Venues ── */}
         {tab === "rooms" && (
           <div className="space-y-6">
             {/* Create Room Form */}
-            <div className="rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-xs space-y-4">
-              <h3 className="text-sm font-bold text-[#1D2433]">Register Computer Laboratory / Venue</h3>
+            <div className="rounded-2xl border border-[#E4E7EE] bg-white p-5 sm:p-6 shadow-xs space-y-4">
+              <h3 className="text-sm font-bold text-[#1D2433]">Add Computer Room / Lab</h3>
               <div className="grid gap-3 sm:grid-cols-3">
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-[#64748B]">Laboratory Venue Name</label>
+                  <label className="mb-1 block text-xs font-bold text-[#64748B]">Room Name</label>
                   <input
                     value={newRoom.name}
                     onChange={(e) => setNewRoom((p) => ({ ...p, name: e.target.value }))}
@@ -546,7 +570,7 @@ export default function RoomAssignments() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-[#64748B]">Workstation Capacity</label>
+                  <label className="mb-1 block text-xs font-bold text-[#64748B]">Capacity</label>
                   <input
                     type="number"
                     value={newRoom.capacity}
@@ -556,7 +580,7 @@ export default function RoomAssignments() {
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-[#64748B]">Operating Time Window</label>
+                  <label className="mb-1 block text-xs font-bold text-[#64748B]">Time Slot</label>
                   <input
                     value={newRoom.time_slot}
                     onChange={(e) => setNewRoom((p) => ({ ...p, time_slot: e.target.value }))}
@@ -571,7 +595,7 @@ export default function RoomAssignments() {
                 className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-[#2A4AA8] px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors"
               >
                 {savingRoom ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}
-                <span>Add Laboratory</span>
+                <span>Add Room</span>
               </button>
             </div>
 
@@ -581,9 +605,9 @@ export default function RoomAssignments() {
                 <table className="w-full min-w-[500px] text-left text-xs">
                   <thead>
                     <tr className="border-b border-[#E4E7EE] bg-[#F8FAFC] text-xs font-bold text-[#64748B] uppercase tracking-wider">
-                      <th className="px-5 py-3.5">Laboratory Name</th>
+                      <th className="px-5 py-3.5">Room Name</th>
                       <th className="px-4 py-3.5">Capacity</th>
-                      <th className="px-4 py-3.5">Operating Window</th>
+                      <th className="px-4 py-3.5">Time Slot</th>
                       <th className="px-5 py-3.5 text-right">Actions</th>
                     </tr>
                   </thead>
@@ -601,8 +625,8 @@ export default function RoomAssignments() {
                         <td className="px-5 py-3.5 text-right">
                           <button
                             onClick={() => setDeleteRoomTarget(r)}
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-red-500 hover:bg-red-50 transition-colors"
-                            title="Delete Laboratory"
+                            className="inline-flex h-10 w-10 items-center justify-center rounded-lg text-red-500 hover:bg-red-50 transition-colors"
+                            title="Delete Room"
                           >
                             <Trash2 size={15} />
                           </button>
@@ -620,16 +644,16 @@ export default function RoomAssignments() {
       {/* Edit Assignment Modal */}
       {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-white shadow-xl p-6 space-y-4 border border-[#E4E7EE]">
+          <div className="w-[calc(100vw-2rem)] max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white shadow-xl p-5 sm:p-6 space-y-4 border border-[#E4E7EE]">
             <div className="flex items-center justify-between border-b border-[#E4E7EE] pb-3">
-              <h3 className="text-base font-bold text-[#1D2433]">Edit Examinee Assignment</h3>
-              <button onClick={() => setEditing(null)} className="flex h-9 w-9 items-center justify-center rounded-lg text-[#64748B] hover:text-[#1D2433] hover:bg-[#F8FAFC] transition-colors">
+              <h3 className="text-base font-bold text-[#1D2433]">Edit Student Assignment</h3>
+              <button onClick={() => setEditing(null)} className="flex h-10 w-10 items-center justify-center rounded-lg text-[#64748B] hover:text-[#1D2433] hover:bg-[#F8FAFC] transition-colors">
                 <X size={16} />
               </button>
             </div>
             <div className="space-y-3">
               <div>
-                <label className="mb-1 block text-xs font-bold text-[#64748B]">Student ID No.</label>
+                <label className="mb-1 block text-xs font-bold text-[#64748B]">Student ID</label>
                 <input
                   value={editing.student_id}
                   onChange={(e) => setEditing({ ...editing, student_id: e.target.value })}
@@ -637,7 +661,7 @@ export default function RoomAssignments() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-bold text-[#64748B]">Examinee Full Name</label>
+                <label className="mb-1 block text-xs font-bold text-[#64748B]">Student Name</label>
                 <input
                   value={editing.student_name}
                   onChange={(e) => setEditing({ ...editing, student_name: e.target.value })}
@@ -652,8 +676,48 @@ export default function RoomAssignments() {
                   className={inputCls}
                 />
               </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-[#64748B]">Course</label>
+                  <select
+                    value={editing.program ?? ""}
+                    onChange={(e) =>
+                      setEditing({
+                        ...editing,
+                        program: (e.target.value || null) as RoomAssignment["program"],
+                      })
+                    }
+                    className={inputCls}
+                  >
+                    <option value="">Unspecified</option>
+                    {ACADEMIC_PROGRAMS.map((program) => (
+                      <option key={program} value={program}>{program}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-bold text-[#64748B]">Year Level</label>
+                  <select
+                    value={editing.year_level ?? ""}
+                    onChange={(e) =>
+                      setEditing({
+                        ...editing,
+                        year_level: e.target.value
+                          ? (Number(e.target.value) as RoomAssignment["year_level"])
+                          : null,
+                      })
+                    }
+                    className={inputCls}
+                  >
+                    <option value="">Unspecified</option>
+                    {YEAR_LEVELS.map((yearLevel) => (
+                      <option key={yearLevel} value={yearLevel}>{formatYearLevel(yearLevel)}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
               <div>
-                <label className="mb-1 block text-xs font-bold text-[#64748B]">Workstation / Seat Number</label>
+                <label className="mb-1 block text-xs font-bold text-[#64748B]">Seat Number</label>
                 <input
                   value={editing.seat_number ?? ""}
                   onChange={(e) => setEditing({ ...editing, seat_number: e.target.value })}
@@ -662,7 +726,7 @@ export default function RoomAssignments() {
                 />
               </div>
             </div>
-            <div className="flex gap-2.5 border-t border-[#E4E7EE] pt-3">
+            <div className="flex flex-col-reverse sm:flex-row gap-2.5 border-t border-[#E4E7EE] pt-3">
               <button
                 onClick={() => setEditing(null)}
                 className="flex-1 min-h-[44px] rounded-xl border border-[#E4E7EE] px-4 py-2.5 text-xs font-bold text-[#64748B] hover:bg-[#F8FAFC] transition-colors"
@@ -682,17 +746,17 @@ export default function RoomAssignments() {
 
       {/* Delete Assignment Confirmation Dialog */}
       <AlertDialog open={!!deleteAssignTarget} onOpenChange={(open) => !open && setDeleteAssignTarget(null)}>
-        <AlertDialogContent className="rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-2xl">
+        <AlertDialogContent className="w-[calc(100vw-2rem)] max-w-md rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-2xl">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-base font-bold text-[#1D2433]">
               Delete Room Assignment?
             </AlertDialogTitle>
             <AlertDialogDescription className="text-xs text-[#64748B] leading-relaxed">
-              Are you sure you want to remove the laboratory assignment for examinee &quot;{deleteAssignTarget?.student_name}&quot; ({deleteAssignTarget?.student_id})?
+              Remove the room assignment for &quot;{deleteAssignTarget?.student_name}&quot; ({deleteAssignTarget?.student_id})?
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="mt-4 gap-2">
-            <AlertDialogCancel className="rounded-xl border-[#E4E7EE] text-xs font-bold text-[#64748B] hover:bg-[#F8FAFC]">
+            <AlertDialogCancel className="min-h-[44px] rounded-xl border-[#E4E7EE] text-xs font-bold text-[#64748B] hover:bg-[#F8FAFC]">
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
@@ -700,7 +764,7 @@ export default function RoomAssignments() {
                 e.preventDefault();
                 confirmDeleteAssignment();
               }}
-              className="rounded-xl bg-[#D92D20] text-xs font-bold text-white hover:bg-[#B42318] shadow-xs"
+              className="min-h-[44px] rounded-xl bg-[#D92D20] text-xs font-bold text-white hover:bg-[#B42318] shadow-xs"
             >
               Delete Assignment
             </AlertDialogAction>
@@ -710,17 +774,17 @@ export default function RoomAssignments() {
 
       {/* Delete Room Confirmation Dialog */}
       <AlertDialog open={!!deleteRoomTarget} onOpenChange={(open) => !open && setDeleteRoomTarget(null)}>
-        <AlertDialogContent className="rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-2xl">
+        <AlertDialogContent className="w-[calc(100vw-2rem)] max-w-md rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-2xl">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-base font-bold text-[#1D2433]">
-              Delete Laboratory?
+              Delete Room?
             </AlertDialogTitle>
             <AlertDialogDescription className="text-xs text-[#64748B] leading-relaxed">
-              Are you sure you want to delete laboratory venue &quot;{deleteRoomTarget?.name}&quot;? Existing student rosters mapped to this room may require reassignment.
+              Delete room &quot;{deleteRoomTarget?.name}&quot;? Students assigned to this room may need reassignment.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="mt-4 gap-2">
-            <AlertDialogCancel className="rounded-xl border-[#E4E7EE] text-xs font-bold text-[#64748B] hover:bg-[#F8FAFC]">
+            <AlertDialogCancel className="min-h-[44px] rounded-xl border-[#E4E7EE] text-xs font-bold text-[#64748B] hover:bg-[#F8FAFC]">
               Cancel
             </AlertDialogCancel>
             <AlertDialogAction
@@ -728,9 +792,9 @@ export default function RoomAssignments() {
                 e.preventDefault();
                 confirmDeleteRoom();
               }}
-              className="rounded-xl bg-[#D92D20] text-xs font-bold text-white hover:bg-[#B42318] shadow-xs"
+              className="min-h-[44px] rounded-xl bg-[#D92D20] text-xs font-bold text-white hover:bg-[#B42318] shadow-xs"
             >
-              Delete Laboratory
+              Delete Room
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

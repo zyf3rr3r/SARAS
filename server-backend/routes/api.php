@@ -30,7 +30,7 @@ Route::prefix('auth')->group(function () {
     Route::post('reset-password', [AuthController::class, 'resetPassword']);
     Route::post('login',    [AuthController::class, 'login']);
 
-    Route::middleware('auth:api')->group(function () {
+    Route::middleware(['auth:api', 'single.session'])->group(function () {
         Route::post('logout',  [AuthController::class, 'logout']);
         Route::post('refresh', [AuthController::class, 'refresh']);
         Route::get('me',       [AuthController::class, 'me']);
@@ -38,7 +38,7 @@ Route::prefix('auth')->group(function () {
 });
 
 // ─── Protected Routes ──────────────────────────────────────────────────────
-Route::middleware('auth:api')->group(function () {
+Route::middleware(['auth:api', 'single.session'])->group(function () {
 
     // ── Revalida School Year / Cycles ────────────────────────────────────
     Route::get('revalida-cycles',                      [RevalidaCycleController::class, 'index']);
@@ -66,7 +66,7 @@ Route::middleware('auth:api')->group(function () {
     Route::get('results/student/{studentId}/summary',  [ResultPdfController::class, 'getSummary']);
     Route::get('results/student/{studentId}/pdf',      [ResultPdfController::class, 'downloadPdf']);
 
-    Route::middleware('role:proctor')->group(function () {
+    Route::middleware('role:proctor,admin')->group(function () {
         Route::post('proctor/students/{studentId}/release', [ResultPdfController::class, 'releaseResults']);
     });
 
@@ -100,7 +100,7 @@ Route::middleware('auth:api')->group(function () {
     Route::get('submissions/{id}/ai-assessment',        [GradingController::class, 'getAiAssessment']);
     Route::get('submissions/{id}/grading-status',       [GradingController::class, 'gradingStatus']);
 
-    Route::middleware('role:proctor')->group(function () {
+    Route::middleware('role:proctor,admin')->group(function () {
         Route::post('submissions/{id}/run-checks',      [GradingController::class, 'runChecks']);
         Route::post('submissions/{id}/run-ai-assessment', [GradingController::class, 'runAiAssessment']);
         Route::post('submissions/{id}/grade',           [GradingController::class, 'startGrading']);
@@ -121,11 +121,12 @@ Route::middleware('auth:api')->group(function () {
     });
 
     // ── Proctor & Faculty Dashboard (Dual mapped) ────────────────────────
-    Route::middleware('role:proctor')->group(function () {
+    Route::middleware('role:proctor,admin')->group(function () {
         foreach (['proctor', 'faculty'] as $prefix) {
             Route::get("{$prefix}/review-queue",            [ProctorController::class, 'reviewQueue']);
             Route::get("{$prefix}/dashboard",               [ProctorController::class, 'dashboard']);
             Route::get("{$prefix}/submissions/{id}/review", [ProctorController::class, 'getReview']);
+            Route::get("{$prefix}/submissions/{id}/score-history", [ProctorController::class, 'scoreHistory']);
             Route::post("{$prefix}/submissions/{id}/review", [ProctorController::class, 'submitReview']);
             Route::put("{$prefix}/submissions/{id}/review",  [ProctorController::class, 'updateReview']);
         }
@@ -134,6 +135,7 @@ Route::middleware('auth:api')->group(function () {
     // ── Analytics ────────────────────────────────────────────────────────
     Route::middleware('role:proctor,admin')->group(function () {
         Route::get('analytics/exam/{id}/overview',          [AnalyticsController::class, 'examOverview']);
+        Route::get('analytics/exam/{id}/ranking',           [AnalyticsController::class, 'examRanking']);
         Route::get('analytics/exam/{id}/by-skill',          [AnalyticsController::class, 'bySkill']);
         Route::get('analytics/exam/{id}/by-section',        [AnalyticsController::class, 'bySection']);
         Route::get('analytics/student/{id}/history',        [AnalyticsController::class, 'studentHistory']);
@@ -179,7 +181,7 @@ Route::middleware('auth:api')->group(function () {
     });
 
     // ── Proctor Supervised Roster ─────────────────────────────────────────
-    Route::middleware('role:proctor')->group(function () {
+    Route::middleware('role:proctor,admin')->group(function () {
         Route::get('proctor/roster',                         [RoomAssignmentController::class, 'proctorRoster']);
         Route::post('proctor/room-assignments/{id}/check-in', [RoomAssignmentController::class, 'proctorCheckIn']);
     });

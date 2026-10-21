@@ -319,45 +319,45 @@ export default function FilePreviewModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-5xl max-h-[92vh] flex flex-col p-0 gap-0 overflow-hidden bg-white border border-[#E4E7EE] shadow-xl">
+      <DialogContent className="w-[calc(100vw-1.5rem)] sm:w-[calc(100vw-2rem)] sm:max-w-5xl max-h-[90dvh] flex flex-col p-0 gap-0 overflow-hidden bg-white border border-[#E4E7EE] shadow-xl rounded-2xl">
         {/* Modal Header */}
-        <DialogHeader className="p-4 sm:p-5 border-b border-[#E4E7EE] bg-[#F8FAFC] flex-shrink-0">
+        <DialogHeader className="p-4 sm:p-5 border-b border-[#E4E7EE] bg-[#F8FAFC] flex-shrink-0 text-left">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pr-8">
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <DialogTitle className="text-base font-bold text-[#1D2433] truncate">
+                {file?.original_name ?? "File Preview"}
+              </DialogTitle>
+              <div className="flex flex-wrap items-center gap-2 mt-1">
                 <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold font-mono uppercase bg-[#2A4AA8]/10 text-[#2A4AA8] border border-[#2A4AA8]/20">
                   {getFileTypeLabel(ext)}
                 </span>
                 {fileSizeLabel && (
-                  <span className="text-xs text-[#64748B] font-mono">{fileSizeLabel}</span>
+                  <span className="text-xs text-[#64748B] font-mono tabular-nums">{fileSizeLabel}</span>
                 )}
                 {studentName && (
-                  <span className="text-xs text-[#64748B] hidden sm:inline">
-                    · Submitted by <span className="font-semibold text-[#1D2433]">{studentName}</span>
+                  <span className="text-xs text-[#64748B]">
+                    · <span className="font-semibold text-[#1D2433]">{studentName}</span>
                   </span>
                 )}
               </div>
-              <DialogTitle className="text-base font-bold text-[#1D2433] truncate mt-1">
-                {file?.original_name ?? "File Preview"}
-              </DialogTitle>
               <DialogDescription className="sr-only">
-                In-system viewer for candidate artifact {file?.original_name}
+                Preview for {file?.original_name}
               </DialogDescription>
             </div>
 
             {/* Quick Header Actions */}
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               {/* Word outline toggle */}
               {isWord && officeData?.headings?.length > 0 && (
                 <button
                   type="button"
                   onClick={() => setShowWordOutline(!showWordOutline)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                  className={`inline-flex min-h-[38px] items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
                     showWordOutline
                       ? "bg-[#1E3576] text-white border-[#1E3576]"
                       : "bg-white text-[#475467] border-[#E4E7EE] hover:bg-slate-50"
                   }`}
-                  title="Toggle document outline navigation"
+                  title="Toggle document outline"
                 >
                   <ListOrdered size={13} />
                   <span className="hidden sm:inline">Outline</span>
@@ -369,12 +369,12 @@ export default function FilePreviewModal({
                 <button
                   type="button"
                   onClick={() => setShowFormulaAudit(!showFormulaAudit)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                  className={`inline-flex min-h-[38px] items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors tabular-nums ${
                     showFormulaAudit
                       ? "bg-[#0A6B0A] text-white border-[#0A6B0A]"
                       : "bg-white text-[#475467] border-[#E4E7EE] hover:bg-slate-50"
                   }`}
-                  title="Toggle formula audit inspection list"
+                  title="Toggle formula list"
                 >
                   <FunctionSquare size={13} />
                   <span className="hidden sm:inline">Formulas ({officeData.total_formulas})</span>
@@ -386,7 +386,7 @@ export default function FilePreviewModal({
                 <button
                   type="button"
                   onClick={() => setWrapLines(!wrapLines)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                  className={`inline-flex min-h-[38px] items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
                     wrapLines
                       ? "bg-[#1E3576] text-white border-[#1E3576]"
                       : "bg-white text-[#475467] border-[#E4E7EE] hover:bg-slate-50"
@@ -403,8 +403,8 @@ export default function FilePreviewModal({
                 <button
                   type="button"
                   onClick={handleCopy}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-[#475467] border border-[#E4E7EE] hover:bg-slate-50 transition-colors"
-                  title="Copy contents to clipboard"
+                  className="inline-flex min-h-[38px] items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-[#475467] border border-[#E4E7EE] hover:bg-slate-50 transition-colors"
+                  title="Copy contents"
                 >
                   {copied ? (
                     <>
@@ -425,8 +425,8 @@ export default function FilePreviewModal({
                 <button
                   type="button"
                   onClick={handleOpenPdfExternal}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-[#2A4AA8] border border-[#E4E7EE] hover:bg-slate-50 transition-colors"
-                  title="Open PDF in a new browser tab"
+                  className="inline-flex min-h-[38px] items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-white text-[#2A4AA8] border border-[#E4E7EE] hover:bg-slate-50 transition-colors"
+                  title="Open PDF in a new tab"
                 >
                   <ExternalLink size={13} />
                   <span className="hidden sm:inline">New tab</span>
@@ -438,8 +438,8 @@ export default function FilePreviewModal({
                 type="button"
                 onClick={handleDownload}
                 disabled={downloading}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#2A4AA8] text-white hover:bg-[#1E3576] disabled:opacity-60 transition-colors"
-                title="Download original deliverable"
+                className="inline-flex min-h-[38px] items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#2A4AA8] text-white hover:bg-[#1E3576] disabled:opacity-60 transition-colors"
+                title="Download file"
               >
                 {downloading ? (
                   <Loader2 size={13} className="animate-spin" />
@@ -751,7 +751,7 @@ export default function FilePreviewModal({
 
               {/* Sheet Tabs Header */}
               {officeData.sheets?.length > 1 && (
-                <div className="flex items-center gap-1.5 overflow-x-auto border-b border-[#E4E7EE] pb-1">
+                <div className="flex flex-wrap items-center gap-1.5 border-b border-[#E4E7EE] pb-1">
                   {officeData.sheets.map((s: any, idx: number) => (
                     <button
                       key={idx}

@@ -5,17 +5,10 @@ import { useLocation } from "wouter";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 
-const roles = [
-  { key: "student", label: "Student", identifier: "2022-01438", to: "/student" },
-  { key: "proctor", label: "Proctor", identifier: "proctor@smccnasipit.edu.ph", to: "/proctor" },
-  { key: "admin", label: "Admin", identifier: "admin@smccnasipit.edu.ph", to: "/admin" },
-];
-
 export default function Login() {
   const [, navigate] = useLocation();
   const { login } = useAuth();
-  const [role, setRole] = useState(roles[0]);
-  const [identifier, setIdentifier] = useState(roles[0].identifier);
+  const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -36,7 +29,7 @@ export default function Login() {
           <img src={SARAS_MARK} alt="SARAS Brand Mark" className="h-14 w-14 object-contain" />
           <div>
             <div className="text-base font-bold text-white tracking-wide">SARAS</div>
-            <div className="text-xs text-white/70">Skill-Based Automated Revalida Assessment System</div>
+            <div className="text-xs text-white/70">Skill-Based Automated Revalida Assessment System for Practical IT Competency Evaluation</div>
           </div>
         </div>
         <div className="relative">
@@ -44,11 +37,10 @@ export default function Login() {
             SARAS<span className="text-[#F5D000]">.</span>
           </h1>
           <p className="mt-3 max-w-md text-lg font-medium text-white/85">
-            Skill-Based Automated Revalida Assessment System
+            Skill-Based Automated Revalida Assessment System for Practical IT Competency Evaluation
           </p>
           <p className="mt-2 max-w-md text-sm leading-relaxed text-white/60">
-            Unified, transparent, and AI-assisted evaluation of practical IT competencies — with every final score
-            confirmed by faculty.
+            Practical IT competency evaluation where faculty confirm every score.
           </p>
           <div className="mt-8 grid max-w-md grid-cols-2 gap-3">
             {skillAreas.map(s => (
@@ -62,7 +54,7 @@ export default function Login() {
           </div>
         </div>
         <div className="relative text-xs text-white/40">
-          Lux Mundi · Sal Terrae — For GOD, For MAN &amp; COUNTRY · Est. 1948
+          Lux Mundi · Sal Terrae · For GOD, For MAN &amp; COUNTRY · Est. 1948
         </div>
       </div>
 
@@ -78,21 +70,7 @@ export default function Login() {
             Students use their student number. Proctors and administrators use institutional email.
           </p>
 
-          {/* Role quick-fill */}
-          <div className="mt-6 grid grid-cols-3 gap-2 rounded-lg bg-[#F6F7FB] p-1">
-            {roles.map(r => (
-              <button
-                key={r.key}
-                type="button"
-                onClick={() => { setRole(r); setIdentifier(r.identifier); }}
-                className={
-                  "rounded-md px-3 py-2 text-sm font-medium transition-colors " +
-                  (role.key === r.key ? "bg-[#2A4AA8] text-white shadow-sm" : "text-[#667085] hover:text-[#1D2433]")
-                }>
-                {r.label}
-              </button>
-            ))}
-          </div>
+
 
           <form
             className="mt-6 space-y-4"
@@ -107,7 +85,7 @@ export default function Login() {
                   proctor: "/proctor",
                   admin: "/admin",
                 };
-                const dest = loggedInUser?.role ? roleRoutes[loggedInUser.role] ?? "/student" : role.to;
+                const dest = loggedInUser?.role ? roleRoutes[loggedInUser.role] ?? "/student" : "/student";
                 navigate(dest);
               } catch (err: unknown) {
                 const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message || "Invalid credentials. Please try again.";
@@ -165,9 +143,9 @@ export default function Login() {
               Register here
             </a>
           </p>
-          <p className="mt-4 text-center text-xs text-[#667085]">
-            Demo: student123 / faculty123 / admin123
-          </p>
+          <footer className="mt-8 pt-4 border-t border-[#E4E7EE] text-center text-[11px] text-[#667085]">
+            SARAS · Developed by Group 8 · College of Computing and Information Sciences
+          </footer>
         </div>
       </div>
     </div>

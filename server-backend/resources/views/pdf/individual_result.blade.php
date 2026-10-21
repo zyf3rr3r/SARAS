@@ -310,7 +310,8 @@
                     </td>
                     <td style="text-align: center; font-family: monospace; font-size: 11px;">
                         @if ($comp['score'] !== null)
-                            <strong>{{ number_format($comp['score'], 1) }}</strong> / 100.0
+                            <strong>{{ number_format($comp['score'], 1) }}</strong> / {{ number_format($comp['max_score'], 1) }}
+                            <div style="font-size: 9px; color: #475569;">{{ number_format($comp['percentage'], 1) }}%</div>
                         @else
                             <span style="color: #64748b;">Pending</span>
                         @endif
@@ -363,7 +364,7 @@
 
     <!-- Footer -->
     <div class="footer">
-        SARAS Automated Revalida System · Official Document Generated on {{ now()->format('F d, Y h:i A') }} (UTC) · Document ID: {{ $refNumber }}
+        SARAS · Developed by Group 8 · College of Computing and Information Sciences · Document ID: {{ $refNumber }} · Generated on {{ now()->format('F d, Y h:i A') }} (UTC)
         <br/>
         This document reflects finalized, Proctor-confirmed evaluation records released for the assessment scope identified above.
     </div>

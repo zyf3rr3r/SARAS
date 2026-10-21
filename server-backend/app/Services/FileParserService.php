@@ -664,6 +664,33 @@ class FileParserService
         if ($stylesIndex !== false) {
             $stylesXml = $zip->getFromIndex($stylesIndex);
         }
+
+        $hasPageField = false;
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $stat = $zip->statIndex($i);
+            $name = is_array($stat) ? (string) ($stat['name'] ?? '') : '';
+            if (preg_match('#^word/footer\d*\.xml$#i', $name)) {
+                $footerXml = $zip->getFromIndex($i);
+                if (is_string($footerXml) && ($footerDoc = $this->loadXmlDocument($footerXml)) !== null) {
+                    $fXpath = new \DOMXPath($footerDoc);
+                    $fXpath->registerNamespace('w', self::WORDML_NS);
+                    foreach ($fXpath->query('//w:instrText') as $instr) {
+                        if (preg_match('/\bPAGE\b/i', $instr->textContent)) {
+                            $hasPageField = true;
+                            break 2;
+                        }
+                    }
+                    foreach ($fXpath->query('//w:fldSimple[@w:instr]') as $fld) {
+                        /** @var \DOMElement $fld */
+                        if (preg_match('/\bPAGE\b/i', $fld->getAttribute('w:instr'))) {
+                            $hasPageField = true;
+                            break 2;
+                        }
+                    }
+                }
+            }
+        }
+
         $zip->close();
 
         if ($documentXml === false) {
@@ -679,13 +706,20 @@ class FileParserService
         $xpath->registerNamespace('w', self::WORDML_NS);
 
         $styleNames = $this->docxStyleNames($stylesXml);
+        $styleFonts = $this->docxStyleFonts($stylesXml);
+        $normalStyleFont = $styleFonts['Normal'] ?? ($styleFonts['normal'] ?? null);
 
         $headings = [];
         $paragraphs = [];
+        $standaloneParagraphs = [];
+        $titleParagraphs = [];
         $tables = [];
         $allText = [];
         $stylesUsed = [];
         $fontsUsed = [];
+        $bodyFontsObserved = [];
+        $unresolvedFontRuns = 0;
+        $bodyRunsChecked = 0;
 
         // Body-level paragraphs only — matches python-docx Document.paragraphs,
         // so table-cell text is counted under tables, not word_count.
@@ -701,8 +735,19 @@ class FileParserService
             if ($styleNode instanceof \DOMElement) {
                 $styleId = $styleNode->getAttribute('w:val');
             }
-            $styleName = $styleNames[$styleId] ?? ($styleId !== '' ? $styleId : 'Normal');
+            $rawStyle = $styleNames[$styleId] ?? ($styleId !== '' ? $styleId : 'Normal');
+            $styleName = preg_match('/^heading\s*(\d+)$/i', trim($rawStyle), $hm)
+                ? 'Heading ' . $hm[1]
+                : $rawStyle;
             $stylesUsed[] = $styleName;
+
+            if (strcasecmp(trim($styleName), 'Title') === 0 || strcasecmp(trim($styleId), 'Title') === 0) {
+                $titleParagraphs[] = $text;
+            }
+
+            $isBodyPara = strcasecmp(trim($styleName), 'Normal') === 0
+                || stripos(trim($styleName), 'list') === 0;
+            $paraStyleFont = $styleFonts[$styleId] ?? ($styleFonts[$styleName] ?? null);
 
             $bold = false;
             $sizes = [];
@@ -716,9 +761,21 @@ class FileParserService
                     continue;
                 }
 
+                $runFont = null;
                 $fontNode = $xpath->query('./w:rPr/w:rFonts', $run)->item(0);
                 if ($fontNode instanceof \DOMElement && $fontNode->getAttribute('w:ascii') !== '') {
-                    $fontsUsed[] = $fontNode->getAttribute('w:ascii');
+                    $runFont = $fontNode->getAttribute('w:ascii');
+                    $fontsUsed[] = $runFont;
+                }
+
+                if ($isBodyPara) {
+                    $bodyRunsChecked++;
+                    $effectiveFont = $runFont ?: ($paraStyleFont ?: $normalStyleFont);
+                    if (is_string($effectiveFont) && trim($effectiveFont) !== '') {
+                        $bodyFontsObserved[strtolower(trim($effectiveFont))] = true;
+                    } else {
+                        $unresolvedFontRuns++;
+                    }
                 }
 
                 $boldNode = $xpath->query('./w:rPr/w:b', $run)->item(0);
@@ -744,6 +801,7 @@ class FileParserService
                 'bold'       => $bold,
                 'font_sizes' => array_values(array_unique($sizes)),
             ];
+            $standaloneParagraphs[] = $text;
 
             $isHeadingStyle = stripos($styleName, 'heading') !== false || stripos($styleId, 'heading') !== false;
             $isVisualHeading = $bold && !empty($sizes) && max($sizes) >= 13 && strlen($text) < 120 && !str_ends_with($text, '.');
@@ -782,21 +840,37 @@ class FileParserService
         $wordCount = $split === false ? str_word_count($joined) : count($split);
         $preview = function_exists('mb_substr') ? mb_substr($joined, 0, 2000) : substr($joined, 0, 2000);
 
+        $sortedBodyFonts = array_keys($bodyFontsObserved);
+        sort($sortedBodyFonts, SORT_STRING);
+        $consistentBodyFont = ($bodyRunsChecked === 0 || $unresolvedFontRuns > 0)
+            ? null
+            : (count($sortedBodyFonts) === 1);
+
         return [
-            'file_path'         => $filePath,
-            'word_count'        => $wordCount,
-            'paragraph_count'   => count($allText),
-            'heading_count'     => count($headings),
-            'table_count'       => count($tables),
-            'section_count'     => $xpath->query('//w:sectPr')->length,
-            'headings'          => array_slice($headings, 0, 10),
-            'styles'            => array_values(array_unique($stylesUsed)),
-            'fonts'             => array_values(array_unique($fontsUsed)),
-            'tables'            => $tables,
-            'paragraphs'        => array_slice($paragraphs, 0, 20),
-            'full_text_preview' => $preview,
-            'content'           => $preview,
-            'parsed'            => true,
+            'file_path'             => $filePath,
+            'word_count'            => $wordCount,
+            'paragraph_count'       => count($allText),
+            'heading_count'         => count($headings),
+            'table_count'           => count($tables),
+            'section_count'         => $xpath->query('//w:sectPr')->length,
+            'has_title'             => !empty($titleParagraphs),
+            'title_paragraphs'      => $titleParagraphs,
+            'standalone_paragraphs' => $standaloneParagraphs,
+            'body_font_analysis'    => [
+                'body_fonts_observed'  => $sortedBodyFonts,
+                'unresolved_font_runs' => $unresolvedFontRuns,
+                'body_runs_checked'    => $bodyRunsChecked,
+                'consistent_body_font' => $consistentBodyFont,
+            ],
+            'has_page_number_field' => $hasPageField,
+            'headings'              => array_slice($headings, 0, 100),
+            'styles'                => array_values(array_unique($stylesUsed)),
+            'fonts'                 => array_values(array_unique($fontsUsed)),
+            'tables'                => $tables,
+            'paragraphs'            => array_slice($paragraphs, 0, 500),
+            'full_text_preview'     => $preview,
+            'content'               => $preview,
+            'parsed'                => true,
         ];
     }
 
@@ -837,6 +911,40 @@ class FileParserService
             $map[$style->getAttribute('w:styleId')] = $nameNode instanceof \DOMElement
                 ? $nameNode->getAttribute('w:val')
                 : $style->getAttribute('w:styleId');
+        }
+        return $map;
+    }
+
+    /**
+     * Extract styleId/styleName → default ascii font name from word/styles.xml.
+     */
+    private function docxStyleFonts(string|false $stylesXml): array
+    {
+        if ($stylesXml === false) {
+            return [];
+        }
+        $styles = $this->loadXmlDocument($stylesXml);
+        if ($styles === null) {
+            return [];
+        }
+
+        $sXPath = new \DOMXPath($styles);
+        $sXPath->registerNamespace('w', self::WORDML_NS);
+
+        $map = [];
+        foreach ($sXPath->query('//w:style[@w:styleId]') as $style) {
+            /** @var \DOMElement $style */
+            $sid = $style->getAttribute('w:styleId');
+            $nameNode = $sXPath->query('./w:name', $style)->item(0);
+            $sname = $nameNode instanceof \DOMElement ? $nameNode->getAttribute('w:val') : '';
+            $fontNode = $sXPath->query('./w:rPr/w:rFonts', $style)->item(0);
+            if ($fontNode instanceof \DOMElement && $fontNode->getAttribute('w:ascii') !== '') {
+                $ascii = $fontNode->getAttribute('w:ascii');
+                $map[$sid] = $ascii;
+                if ($sname !== '') {
+                    $map[$sname] = $ascii;
+                }
+            }
         }
         return $map;
     }
@@ -920,6 +1028,37 @@ class FileParserService
             $relsById[$rel['id']] = $rel['target'];
         }
 
+        $sharedStrings = [];
+        $ssXml = $this->zipFileContents($zip, 'xl/sharedStrings.xml');
+        if ($ssXml !== false && ($ssDoc = $this->loadXmlDocument($ssXml)) !== null) {
+            $ssXpath = new \DOMXPath($ssDoc);
+            $ssXpath->registerNamespace('m', self::SPREADSHEETML_NS);
+            foreach ($ssXpath->query('//m:si') as $siNode) {
+                $text = '';
+                foreach ($ssXpath->query('.//m:t', $siNode) as $tNode) {
+                    $text .= $tNode->textContent;
+                }
+                $sharedStrings[] = $text;
+            }
+        }
+
+        $styleNumberFormats = [];
+        $stylesXml = $this->zipFileContents($zip, 'xl/styles.xml');
+        if ($stylesXml !== false && ($stylesDoc = $this->loadXmlDocument($stylesXml)) !== null) {
+            $stXpath = new \DOMXPath($stylesDoc);
+            $stXpath->registerNamespace('m', self::SPREADSHEETML_NS);
+            $customNumFmts = [];
+            foreach ($stXpath->query('//m:numFmts/m:numFmt') as $nfNode) {
+                /** @var \DOMElement $nfNode */
+                $customNumFmts[(int) $nfNode->getAttribute('numFmtId')] = $nfNode->getAttribute('formatCode');
+            }
+            foreach ($stXpath->query('//m:cellXfs/m:xf') as $xfIndex => $xfNode) {
+                /** @var \DOMElement $xfNode */
+                $fmtId = (int) $xfNode->getAttribute('numFmtId');
+                $styleNumberFormats[$xfIndex] = $customNumFmts[$fmtId] ?? '';
+            }
+        }
+
         $sheets = [];
         $formulaNameSet = [];
         $totalFormulas = 0;
@@ -937,7 +1076,9 @@ class FileParserService
                 $sheetPath,
                 $formulaNameSet,
                 $totalFormulas,
-                $totalCells
+                $totalCells,
+                $sharedStrings,
+                $styleNumberFormats
             );
         }
 
@@ -979,9 +1120,12 @@ class FileParserService
         string $sheetPath,
         array &$formulaNames,
         int &$totalFormulas,
-        int &$totalCells
+        int &$totalCells,
+        array $sharedStrings = [],
+        array $styleNumberFormats = []
     ): array {
         $formulas = [];
+        $cellsMap = [];
         $chartTypes = [];
         $validations = [];
         $maxRow = 1;
@@ -999,10 +1143,6 @@ class FileParserService
                 $dimension = $dimNode->getAttribute('ref');
             }
 
-            // Excel stores one full formula per shared range (t="shared" with text);
-            // the other cells reference it by si with no text. Function names and
-            // counts stay correct when dependents reuse the master text verbatim —
-            // only their cell-reference offsets are not translated.
             $sharedFormulaMasters = [];
             foreach ($xpath->query('//m:sheetData/m:row') as $row) {
                 /** @var \DOMElement $row */
@@ -1013,7 +1153,7 @@ class FileParserService
 
                 foreach ($xpath->query('./m:c', $row) as $cell) {
                     /** @var \DOMElement $cell */
-                    $address = $cell->getAttribute('r');
+                    $address = strtoupper($cell->getAttribute('r'));
                     $colIndex = $this->xlsxColumnIndex($address);
                     if ($colIndex > $maxCol) {
                         $maxCol = $colIndex;
@@ -1023,11 +1163,31 @@ class FileParserService
                     $formulaNode = $xpath->query('./m:f', $cell)->item(0);
                     $inlineNode = $xpath->query('./m:is', $cell)->item(0);
                     if ($valueNode === null && $inlineNode === null && $formulaNode === null) {
-                        continue; // styled-but-empty cell: openpyxl also excludes it from counts
+                        continue;
                     }
 
                     $cellCount++;
                     $totalCells++;
+
+                    $cellType = $cell->getAttribute('t');
+                    $rawVal = $valueNode !== null ? $valueNode->textContent : null;
+                    $resolvedVal = $rawVal;
+                    if ($cellType === 's' && $rawVal !== null) {
+                        $resolvedVal = $sharedStrings[(int) $rawVal] ?? $rawVal;
+                    } elseif ($cellType === 'inlineStr' && $inlineNode !== null) {
+                        $inlineText = '';
+                        foreach ($xpath->query('.//m:t', $inlineNode) as $tNode) {
+                            $inlineText .= $tNode->textContent;
+                        }
+                        $resolvedVal = $inlineText;
+                    } elseif ($rawVal !== null && is_numeric($rawVal) && in_array($cellType, ['', 'n'], true)) {
+                        $floatVal = (float) $rawVal;
+                        $resolvedVal = (floor($floatVal) == $floatVal) ? (int) $floatVal : $floatVal;
+                    }
+
+                    $styleIndex = (int) ($cell->getAttribute('s') ?: 0);
+                    $numFormat = $styleNumberFormats[$styleIndex] ?? '';
+                    $rawFormula = null;
 
                     if ($formulaNode instanceof \DOMElement) {
                         $text = trim($formulaNode->textContent);
@@ -1039,6 +1199,7 @@ class FileParserService
                                 $text = $sharedFormulaMasters[$si] ?? '';
                             }
                         }
+                        $rawFormula = $text;
                         $formulaText = '=' . $text;
                         $formulas[] = ['address' => $address, 'formula' => $formulaText];
                         $totalFormulas++;
@@ -1048,6 +1209,12 @@ class FileParserService
                             }
                         }
                     }
+
+                    $cellsMap[$address] = [
+                        'value'         => $resolvedVal,
+                        'formula'       => $rawFormula,
+                        'number_format' => $numFormat,
+                    ];
                 }
             }
 
@@ -1081,7 +1248,8 @@ class FileParserService
             'max_row'          => $maxRow,
             'max_column'       => $maxCol,
             'formula_count'    => count($formulas),
-            'formulas'         => array_slice($formulas, 0, 50),
+            'formulas'         => array_slice($formulas, 0, 200),
+            'cells_map'        => $cellsMap,
             'charts'           => $chartTypes,
             'data_validations' => $validations,
             'cell_count'       => $cellCount,
@@ -1146,10 +1314,13 @@ class FileParserService
             if ($target === '' || $rel->getAttribute('TargetMode') === 'External' || str_starts_with($target, 'http')) {
                 continue;
             }
+            $resolvedTarget = str_starts_with($target, '/')
+                ? ltrim($target, '/')
+                : (($dir !== '' ? $dir . '/' : '') . $target);
             $rels[] = [
                 'id'     => $rel->getAttribute('Id'),
                 'type'   => $rel->getAttribute('Type'),
-                'target' => $this->normalizeZipPath(($dir !== '' ? $dir . '/' : '') . $target),
+                'target' => $this->normalizeZipPath($resolvedTarget),
             ];
         }
         return $rels;

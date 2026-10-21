@@ -1,0 +1,38 @@
+SAINT MICHAEL COLLEGE OF CARAGA
+College of Computing and Information Sciences
+INDIVIDUAL REVALIDA RESULT
+Skill-Based Automated Revalida Assessment System (SARAS) · Official Assessment Result
+CANDIDATE & ASSESSMENT INFORMATION
+Candidate Name: Juan Dela Cruz Revalida School Year: AY 2025-2026
+Student ID: 2026-57942 Examination Date: Not recorded
+Degree Program: Not recorded Session / Time Slot: Official Examination Session
+Year Level & Section: Not recorded — BSCS-3A Room / Laboratory: Evaluation Lab 1 (Seat: PC Assigned)
+Supervising Proctor: Prof. Live Proctor Reference Number: SARAS-RESULT-4-18-00025
+ASSIGNED COMPETENCIES
+2Completed and Proctor-confirmed
+ACADEMIC CLASSIFICATION
+NOT DISPLAYED
+No institutional classification policy configured
+VALIDATION STATUS
+OFFICIALLY RELEASED
+Released: Oct 17, 2026
+PRACTICAL IT COMPETENCY AREAS EVALUATION
+COMPETENCY DOMAIN SCORE / MAXIMUM STATUS PROCTOR FEEDBACK & EVIDENCE SUMMARY
+Word Processing
+Technical Documentation and Formatting
+14.0 / 20.0
+70.0% CONFIRMED Verified 14/20 score and AI feedback grounded in evidence.
+Spreadsheet
+Data Modeling and Analytical Formulas
+15.0 / 20.0
+75.0% CONFIRMED Verified 15/20 score on buggy spreadsheet sample (D4/D6line totals and D7 sum range).
+PROCTOR EVALUATOR REMARKS:
+Verified 14/20 score and AI feedback grounded in evidence.
+Prof. Live Proctor
+Authorized Proctor / Evaluator
+Validated: Oct 17, 2026
+SARAS Official Record
+Individual Revalida Result
+Reference: SARAS-RESULT-4-18-00025
+SARAS · Developed by Group 8 · College of Computing and Information Sciences · Document ID: SARAS-RESULT-4-18-00025 · Generated on October 18, 2026 12:57 PM (UTC)
+This document reflects finalized, Proctor-confirmed evaluation records released for the assessment scope identified above.

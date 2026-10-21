@@ -13,11 +13,12 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withBroadcasting(
         __DIR__.'/../routes/channels.php',
-        ['prefix' => 'api', 'middleware' => ['auth:api']],
+        ['prefix' => 'api', 'middleware' => ['auth:api', 'single.session']],
     )
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->alias([
             'role' => \App\Http\Middleware\CheckRole::class,
+            'single.session' => \App\Http\Middleware\EnsureSingleSession::class,
         ]);
         // Allow cross-origin requests from the frontend dev server
         $middleware->api(prepend: [

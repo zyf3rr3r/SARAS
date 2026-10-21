@@ -1,0 +1,44 @@
+{
+    "student_id": 25,
+    "student_name": "Juan Dela Cruz",
+    "cycle_id": 4,
+    "exam_id": 18,
+    "school_year": "AY 2025-2026",
+    "result_status": "released",
+    "is_complete": true,
+    "is_released": true,
+    "overall_score": null,
+    "academic_standing": null,
+    "required_competencies": [
+        "word",
+        "spreadsheet"
+    ],
+    "competencies": [
+        {
+            "key": "word",
+            "name": "Word Processing",
+            "desc": "Technical Documentation and Formatting",
+            "score": 14,
+            "max_score": 20,
+            "percentage": 70,
+            "is_verified": true,
+            "is_released": true,
+            "status": "graded",
+            "feedback": "Verified 14\/20 score and AI feedback grounded in evidence."
+        },
+        {
+            "key": "spreadsheet",
+            "name": "Spreadsheet",
+            "desc": "Data Modeling and Analytical Formulas",
+            "score": 15,
+            "max_score": 20,
+            "percentage": 75,
+            "is_verified": true,
+            "is_released": true,
+            "status": "graded",
+            "feedback": "Verified 15\/20 score on buggy spreadsheet sample (D4\/D6 line totals and D7 sum range)."
+        }
+    ],
+    "blockers": [],
+    "can_download_pdf": true
+}

@@ -45,17 +45,17 @@ interface UserRecord {
 
 const ROLE_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
   student: {
-    label: "Examinee / Student",
+    label: "Student",
     color: "bg-[#2A4AA8]/10 text-[#2A4AA8]",
     icon: <GraduationCap size={13} />,
   },
   proctor: {
-    label: "Proctor Evaluator",
+    label: "Proctor",
     color: "bg-[#0A6B0A]/10 text-[#0A6B0A]",
     icon: <BookOpen size={13} />,
   },
   admin: {
-    label: "System Administrator",
+    label: "Administrator",
     color: "bg-amber-100 text-amber-800",
     icon: <ShieldCheck size={13} />,
   },
@@ -74,6 +74,7 @@ const EMPTY_FORM: FormState = { name: "", email: "", student_id: "", role: "stud
 export default function AdminUsers() {
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
 
@@ -87,6 +88,7 @@ export default function AdminUsers() {
 
   const loadUsers = () => {
     setLoading(true);
+    setLoadError("");
     adminApi
       .getUsers()
       .then(({ data }) => {
@@ -98,50 +100,8 @@ export default function AdminUsers() {
         setUsers(list);
       })
       .catch(() => {
-        // Fallback mock users for demo mode
-        const mockUsers: UserRecord[] = [
-          {
-            id: 1,
-            name: "Frenzel RG T. Ferrer",
-            email: "student@smccnasipit.edu.ph",
-            student_id: "2022-01438",
-            role: "student",
-            created_at: "2026-06-01T08:00:00",
-          },
-          {
-            id: 2,
-            name: "Prof. Rowena Dela Cruz",
-            email: "faculty@smccnasipit.edu.ph",
-            student_id: null,
-            role: "proctor",
-            created_at: "2026-05-15T08:00:00",
-          },
-          {
-            id: 3,
-            name: "Administrator (Dean / Head)",
-            email: "admin@smccnasipit.edu.ph",
-            student_id: null,
-            role: "admin",
-            created_at: "2026-05-01T08:00:00",
-          },
-          {
-            id: 4,
-            name: "Maria Angelica P. Sabornido",
-            email: "msabornido@smccnasipit.edu.ph",
-            student_id: "2022-01439",
-            role: "student",
-            created_at: "2026-06-02T09:00:00",
-          },
-          {
-            id: 5,
-            name: "Dr. Eduardo Santos",
-            email: "esantos@smccnasipit.edu.ph",
-            student_id: null,
-            role: "proctor",
-            created_at: "2026-05-10T10:00:00",
-          },
-        ];
-        setUsers(mockUsers);
+        setUsers([]);
+        setLoadError("User accounts could not be loaded. Check your connection and try again.");
       })
       .finally(() => setLoading(false));
   };
@@ -190,10 +150,10 @@ export default function AdminUsers() {
 
       if (editingUser) {
         await adminApi.updateUser(editingUser.id, payload);
-        toast.success("User account updated successfully.");
+        toast.success("User account updated.");
       } else {
         await adminApi.createUser(payload);
-        toast.success("User account created successfully.");
+        toast.success("User account created.");
       }
       setModalOpen(false);
       loadUsers();
@@ -207,16 +167,14 @@ export default function AdminUsers() {
     }
   };
 
-  // ── CSV Template Download ──────────────────────────────────────────────────
   const [downloadingTemplate, setDownloadingTemplate] = useState(false);
   const handleDownloadTemplate = async () => {
     setDownloadingTemplate(true);
     try {
       const res = await adminApi.downloadUsersTemplateCsv();
       await downloadBlob(res.data, "saras_user_accounts_template.csv");
-      toast.success("User accounts CSV template downloaded.");
+      toast.success("CSV template downloaded.");
     } catch {
-      // Offline fallback: generate CSV client-side
       const csv = [
         "student_id,name,email,role,password",
         '2022-01438,"Frenzel RG T. Ferrer",fferrer@smccnasipit.edu.ph,student,student123',
@@ -225,13 +183,12 @@ export default function AdminUsers() {
         ',"SARAS Administrator",admin@smccnasipit.edu.ph,admin,admin123',
       ].join("\r\n");
       await downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8;" }), "saras_user_accounts_template.csv");
-      toast.success("User accounts CSV template downloaded.");
+      toast.success("CSV template downloaded.");
     } finally {
       setDownloadingTemplate(false);
     }
   };
 
-  // ── CSV Bulk Import ────────────────────────────────────────────────────────
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [importing, setImporting] = useState(false);
 
@@ -246,13 +203,12 @@ export default function AdminUsers() {
       const formData = new FormData();
       formData.append("file", file);
       const { data } = await adminApi.bulkImportUsers(formData);
-      toast.success(data.message || "Bulk user accounts imported successfully.");
+      toast.success(data.message || "User accounts imported.");
       if (data.warnings && data.warnings.length > 0) {
         toast.info(`Warnings: ${data.warnings.slice(0, 3).join("; ")}`);
       }
       loadUsers();
     } catch (err: any) {
-      // Offline / standalone UI preview fallback
       try {
         const text = await file.text();
         const lines = text.split(/\r?\n/).filter(line => line.trim().length > 0);
@@ -328,19 +284,20 @@ export default function AdminUsers() {
   return (
     <AppShell role="admin" title="User Management">
       <div className="space-y-6">
+        {loadError && <div role="alert" className="rounded-xl border border-[#D92D20]/30 bg-[#FEE2E2] p-4 text-sm text-[#7A271A]">{loadError} <button type="button" onClick={loadUsers} className="ml-2 min-h-11 font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-[#2A4AA8]">Try again</button></div>}
         {/* Header */}
         <div className="rounded-2xl border border-[#2A4AA8]/40 bg-gradient-to-br from-[#1E3576] via-[#1B3270] to-[#2A4AA8] p-5 sm:p-6 shadow-sm text-white flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-                Institutional Directory & Access Roles
+                User Accounts
               </h2>
               <span className="rounded-full bg-[#10B981]/25 px-2.5 py-0.5 text-xs font-bold text-[#34D399] border border-[#10B981]/40 tabular-nums">
-                {counts.all} Total Accounts
+                {counts.all} Total
               </span>
             </div>
             <p className="mt-1 text-xs text-white/75">
-              Manage student candidates, proctor evaluators, and system administrators across the CCIS assessment portal.
+              Manage student, proctor, and administrator accounts.
             </p>
           </div>
 
@@ -358,29 +315,27 @@ export default function AdminUsers() {
             <button
               onClick={handleDownloadTemplate}
               disabled={downloadingTemplate}
-              className="inline-flex min-h-[44px] flex-1 sm:flex-initial items-center justify-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 px-3.5 text-xs font-bold text-white shadow-xs transition-colors shrink-0 cursor-pointer disabled:opacity-50"
-              title="Download official CSV template for bulk user accounts"
+              className="inline-flex min-h-[44px] flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 px-3.5 text-xs font-bold text-white shadow-xs transition-colors shrink-0 cursor-pointer disabled:opacity-50"
             >
               {downloadingTemplate ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
-              <span>Download CSV Template</span>
+              <span>CSV Template</span>
             </button>
 
             <button
               onClick={() => fileInputRef.current?.click()}
               disabled={importing}
-              className="inline-flex min-h-[44px] flex-1 sm:flex-initial items-center justify-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 px-3.5 text-xs font-bold text-white shadow-xs transition-colors shrink-0 cursor-pointer disabled:opacity-50"
-              title="Upload CSV to import bulk user accounts"
+              className="inline-flex min-h-[44px] flex-1 sm:flex-initial items-center justify-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 px-3.5 text-xs font-bold text-white shadow-xs transition-colors shrink-0 cursor-pointer disabled:opacity-50"
             >
               {importing ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />}
-              <span>{importing ? "Importing Accounts..." : "Import Bulk Accounts"}</span>
+              <span>{importing ? "Importing..." : "Import CSV"}</span>
             </button>
 
             <button
-              onClick={() => { setEditingUser(null); setForm(EMPTY_FORM); setModalOpen(true); }}
+              onClick={openCreate}
               className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-white px-4 text-xs font-bold text-[#1E3576] shadow-xs hover:bg-white/90 transition-colors shrink-0 cursor-pointer"
             >
               <Plus size={15} />
-              <span>Add User Account</span>
+              <span>Add User</span>
             </button>
           </div>
         </div>
@@ -392,13 +347,13 @@ export default function AdminUsers() {
               <button
                 key={r}
                 onClick={() => setRoleFilter(r)}
-                className={`flex items-center justify-center rounded-lg px-3 py-2 sm:py-1.5 text-xs font-semibold capitalize transition-colors ${
+                className={`flex min-h-[40px] items-center justify-center rounded-lg px-3 py-1.5 text-xs font-semibold capitalize transition-colors ${
                   roleFilter === r
                     ? "bg-[#2A4AA8] text-white shadow-xs"
                     : "text-[#64748B] hover:text-[#1D2433]"
                 }`}
               >
-                <span>{r === "all" ? "All Users" : r}</span>
+                <span>{r === "all" ? "All" : r}</span>
                 <span className="ml-1.5 font-mono text-xs tabular-nums opacity-80">
                   ({counts[r]})
                 </span>
@@ -412,7 +367,7 @@ export default function AdminUsers() {
               value={search}
               onChange={e => setSearch(e.target.value)}
               placeholder="Search by name, email, or student ID..."
-              className="h-10 sm:h-9 w-full rounded-xl border border-[#E4E7EE] bg-white pl-9 pr-3 text-xs text-[#1D2433] placeholder:text-[#94A3B8] shadow-xs outline-none focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
+              className="h-11 w-full rounded-xl border border-[#E4E7EE] bg-white pl-9 pr-3 text-xs text-[#1D2433] placeholder:text-[#94A3B8] shadow-xs outline-none focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
             />
           </div>
         </div>
@@ -422,7 +377,7 @@ export default function AdminUsers() {
           {loading ? (
             <div className="flex h-48 items-center justify-center gap-2.5 text-[#64748B]">
               <Loader2 size={18} className="animate-spin text-[#2A4AA8]" />
-              <span className="text-xs font-medium">Loading institutional users...</span>
+              <span className="text-xs font-medium">Loading users...</span>
             </div>
           ) : filtered.length === 0 ? (
             <div className="py-16 text-center text-xs text-[#64748B]">
@@ -433,11 +388,11 @@ export default function AdminUsers() {
               <table className="w-full min-w-[720px] text-left text-xs">
                 <thead>
                   <tr className="border-b border-[#E4E7EE] bg-[#F8FAFC] text-xs font-bold text-[#64748B] uppercase tracking-wider">
-                    <th className="px-5 py-3.5">User Identity</th>
-                    <th className="px-4 py-3.5">Student ID No.</th>
-                    <th className="px-4 py-3.5">Institutional Email</th>
-                    <th className="px-4 py-3.5">Assigned Role</th>
-                    <th className="px-4 py-3.5">Created Date</th>
+                    <th className="px-5 py-3.5">Name</th>
+                    <th className="px-4 py-3.5">Student ID</th>
+                    <th className="px-4 py-3.5">Email</th>
+                    <th className="px-4 py-3.5">Role</th>
+                    <th className="px-4 py-3.5">Created</th>
                     <th className="px-5 py-3.5 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -448,7 +403,7 @@ export default function AdminUsers() {
                       <tr key={u.id} className="hover:bg-[#F8FAFC] transition-colors">
                         <td className="px-5 py-3.5">
                           <div className="flex items-center gap-3">
-                            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#2A4AA8]/10 text-xs font-bold text-[#2A4AA8]">
+                            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#2A4AA8]/10 text-xs font-bold text-[#2A4AA8]">
                               {u.name.charAt(0)}
                             </div>
                             <div className="font-bold text-[#1D2433]">{u.name}</div>
@@ -464,7 +419,7 @@ export default function AdminUsers() {
                               <span className="text-xs text-[#94A3B8] italic">Unassigned</span>
                             )
                           ) : (
-                            <span className="font-mono text-xs text-[#94A3B8]">—</span>
+                            <span className="font-mono text-xs text-[#94A3B8]">-</span>
                           )}
                         </td>
                         <td className="px-4 py-3.5 font-mono text-[#64748B]">{u.email}</td>
@@ -487,7 +442,7 @@ export default function AdminUsers() {
                           <div className="flex items-center justify-end gap-1">
                             <button
                               onClick={() => openEdit(u)}
-                              className="flex h-9 w-9 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#2A4AA8] transition-colors"
+                              className="flex h-10 w-10 items-center justify-center rounded-lg text-[#64748B] hover:bg-[#F8FAFC] hover:text-[#2A4AA8] transition-colors"
                               title="Edit User"
                             >
                               <Pencil size={15} />
@@ -495,7 +450,7 @@ export default function AdminUsers() {
                             <button
                               onClick={() => setDeleteUserTarget(u)}
                               disabled={deletingId === u.id}
-                              className="flex h-9 w-9 items-center justify-center rounded-lg text-[#64748B] hover:bg-red-50 hover:text-red-600 transition-colors disabled:opacity-40"
+                              className="flex h-10 w-10 items-center justify-center rounded-lg text-[#64748B] hover:bg-red-50 hover:text-red-600 transition-colors disabled:opacity-40"
                               title="Delete User"
                             >
                               {deletingId === u.id ? (
@@ -519,66 +474,63 @@ export default function AdminUsers() {
       {/* Create / Edit Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-xl space-y-4 border border-[#E4E7EE]">
+          <div className="w-[calc(100vw-2rem)] max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-white p-5 sm:p-6 shadow-xl space-y-4 border border-[#E4E7EE]">
             <div className="flex items-center justify-between border-b border-[#E4E7EE] pb-3">
               <h3 className="text-base font-bold text-[#1D2433]">
-                {editingUser ? "Edit User Account" : "Create New User Account"}
+                {editingUser ? "Edit User Account" : "Add User Account"}
               </h3>
               <button
                 onClick={() => setModalOpen(false)}
-                className="flex h-9 w-9 items-center justify-center rounded-lg text-[#64748B] hover:text-[#1D2433] hover:bg-[#F8FAFC] transition-colors"
+                className="flex h-10 w-10 items-center justify-center rounded-lg text-[#64748B] hover:text-[#1D2433] hover:bg-[#F8FAFC] transition-colors"
               >
                 <X size={16} />
               </button>
             </div>
             <form onSubmit={handleSave} className="space-y-3.5 text-xs">
               <div className="space-y-1.5">
-                <label className="font-bold text-[#1D2433]">Full Legal Name</label>
+                <label className="font-bold text-[#1D2433]">Full Name</label>
                 <input
                   value={form.name}
                   onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
                   required
                   placeholder="e.g. Juan Dela Cruz"
-                  className="h-10 w-full rounded-xl border border-[#E4E7EE] px-3.5 text-xs text-[#1D2433] placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
+                  className="h-11 w-full rounded-xl border border-[#E4E7EE] px-3.5 text-xs text-[#1D2433] placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="font-bold text-[#1D2433]">Institutional Email Address</label>
+                <label className="font-bold text-[#1D2433]">Email Address</label>
                 <input
                   type="email"
                   value={form.email}
                   onChange={e => setForm(f => ({ ...f, email: e.target.value }))}
                   required
                   placeholder="name@smccnasipit.edu.ph"
-                  className="h-10 w-full rounded-xl border border-[#E4E7EE] px-3.5 text-xs text-[#1D2433] placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
+                  className="h-11 w-full rounded-xl border border-[#E4E7EE] px-3.5 text-xs text-[#1D2433] placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="font-bold text-[#1D2433]">Portal Role</label>
+                <label className="font-bold text-[#1D2433]">Role</label>
                 <select
                   value={form.role}
                   onChange={e => setForm(f => ({ ...f, role: e.target.value as FormState["role"] }))}
-                  className="h-10 w-full rounded-xl border border-[#E4E7EE] bg-white px-3 text-xs font-semibold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
+                  className="h-11 w-full rounded-xl border border-[#E4E7EE] bg-white px-3 text-xs font-semibold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
                 >
-                  <option value="student">Student / Examinee</option>
+                  <option value="student">Student</option>
                   <option value="proctor">Proctor</option>
-                  <option value="admin">System Administrator</option>
+                  <option value="admin">Administrator</option>
                 </select>
               </div>
               {form.role === "student" && (
                 <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="font-bold text-[#1D2433]">Student ID No.</label>
-                    <span className="text-[11px] text-[#64748B]">Official ID</span>
-                  </div>
+                  <label className="font-bold text-[#1D2433]">Student ID</label>
                   <input
                     value={form.student_id || ""}
                     onChange={e => setForm(f => ({ ...f, student_id: e.target.value }))}
                     placeholder="e.g. 2022-01438"
-                    className="h-10 w-full rounded-xl border border-[#E4E7EE] px-3.5 font-mono text-xs text-[#1D2433] placeholder:text-[#94A3B8] placeholder:font-sans focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors tabular-nums"
+                    className="h-11 w-full rounded-xl border border-[#E4E7EE] px-3.5 font-mono text-xs text-[#1D2433] placeholder:text-[#94A3B8] placeholder:font-sans focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors tabular-nums"
                   />
                   <p className="text-[11px] text-[#64748B]">
-                    Used as the examinee sign-in identifier and linked to examination room rosters.
+                    Used for student sign-in and room roster matching.
                   </p>
                 </div>
               )}
@@ -593,10 +545,10 @@ export default function AdminUsers() {
                   required={!editingUser}
                   placeholder={editingUser ? "Leave blank to keep unchanged" : "Min. 6 characters"}
                   minLength={editingUser ? 0 : 6}
-                  className="h-10 w-full rounded-xl border border-[#E4E7EE] px-3.5 text-xs text-[#1D2433] placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
+                  className="h-11 w-full rounded-xl border border-[#E4E7EE] px-3.5 text-xs text-[#1D2433] placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
                 />
               </div>
-              <div className="flex gap-3 pt-2 border-t border-[#E4E7EE]">
+              <div className="flex flex-col-reverse sm:flex-row gap-2.5 pt-2 border-t border-[#E4E7EE]">
                 <button
                   type="button"
                   onClick={() => setModalOpen(false)}
@@ -619,19 +571,19 @@ export default function AdminUsers() {
 
       {/* Delete User Confirmation Modal */}
       <AlertDialog open={!!deleteUserTarget} onOpenChange={(open) => !open && setDeleteUserTarget(null)}>
-        <AlertDialogContent className="rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-2xl">
+        <AlertDialogContent className="w-[calc(100vw-2rem)] max-w-md rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-2xl">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-base font-bold text-[#1D2433]">
               Delete User Account?
             </AlertDialogTitle>
             <AlertDialogDescription className="text-xs text-[#64748B] leading-relaxed">
-              Are you sure you want to permanently delete the account for &quot;{deleteUserTarget?.name}&quot; ({deleteUserTarget?.email})? This action cannot be undone and will revoke all access.
+              Permanently delete &quot;{deleteUserTarget?.name}&quot; ({deleteUserTarget?.email})? This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="mt-4 gap-2">
             <AlertDialogCancel
               disabled={deletingId !== null}
-              className="rounded-xl border-[#E4E7EE] text-xs font-bold text-[#64748B] hover:bg-[#F8FAFC]"
+              className="min-h-[44px] rounded-xl border-[#E4E7EE] text-xs font-bold text-[#64748B] hover:bg-[#F8FAFC]"
             >
               Cancel
             </AlertDialogCancel>
@@ -641,9 +593,9 @@ export default function AdminUsers() {
                 e.preventDefault();
                 confirmDeleteUser();
               }}
-              className="rounded-xl bg-[#D92D20] text-xs font-bold text-white hover:bg-[#B42318] shadow-xs"
+              className="min-h-[44px] rounded-xl bg-[#D92D20] text-xs font-bold text-white hover:bg-[#B42318] shadow-xs"
             >
-              {deletingId !== null ? <Loader2 size={14} className="animate-spin" /> : "Permanently Delete"}
+              {deletingId !== null ? <Loader2 size={14} className="animate-spin" /> : "Delete User"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

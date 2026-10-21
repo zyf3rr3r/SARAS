@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
@@ -57,7 +58,7 @@ class AuthController extends Controller
             return $user;
         });
 
-        $token = auth('api')->login($user);
+        $token = $this->startSession($user);
 
         return $this->respondWithToken($token);
     }
@@ -101,10 +102,12 @@ class AuthController extends Controller
             }
         }
 
-        if (! $token = auth('api')->attempt([
-            'email' => $user->email,
-            'password' => $request->password,
-        ])) {
+        if (! Hash::check($request->password, $user->password)) {
+            return response()->json(['error' => 'Invalid credentials'], 401);
+        }
+
+        $token = $this->startSession($user, $request->password);
+        if (! $token) {
             return response()->json(['error' => 'Invalid credentials'], 401);
         }
 
@@ -118,6 +121,9 @@ class AuthController extends Controller
 
     public function logout()
     {
+        User::whereKey(auth('api')->id())
+            ->where('active_session_id', auth('api')->payload()->get('sid'))
+            ->update(['active_session_id' => null]);
         auth('api')->logout();
 
         return response()->json(['message' => 'Successfully logged out']);
@@ -126,6 +132,23 @@ class AuthController extends Controller
     public function refresh()
     {
         return $this->respondWithToken(auth('api')->refresh());
+    }
+
+    private function startSession(User $user, ?string $password = null): ?string
+    {
+        $user = DB::transaction(function () use ($user, $password) {
+            $locked = User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            if ($password !== null && ! Hash::check($password, $locked->password)) {
+                return null;
+            }
+
+            $locked->active_session_id = Str::random(64);
+            $locked->save();
+
+            return $locked;
+        });
+
+        return $user ? auth('api')->login($user) : null;
     }
 
     protected function respondWithToken($token)
@@ -226,7 +249,9 @@ class AuthController extends Controller
         if (!$userId) return response()->json(['error' => 'Invalid or expired reset token.'], 400);
 
         $user = User::findOrFail($userId);
-        $user->update(['password' => Hash::make($request->password)]);
+        $user->password = Hash::make($request->password);
+        $user->active_session_id = null;
+        $user->save();
         \Illuminate\Support\Facades\Cache::forget('pwd_reset_' . $request->token);
 
         return response()->json(['message' => 'Password reset successfully. You may now log in.']);

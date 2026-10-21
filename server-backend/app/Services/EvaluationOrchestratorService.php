@@ -1,0 +1,2057 @@
+<?php
+
+namespace App\Services;
+
+use App\Events\GradingStatusUpdated;
+use App\Models\AiAssessment;
+use App\Models\AuditLog;
+use App\Models\DeterministicCheck;
+use App\Models\FinalScore;
+use App\Models\Rubric;
+use App\Models\RubricCriterion;
+use App\Models\Submission;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+
+class EvaluationOrchestratorService
+{
+    public const PARSER_VERSION = 'saras-orchestrator-1.0';
+
+    protected array $lastTelemetry = [];
+
+    public function __construct(
+        protected OllamaService             $ollama,
+        protected Judge0Service             $judge0,
+        protected FileParserService         $parser,
+        protected ?DatabaseSandboxService   $dbSandbox = null,
+        protected ?ProgrammingSandboxService $progSandbox = null,
+    ) {
+        $this->dbSandbox = $dbSandbox ?? app(DatabaseSandboxService::class);
+        $this->progSandbox = $progSandbox ?? app(ProgrammingSandboxService::class);
+    }
+
+    public function getLastTelemetry(): array
+    {
+        return $this->lastTelemetry;
+    }
+
+    /**
+     * Run the full evaluation pipeline (deterministic checks followed by AI-assisted evaluation).
+     */
+    public function evaluateSubmission(Submission $submission, ?int $actorId = null): array
+    {
+        $startTotal = microtime(true);
+        $this->lastTelemetry = [
+            'submission_id'     => $submission->id,
+            'skill_area'        => $submission->skill_area,
+            'extraction_ms'     => 0.0,
+            'deterministic_ms'  => 0.0,
+            'sandbox_ms'        => 0.0,
+            'ai_inference_ms'   => 0.0,
+            'persistence_ms'    => 0.0,
+            'total_duration_ms' => 0.0,
+        ];
+
+        $checks = $this->runDeterministicChecks($submission, $actorId);
+        $aiAssessment = $this->runAiAssessment($submission->fresh(['files', 'deterministicChecks', 'exam']), $actorId);
+        $finalScore = FinalScore::where('submission_id', $submission->id)->first();
+
+        $this->lastTelemetry['ai_inference_ms'] = (float) ($aiAssessment->duration_ms ?? 0.0);
+        $this->lastTelemetry['total_duration_ms'] = round((microtime(true) - $startTotal) * 1000.0, 2);
+
+        return [
+            'submission'  => $submission->fresh(),
+            'checks'      => $checks,
+            'ai'          => $aiAssessment,
+            'final_score' => $finalScore,
+            'telemetry'   => $this->lastTelemetry,
+        ];
+    }
+
+    /**
+     * Execute deterministic checks for a submission and persist criterion-level results.
+     */
+    public function runDeterministicChecks(Submission $submission, ?int $actorId = null): array
+    {
+        $startDetPhase = microtime(true);
+        $submission->loadMissing(['files', 'exam']);
+        $submission->update(['status' => 'checking']);
+        $this->broadcastStatus($submission);
+
+        $startPersist = microtime(true);
+        DeterministicCheck::where('submission_id', $submission->id)->delete();
+        $this->lastTelemetry['persistence_ms'] = ($this->lastTelemetry['persistence_ms'] ?? 0.0) + round((microtime(true) - $startPersist) * 1000.0, 2);
+
+        $criteria = $this->getRubricCriteria($submission);
+        $results = [];
+
+        if ($criteria->isEmpty()) {
+            $startPersist = microtime(true);
+            $results[] = DeterministicCheck::create([
+                'submission_id'     => $submission->id,
+                'criterion_code'    => 'RUBRIC-MISSING',
+                'check_type'        => 'missing_rubric_criteria',
+                'eval_type'         => 'deterministic',
+                'status'            => 'warning',
+                'evaluation_status' => 'NEEDS_REVIEW',
+                'score'             => null,
+                'max_score'         => 100.0,
+                'details'           => json_encode([
+                    'criterion' => 'Rubric Configuration',
+                    'message'   => 'No approved rubric criteria are configured for this competency. Faculty review or rubric configuration is required before official scoring.',
+                ]),
+                'parser_version'    => self::PARSER_VERSION,
+            ])->toArray();
+            $this->lastTelemetry['persistence_ms'] = ($this->lastTelemetry['persistence_ms'] ?? 0.0) + round((microtime(true) - $startPersist) * 1000.0, 2);
+        } elseif ($this->usesCriterionLevelRules($criteria)) {
+            $results = $this->evaluateCriterionLevelRules($submission, $criteria);
+        } elseif ($submission->skill_area === 'web_development') {
+            $filePaths = $this->resolveSubmissionFilePaths($submission);
+            $results = $this->runWebDevelopmentChecks($filePaths, $submission->id, $criteria);
+        } else {
+            foreach ($submission->files as $file) {
+                $fullPath = $this->resolveFilePath($file->file_path);
+                $checks = match ($submission->skill_area) {
+                    'word'        => $this->runWordChecks($fullPath, $submission->id, $criteria),
+                    'spreadsheet' => $this->runSpreadsheetChecks($fullPath, $submission->id, $criteria),
+                    'programming' => $this->runProgrammingChecks($fullPath, $submission->id, $criteria, $submission),
+                    'database'    => $this->runDatabaseChecks($fullPath, $submission->id, $criteria),
+                    default       => [],
+                };
+                $results = array_merge($results, $checks);
+            }
+        }
+
+        $this->recalculateAuthoritativeTotals($submission);
+
+        $submission->update(['status' => 'checked']);
+        $this->broadcastStatus($submission);
+
+        AuditLog::create([
+            'user_id'       => $actorId ?? $submission->student_id,
+            'action'        => 'run_checks',
+            'resource_type' => 'Submission',
+            'resource_id'   => $submission->id,
+        ]);
+
+        $this->lastTelemetry['deterministic_ms'] = round((microtime(true) - $startDetPhase) * 1000.0, 2);
+
+        return $results;
+    }
+
+    /**
+     * Execute AI-assisted rubric evaluation and feedback generation grounded in verified evidence.
+     *
+     * Never invents fallback heuristic scores and never overwrites deterministic criterion scores.
+     */
+    public function runAiAssessment(Submission $submission, ?int $actorId = null): AiAssessment
+    {
+        $submission->loadMissing(['files', 'deterministicChecks', 'exam']);
+        if ($submission->deterministicChecks->isEmpty() && $submission->files->isNotEmpty()) {
+            $this->runDeterministicChecks($submission, $actorId);
+            $submission->load('deterministicChecks');
+        }
+
+        $submission->update(['status' => 'ai_grading']);
+        $this->broadcastStatus($submission);
+
+        $model = $this->ollama->selectModel($submission->skill_area);
+        $checks = DeterministicCheck::where('submission_id', $submission->id)->orderBy('id')->get();
+        $totalsBeforeAi = $this->computeTotalsFromChecks($checks);
+
+        $verifiedCriteria = $checks->map(function (DeterministicCheck $check) {
+            $details = is_array($check->details) ? $check->details : (json_decode((string) $check->details, true) ?? []);
+            return [
+                'id'               => $check->id,
+                'criterion_code'   => $check->criterion_code ?? $check->check_type,
+                'criterion'        => $details['criterion'] ?? $check->check_type,
+                'eval_type'        => $check->eval_type ?? 'deterministic',
+                'evaluation_status'=> $check->evaluation_status ?? 'NEEDS_REVIEW',
+                'score'            => $check->score,
+                'max_score'        => $check->max_score ?? 10.0,
+                'ai_max_points'    => $details['ai_max_points'] ?? ($check->max_score ?? 10.0),
+                'evidence'         => $details,
+            ];
+        })->all();
+
+        $qualitativeContext = $this->collectQualitativeExcerpt($submission);
+
+        $aiResult = $this->ollama->evaluateEvidence(
+            $submission->skill_area,
+            $verifiedCriteria,
+            $totalsBeforeAi['awarded_points'],
+            $totalsBeforeAi['max_points'],
+            $qualitativeContext,
+            $model
+        );
+
+        if ($aiResult['success']) {
+            $this->applyAiProposalsToQualitativeChecks($checks, $aiResult['criterion_proposals'] ?? []);
+        }
+
+        $authoritativeTotals = $this->recalculateAuthoritativeTotals($submission);
+        $refreshedChecks = DeterministicCheck::where('submission_id', $submission->id)->orderBy('id')->get();
+
+        $breakdown = [];
+        foreach ($refreshedChecks as $c) {
+            $key = $c->criterion_code ?: $c->check_type;
+            if ($c->score !== null) {
+                $breakdown[$key] = (float) $c->score;
+            }
+        }
+
+        $assessment = AiAssessment::updateOrCreate(
+            ['submission_id' => $submission->id],
+            [
+                'model_used'       => $aiResult['model'] ?? $model,
+                'status'           => $aiResult['status'] ?? ($aiResult['success'] ? 'completed' : 'unavailable'),
+                'score'            => $aiResult['success'] && $authoritativeTotals['unresolved_points'] == 0.0
+                    ? $authoritativeTotals['awarded_points']
+                    : null,
+                'confidence'       => null,
+                'justification'    => $aiResult['justification'] ?? null,
+                'feedback'         => $aiResult['feedback'] ?? null,
+                'rubric_breakdown' => !empty($breakdown) ? $breakdown : null,
+                'prompt_version'   => $aiResult['prompt_version'] ?? $this->ollama->getPromptVersion(),
+                'duration_ms'      => $aiResult['duration_ms'] ?? null,
+                'error_message'    => $aiResult['error'] ?? null,
+                'assessed_at'      => now(),
+            ]
+        );
+
+        $nextStatus = $authoritativeTotals['unresolved_points'] > 0.0 ? 'flagged' : 'provisional';
+        $submission->update(['status' => $nextStatus]);
+        $this->broadcastStatus($submission);
+
+        AuditLog::create([
+            'user_id'       => $actorId ?? $submission->student_id,
+            'action'        => 'run_ai_assessment',
+            'resource_type' => 'Submission',
+            'resource_id'   => $submission->id,
+            'new_values'    => [
+                'ai_status'         => $assessment->status,
+                'awarded_points'    => $authoritativeTotals['awarded_points'],
+                'max_points'        => $authoritativeTotals['max_points'],
+                'unresolved_points' => $authoritativeTotals['unresolved_points'],
+            ],
+        ]);
+
+        return $assessment;
+    }
+
+    /**
+     * Recompute and persist authoritative totals on FinalScore from the submission's DeterministicCheck rows.
+     */
+    public function recalculateAuthoritativeTotals(Submission $submission): array
+    {
+        $checks = DeterministicCheck::where('submission_id', $submission->id)->orderBy('id')->get();
+        $totals = $this->computeTotalsFromChecks($checks);
+
+        $existingFinal = FinalScore::where('submission_id', $submission->id)->first();
+        if ($existingFinal && in_array($existingFinal->status, ['confirmed', 'overridden'], true)) {
+            return $totals;
+        }
+
+        $resolvedTotal = $totals['unresolved_points'] == 0.0 && $totals['max_points'] > 0.0
+            ? $totals['awarded_points']
+            : null;
+
+        $startPersist = microtime(true);
+        FinalScore::updateOrCreate(
+            ['submission_id' => $submission->id],
+            [
+                'awarded_points'    => $totals['awarded_points'],
+                'max_points'        => $totals['max_points'],
+                'unresolved_points' => $totals['unresolved_points'],
+                'rubric_score'      => $totals['awarded_points'],
+                'ai_score'          => $resolvedTotal,
+                'final_score'       => $resolvedTotal,
+                'percentage_score'  => $totals['percentage_score'],
+                'status'            => 'provisional',
+            ]
+        );
+        $this->lastTelemetry['persistence_ms'] = ($this->lastTelemetry['persistence_ms'] ?? 0.0) + round((microtime(true) - $startPersist) * 1000.0, 2);
+
+        return $totals;
+    }
+
+    public function computeTotalsFromChecks(Collection $checks): array
+    {
+        $awarded = 0.0;
+        $max = 0.0;
+        $unresolved = 0.0;
+
+        foreach ($checks as $check) {
+            $criterionMax = (float) (is_array($check) ? ($check['max_score'] ?? 10.0) : ($check->max_score ?? 10.0));
+            $max += $criterionMax;
+
+            $evalStatus = strtoupper((string) (is_array($check) ? ($check['evaluation_status'] ?? '') : ($check->evaluation_status ?? '')));
+            $score = is_array($check) ? ($check['score'] ?? null) : $check->score;
+            $isUnresolved = in_array($evalStatus, ['NEEDS_REVIEW', 'ERROR'], true) || $score === null;
+
+            if ($isUnresolved) {
+                $unresolved += $criterionMax;
+            } else {
+                $boundedScore = max(0.0, min($criterionMax, (float) $score));
+                $awarded += $boundedScore;
+            }
+        }
+
+        $awarded = round($awarded, 2);
+        $max = round($max, 2);
+        $unresolved = round($unresolved, 2);
+        $percentage = ($max > 0.0 && $unresolved == 0.0)
+            ? round(($awarded / $max) * 100.0, 2)
+            : null;
+
+        return [
+            'awarded_points'    => $awarded,
+            'max_points'        => $max,
+            'unresolved_points' => $unresolved,
+            'percentage_score'  => $percentage,
+        ];
+    }
+
+    protected function usesCriterionLevelRules(Collection $criteria): bool
+    {
+        if ($criteria->isEmpty()) {
+            return false;
+        }
+
+        if ($criteria->count() > 1) {
+            return true;
+        }
+
+        foreach ($criteria as $criterion) {
+            if (!empty($criterion->criterion_code)) {
+                return true;
+            }
+            $evalType = strtolower((string) ($criterion->eval_type ?? 'deterministic'));
+            if (in_array($evalType, ['ai', 'ai_assisted', 'hybrid', 'manual'], true)) {
+                return true;
+            }
+            $ruleConfig = is_array($criterion->rule_config) ? $criterion->rule_config : [];
+            if (isset($ruleConfig['check']) || isset($ruleConfig['criterion_check'])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Evaluate each RubricCriterion individually and persist a corresponding DeterministicCheck record.
+     */
+    protected function evaluateCriterionLevelRules(Submission $submission, Collection $criteria): array
+    {
+        $primaryFilePath = $submission->files->isNotEmpty()
+            ? $this->resolveFilePath($submission->files->first()->file_path)
+            : null;
+
+        $parsedData = [];
+        if ($primaryFilePath && file_exists($primaryFilePath)) {
+            $startExtract = microtime(true);
+            $parsedData = match ($submission->skill_area) {
+                'word'        => $this->parser->parseDocx($primaryFilePath),
+                'spreadsheet' => $this->parser->parseXlsx($primaryFilePath),
+                'programming' => $this->parser->parseCode($primaryFilePath),
+                'database'    => $this->parser->parseSql($primaryFilePath),
+                default       => [],
+            };
+            $this->lastTelemetry['extraction_ms'] = ($this->lastTelemetry['extraction_ms'] ?? 0.0) + round((microtime(true) - $startExtract) * 1000.0, 2);
+        }
+
+        $results = [];
+        foreach ($criteria->sortBy('sort_order') as $index => $criterion) {
+            /** @var RubricCriterion $criterion */
+            $rawEvalType = strtolower((string) ($criterion->eval_type ?: 'deterministic'));
+            $evalType = $rawEvalType === 'ai_assisted' ? 'ai' : $rawEvalType;
+            $maxPoints = (float) ($criterion->max_points ?? 0.0);
+            $code = $criterion->criterion_code ?: ('C' . ($index + 1));
+            $ruleConfig = is_array($criterion->rule_config) ? $criterion->rule_config : [];
+
+            if ($evalType === 'manual') {
+                $details = [
+                    'criterion'   => $criterion->criteria,
+                    'description' => $criterion->description,
+                    'message'     => "{$criterion->criteria}: awaiting manual faculty evaluation",
+                ];
+                $results[] = DeterministicCheck::create([
+                    'submission_id'       => $submission->id,
+                    'rubric_criterion_id' => $criterion->id,
+                    'criterion_code'      => $code,
+                    'check_type'          => $code,
+                    'eval_type'           => 'manual',
+                    'status'              => 'warning',
+                    'evaluation_status'   => 'NEEDS_REVIEW',
+                    'score'               => null,
+                    'max_score'           => $maxPoints,
+                    'details'             => json_encode($details),
+                    'parser_version'      => self::PARSER_VERSION,
+                ])->toArray();
+                continue;
+            }
+
+            if ($evalType === 'ai') {
+                $details = [
+                    'criterion'      => $criterion->criteria,
+                    'description'    => $criterion->description,
+                    'message'        => "{$criterion->criteria}: awaiting AI-assisted qualitative evaluation and faculty validation",
+                    'ai_max_points'  => $maxPoints,
+                ];
+                $results[] = DeterministicCheck::create([
+                    'submission_id'       => $submission->id,
+                    'rubric_criterion_id' => $criterion->id,
+                    'criterion_code'      => $code,
+                    'check_type'          => $code,
+                    'eval_type'           => 'ai',
+                    'status'              => 'warning',
+                    'evaluation_status'   => 'NEEDS_REVIEW',
+                    'score'               => null,
+                    'max_score'           => $maxPoints,
+                    'details'             => json_encode($details),
+                    'parser_version'      => self::PARSER_VERSION,
+                ])->toArray();
+                continue;
+            }
+
+            if ($evalType === 'hybrid') {
+                $detMax = isset($ruleConfig['deterministic_points'])
+                    ? max(0.0, min($maxPoints, (float) $ruleConfig['deterministic_points']))
+                    : round($maxPoints / 2.0, 2);
+                $aiMax = round(max(0.0, $maxPoints - $detMax), 2);
+
+                $detOutcome = $this->evaluateSingleDeterministicCriterion(
+                    $submission,
+                    $criterion,
+                    $detMax,
+                    $parsedData,
+                    $primaryFilePath
+                );
+
+                $details = array_merge($detOutcome['details'], [
+                    'criterion'             => $criterion->criteria,
+                    'deterministic_awarded' => $detOutcome['score'],
+                    'deterministic_max'     => $detMax,
+                    'deterministic_status'  => $detOutcome['evaluation_status'],
+                    'ai_max_points'         => $aiMax,
+                    'message'               => $detOutcome['details']['message'] . ' (Hybrid criterion awaiting qualitative AI/faculty portion)',
+                ]);
+
+                $results[] = DeterministicCheck::create([
+                    'submission_id'       => $submission->id,
+                    'rubric_criterion_id' => $criterion->id,
+                    'criterion_code'      => $code,
+                    'check_type'          => $code,
+                    'eval_type'           => 'hybrid',
+                    'status'              => 'warning',
+                    'evaluation_status'   => 'NEEDS_REVIEW',
+                    'score'               => null,
+                    'max_score'           => $maxPoints,
+                    'details'             => json_encode($details),
+                    'parser_version'      => self::PARSER_VERSION,
+                ])->toArray();
+                continue;
+            }
+
+            $outcome = $this->evaluateSingleDeterministicCriterion(
+                $submission,
+                $criterion,
+                $maxPoints,
+                $parsedData,
+                $primaryFilePath
+            );
+
+            $results[] = DeterministicCheck::create([
+                'submission_id'       => $submission->id,
+                'rubric_criterion_id' => $criterion->id,
+                'criterion_code'      => $code,
+                'check_type'          => $code,
+                'eval_type'           => 'deterministic',
+                'status'              => $this->mapEvaluationStatusToLegacyStatus($outcome['evaluation_status']),
+                'evaluation_status'   => $outcome['evaluation_status'],
+                'score'               => $outcome['score'],
+                'max_score'           => $maxPoints,
+                'details'             => json_encode($outcome['details']),
+                'parser_version'      => self::PARSER_VERSION,
+            ])->toArray();
+        }
+
+        return $results;
+    }
+
+    protected function evaluateSingleDeterministicCriterion(
+        Submission $submission,
+        RubricCriterion $criterion,
+        float $maxPoints,
+        array $parsedData,
+        ?string $filePath
+    ): array {
+        $ruleConfig = is_array($criterion->rule_config) ? $criterion->rule_config : [];
+        $checkKind = strtolower(trim((string) ($ruleConfig['check'] ?? $ruleConfig['criterion_check'] ?? '')));
+
+        if ($filePath === null || !file_exists($filePath)) {
+            return [
+                'evaluation_status' => 'ERROR',
+                'score'             => null,
+                'details'           => [
+                    'criterion' => $criterion->criteria,
+                    'message'   => "{$criterion->criteria}: submission file missing or unreadable",
+                ],
+            ];
+        }
+
+        if (isset($ruleConfig['expected_status'])) {
+            $status = strtoupper((string) $ruleConfig['expected_status']);
+            if ($status === 'MET') {
+                return [
+                    'evaluation_status' => 'MET',
+                    'score'             => $maxPoints,
+                    'details'           => [
+                        'criterion' => $criterion->criteria,
+                        'message'   => "{$criterion->criteria}: requirement met",
+                        'evidence'  => $ruleConfig['evidence'] ?? [],
+                    ],
+                ];
+            }
+            if ($status === 'NOT_MET') {
+                return [
+                    'evaluation_status' => 'NOT_MET',
+                    'score'             => 0.0,
+                    'details'           => [
+                        'criterion' => $criterion->criteria,
+                        'message'   => "{$criterion->criteria}: requirement not met",
+                        'evidence'  => $ruleConfig['evidence'] ?? [],
+                    ],
+                ];
+            }
+            return [
+                'evaluation_status' => in_array($status, ['NEEDS_REVIEW', 'ERROR'], true) ? $status : 'NEEDS_REVIEW',
+                'score'             => null,
+                'details'           => [
+                    'criterion' => $criterion->criteria,
+                    'message'   => "{$criterion->criteria}: requires faculty review",
+                    'evidence'  => $ruleConfig['evidence'] ?? [],
+                ],
+            ];
+        }
+
+        if ($submission->skill_area === 'word') {
+            $wordOutcome = $this->evaluateWordCriterionRule($criterion, $ruleConfig, $checkKind, $maxPoints, $parsedData);
+            if ($wordOutcome !== null) {
+                return $wordOutcome;
+            }
+        }
+
+        if ($submission->skill_area === 'spreadsheet') {
+            $sheetOutcome = $this->evaluateSpreadsheetCriterionRule($criterion, $ruleConfig, $checkKind, $maxPoints, $parsedData);
+            if ($sheetOutcome !== null) {
+                return $sheetOutcome;
+            }
+        }
+
+        if ($submission->skill_area === 'database') {
+            $dbOutcome = $this->evaluateDatabaseCriterionRule($criterion, $ruleConfig, $checkKind, $maxPoints, $parsedData, $filePath, $submission->id);
+            if ($dbOutcome !== null) {
+                return $dbOutcome;
+            }
+        }
+
+        if ($submission->skill_area === 'programming') {
+            $progOutcome = $this->evaluateProgrammingCriterionRule($criterion, $ruleConfig, $checkKind, $maxPoints, $parsedData, $filePath, $submission);
+            if ($progOutcome !== null) {
+                return $progOutcome;
+            }
+        }
+
+        if ($checkKind === 'test_cases' || ($submission->skill_area === 'programming' && $criterion->testCases->isNotEmpty())) {
+            $sourceCode = (string) ($parsedData['content'] ?? file_get_contents($filePath));
+            $language = $submission->exam?->skills?->firstWhere('skill_type', 'programming')?->programming_language
+                ?: ($parsedData['language'] ?? 'python');
+
+            // Prefer containerized ProgrammingSandboxService first, fallback to Judge0 if configured
+            $suite = [];
+            if ($this->progSandbox && $this->progSandbox->isAvailable()) {
+                $suite = $this->progSandbox->runTestSuite($language, $sourceCode, $criterion->testCases->toArray());
+            } else {
+                $suite = $this->judge0->runTestCases($sourceCode, $language, $criterion->testCases->toArray());
+            }
+
+            if (!empty($suite['sandbox_offline'])) {
+                return [
+                    'evaluation_status' => 'ERROR',
+                    'score'             => null,
+                    'details'           => array_merge($suite, [
+                        'criterion' => $criterion->criteria,
+                        'message'   => "{$criterion->criteria}: execution sandbox offline; runtime test cases could not be executed",
+                    ]),
+                ];
+            }
+
+            $total = (int) ($suite['total_tests'] ?? 0);
+            $passedCount = (int) ($suite['passed_tests'] ?? 0);
+            $awarded = $total > 0 ? round(($passedCount / $total) * $maxPoints, 2) : 0.0;
+            $status = $passedCount === $total && $total > 0
+                ? 'MET'
+                : ($passedCount > 0 ? 'PARTIAL' : 'NOT_MET');
+
+            return [
+                'evaluation_status' => $status,
+                'score'             => $awarded,
+                'details'           => array_merge($suite, [
+                    'criterion' => $criterion->criteria,
+                    'message'   => "{$criterion->criteria}: {$passedCount}/{$total} test cases passed",
+                ]),
+            ];
+        }
+
+        return [
+            'evaluation_status' => 'NEEDS_REVIEW',
+            'score'             => null,
+            'details'           => [
+                'criterion' => $criterion->criteria,
+                'message'   => "{$criterion->criteria}: no deterministic rule matcher configured; awaiting faculty review",
+            ],
+        ];
+    }
+
+    /**
+     * Evaluate Word Processing (.docx) rubric criterion rules.
+     */
+    protected function evaluateWordCriterionRule(
+        RubricCriterion $criterion,
+        array $ruleConfig,
+        string $checkKind,
+        float $maxPoints,
+        array $parsedData
+    ): ?array {
+        if (!($parsedData['parsed'] ?? false)) {
+            return [
+                'evaluation_status' => 'ERROR',
+                'score'             => null,
+                'details'           => [
+                    'criterion' => $criterion->criteria,
+                    'error'     => $parsedData['error'] ?? 'DOCX parser could not read the document',
+                    'message'   => "{$criterion->criteria}: DOCX document could not be parsed",
+                ],
+            ];
+        }
+
+        // 1. Document Title style check (saras_test05.py: WP-02-01)
+        if (in_array($checkKind, ['document_title', 'title_style'], true) || !empty($ruleConfig['require_title'])) {
+            $hasTitle = (bool) ($parsedData['has_title'] ?? false);
+            $titles = $parsedData['title_paragraphs'] ?? [];
+            if ($hasTitle && !empty($ruleConfig['expected_title'])) {
+                $expectedTitle = mb_strtolower(trim((string) $ruleConfig['expected_title']));
+                $hasTitle = collect($titles)->contains(fn ($t) => mb_strtolower(trim((string) $t)) === $expectedTitle);
+            }
+            return [
+                'evaluation_status' => $hasTitle ? 'MET' : 'NOT_MET',
+                'score'             => $hasTitle ? $maxPoints : 0.0,
+                'details'           => [
+                    'criterion'        => $criterion->criteria,
+                    'has_title'        => $hasTitle,
+                    'title_paragraphs' => $titles,
+                    'message'          => $hasTitle
+                        ? "{$criterion->criteria}: Document Title style verified"
+                        : "{$criterion->criteria}: Missing non-empty paragraph formatted with Title style",
+                ],
+            ];
+        }
+
+        // 2. Standalone section/heading check (saras_test05.py: WP-02-02, WP-02-03, WP-02-04)
+        if (in_array($checkKind, ['required_heading', 'section_heading'], true) || isset($ruleConfig['heading'])) {
+            $headingLabel = trim((string) ($ruleConfig['heading'] ?? $criterion->criteria));
+            $target = mb_strtolower($headingLabel);
+            $standalone = collect($parsedData['standalone_paragraphs'] ?? [])
+                ->map(fn ($t) => mb_strtolower(trim((string) $t)))
+                ->all();
+            $paragraphs = collect($parsedData['paragraphs'] ?? [])
+                ->pluck('text')
+                ->map(fn ($t) => mb_strtolower(trim((string) $t)))
+                ->all();
+            $headings = collect($parsedData['headings'] ?? [])
+                ->pluck('text')
+                ->map(fn ($t) => mb_strtolower(trim((string) $t)))
+                ->all();
+
+            if (!empty($ruleConfig['require_heading_style'])) {
+                $present = in_array($target, $headings, true);
+            } else {
+                $present = in_array($target, $standalone, true)
+                    || in_array($target, $paragraphs, true)
+                    || in_array($target, $headings, true);
+            }
+
+            return [
+                'evaluation_status' => $present ? 'MET' : 'NOT_MET',
+                'score'             => $present ? $maxPoints : 0.0,
+                'details'           => [
+                    'criterion' => $criterion->criteria,
+                    'section'   => $headingLabel,
+                    'present'   => $present,
+                    'message'   => $present
+                        ? "Section '{$headingLabel}' present"
+                        : "Section '{$headingLabel}' missing",
+                ],
+            ];
+        }
+
+        // 3. Consistent body font check (saras_test05.py: WP-02-05)
+        if (in_array($checkKind, ['consistent_body_font', 'consistent_font'], true) || !empty($ruleConfig['require_consistent_body_font'])) {
+            $fontAnalysis = $parsedData['body_font_analysis'] ?? [];
+            $consistent = $fontAnalysis['consistent_body_font'] ?? null;
+            $observedFonts = $fontAnalysis['body_fonts_observed'] ?? [];
+            $unresolvedRuns = (int) ($fontAnalysis['unresolved_font_runs'] ?? 0);
+            $runsChecked = (int) ($fontAnalysis['body_runs_checked'] ?? 0);
+
+            if ($consistent === null) {
+                return [
+                    'evaluation_status' => 'NEEDS_REVIEW',
+                    'score'             => null,
+                    'details'           => [
+                        'criterion'            => $criterion->criteria,
+                        'body_fonts_observed'  => $observedFonts,
+                        'unresolved_font_runs' => $unresolvedRuns,
+                        'body_runs_checked'    => $runsChecked,
+                        'message'              => "{$criterion->criteria}: body font consistency could not be proven from explicit/style font attributes; faculty review required",
+                    ],
+                ];
+            }
+
+            if ($consistent && !empty($ruleConfig['expected_font'])) {
+                $expectedFont = strtolower(trim((string) $ruleConfig['expected_font']));
+                $consistent = count($observedFonts) === 1 && strtolower((string) $observedFonts[0]) === $expectedFont;
+            }
+
+            return [
+                'evaluation_status' => $consistent ? 'MET' : 'NOT_MET',
+                'score'             => $consistent ? $maxPoints : 0.0,
+                'details'           => [
+                    'criterion'            => $criterion->criteria,
+                    'body_fonts_observed'  => $observedFonts,
+                    'unresolved_font_runs' => $unresolvedRuns,
+                    'body_runs_checked'    => $runsChecked,
+                    'message'              => $consistent
+                        ? "{$criterion->criteria}: single consistent body font verified (" . implode(', ', $observedFonts) . ")"
+                        : "{$criterion->criteria}: inconsistent body fonts detected (" . implode(', ', $observedFonts) . ")",
+                ],
+            ];
+        }
+
+        // 4. Footer PAGE field check (saras_test05.py: WP-02-06)
+        if (in_array($checkKind, ['page_number_field', 'page_field'], true) || !empty($ruleConfig['require_page_number_field'])) {
+            $hasPageField = (bool) ($parsedData['has_page_number_field'] ?? false);
+            return [
+                'evaluation_status' => $hasPageField ? 'MET' : 'NOT_MET',
+                'score'             => $hasPageField ? $maxPoints : 0.0,
+                'details'           => [
+                    'criterion'             => $criterion->criteria,
+                    'has_page_number_field' => $hasPageField,
+                    'extraction_note'       => 'Presence of Word PAGE field in section footer',
+                    'message'               => $hasPageField
+                        ? "{$criterion->criteria}: Word PAGE field verified in footer"
+                        : "{$criterion->criteria}: Word PAGE field not found in section footers",
+                ],
+            ];
+        }
+
+        // 5. Minimum word count check
+        if ($checkKind === 'min_words') {
+            $required = (int) ($ruleConfig['min_words'] ?? 100);
+            $actual = (int) ($parsedData['word_count'] ?? 0);
+            $passed = $actual >= $required;
+            return [
+                'evaluation_status' => $passed ? 'MET' : 'NOT_MET',
+                'score'             => $passed ? $maxPoints : 0.0,
+                'details'           => [
+                    'criterion'  => $criterion->criteria,
+                    'word_count' => $actual,
+                    'required'   => $required,
+                    'message'    => "{$criterion->criteria}: {$actual} words (required {$required}+)",
+                ],
+            ];
+        }
+
+        // 6. Composite Word rule (required_headings, min_words, min_paragraphs)
+        if (isset($ruleConfig['required_headings']) || isset($ruleConfig['min_words']) || isset($ruleConfig['min_paragraphs'])) {
+            $subChecks = [];
+            if (!empty($ruleConfig['required_headings']) && is_array($ruleConfig['required_headings'])) {
+                $standalone = collect($parsedData['standalone_paragraphs'] ?? [])->map(fn ($t) => mb_strtolower(trim((string) $t)))->all();
+                $headings = collect($parsedData['headings'] ?? [])->pluck('text')->map(fn ($t) => mb_strtolower(trim((string) $t)))->all();
+                $missing = [];
+                foreach ($ruleConfig['required_headings'] as $reqHeading) {
+                    $needle = mb_strtolower(trim((string) $reqHeading));
+                    $found = in_array($needle, $standalone, true)
+                        || collect($headings)->contains(fn ($h) => str_contains($h, $needle));
+                    if (!$found) {
+                        $missing[] = $reqHeading;
+                    }
+                }
+                $subChecks['headings'] = empty($missing);
+            }
+            if (isset($ruleConfig['min_words'])) {
+                $subChecks['min_words'] = ((int) ($parsedData['word_count'] ?? 0)) >= (int) $ruleConfig['min_words'];
+            }
+            if (isset($ruleConfig['min_paragraphs'])) {
+                $subChecks['min_paragraphs'] = ((int) ($parsedData['paragraph_count'] ?? 0)) >= (int) $ruleConfig['min_paragraphs'];
+            }
+
+            if (!empty($subChecks)) {
+                $passedCount = count(array_filter($subChecks));
+                $totalSub = count($subChecks);
+                $awarded = round(($passedCount / $totalSub) * $maxPoints, 2);
+                $status = $passedCount === $totalSub ? 'MET' : ($passedCount > 0 ? 'PARTIAL' : 'NOT_MET');
+                return [
+                    'evaluation_status' => $status,
+                    'score'             => $awarded,
+                    'details'           => [
+                        'criterion'  => $criterion->criteria,
+                        'sub_checks' => $subChecks,
+                        'word_count' => $parsedData['word_count'] ?? 0,
+                        'message'    => "{$criterion->criteria}: {$passedCount}/{$totalSub} structural checks met",
+                    ],
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Evaluate Spreadsheet (.xlsx) rubric criterion rules.
+     */
+    protected function evaluateSpreadsheetCriterionRule(
+        RubricCriterion $criterion,
+        array $ruleConfig,
+        string $checkKind,
+        float $maxPoints,
+        array $parsedData
+    ): ?array {
+        if (!($parsedData['parsed'] ?? false)) {
+            return [
+                'evaluation_status' => 'ERROR',
+                'score'             => null,
+                'details'           => [
+                    'criterion' => $criterion->criteria,
+                    'error'     => $parsedData['error'] ?? 'XLSX parser could not read the workbook',
+                    'message'   => "{$criterion->criteria}: XLSX workbook could not be parsed",
+                ],
+            ];
+        }
+
+        $targetSheetName = $ruleConfig['sheet'] ?? ($ruleConfig['worksheet'] ?? null);
+        $sheet = $this->findSpreadsheetWorksheet($parsedData, $targetSheetName);
+
+        // 1. Required worksheet presence (saras_spreadsheet_test01.py: Criterion 1)
+        if (in_array($checkKind, ['worksheet_exists', 'required_worksheet'], true)) {
+            $requiredName = (string) ($targetSheetName ?: 'Sheet1');
+            $found = $sheet !== null;
+            return [
+                'evaluation_status' => $found ? 'MET' : 'NOT_MET',
+                'score'             => $found ? $maxPoints : 0.0,
+                'details'           => [
+                    'criterion'          => $criterion->criteria,
+                    'required_worksheet' => $requiredName,
+                    'found'              => $found,
+                    'message'            => $found
+                        ? "{$requiredName} worksheet found"
+                        : "Missing worksheet '{$requiredName}'",
+                ],
+            ];
+        }
+
+        // 2. Required headers check (saras_spreadsheet_test01.py: Criterion 2)
+        if (in_array($checkKind, ['worksheet_headers', 'required_headers'], true)) {
+            if ($sheet === null) {
+                return [
+                    'evaluation_status' => 'NOT_MET',
+                    'score'             => 0.0,
+                    'details'           => [
+                        'criterion' => $criterion->criteria,
+                        'message'   => 'Cannot inspect headers: required worksheet is missing',
+                    ],
+                ];
+            }
+
+            $cellsMap = $sheet['cells_map'] ?? [];
+            $expectedHeaders = $ruleConfig['headers'] ?? [];
+            $rowNum = (int) ($ruleConfig['header_row'] ?? 1);
+            $observed = [];
+            $expectedList = [];
+            $allMatch = true;
+
+            if (array_is_list($expectedHeaders)) {
+                $cols = range('A', 'Z');
+                foreach ($expectedHeaders as $idx => $expectedText) {
+                    $col = $cols[$idx] ?? 'A';
+                    $addr = "{$col}{$rowNum}";
+                    $actualVal = $cellsMap[$addr]['value'] ?? null;
+                    $observed[] = $actualVal;
+                    $expectedList[] = $expectedText;
+                    if (trim((string) $actualVal) !== trim((string) $expectedText)) {
+                        $allMatch = false;
+                    }
+                }
+            } else {
+                foreach ($expectedHeaders as $addr => $expectedText) {
+                    $normAddr = strtoupper(trim((string) $addr));
+                    $actualVal = $cellsMap[$normAddr]['value'] ?? null;
+                    $observed[$normAddr] = $actualVal;
+                    $expectedList[$normAddr] = $expectedText;
+                    if (trim((string) $actualVal) !== trim((string) $expectedText)) {
+                        $allMatch = false;
+                    }
+                }
+            }
+
+            return [
+                'evaluation_status' => $allMatch ? 'MET' : 'NOT_MET',
+                'score'             => $allMatch ? $maxPoints : 0.0,
+                'details'           => [
+                    'criterion' => $criterion->criteria,
+                    'expected'  => $expectedList,
+                    'actual'    => $observed,
+                    'message'   => $allMatch
+                        ? "{$criterion->criteria}: all required headers verified"
+                        : "{$criterion->criteria}: header mismatch detected",
+                ],
+            ];
+        }
+
+        // 3. Reference input data rows check (saras_spreadsheet_test01.py: Criterion 3)
+        if (in_array($checkKind, ['worksheet_data_rows', 'reference_input_data'], true)) {
+            if ($sheet === null) {
+                return [
+                    'evaluation_status' => 'NOT_MET',
+                    'score'             => 0.0,
+                    'details'           => [
+                        'criterion' => $criterion->criteria,
+                        'message'   => 'Cannot inspect dataset: required worksheet is missing',
+                    ],
+                ];
+            }
+
+            $cellsMap = $sheet['cells_map'] ?? [];
+            $referenceRows = $ruleConfig['rows'] ?? ($ruleConfig['reference_rows'] ?? []);
+            $startRow = (int) ($ruleConfig['start_row'] ?? 2);
+            $columns = $ruleConfig['columns'] ?? ['A', 'B', 'C'];
+            $mismatches = [];
+
+            foreach (array_values($referenceRows) as $rowOffset => $expectedRow) {
+                $r = $startRow + $rowOffset;
+                foreach (array_values($expectedRow) as $colIdx => $expectedVal) {
+                    $col = $columns[$colIdx] ?? chr(65 + $colIdx);
+                    $addr = strtoupper("{$col}{$r}");
+                    $actualVal = $cellsMap[$addr]['value'] ?? null;
+
+                    $cellMatches = is_numeric($expectedVal)
+                        ? (is_numeric($actualVal) && abs((float) $actualVal - (float) $expectedVal) < 0.0001)
+                        : (trim((string) $actualVal) === trim((string) $expectedVal));
+
+                    if (!$cellMatches) {
+                        $mismatches[] = [
+                            'cell'     => $addr,
+                            'expected' => $expectedVal,
+                            'actual'   => $actualVal,
+                        ];
+                    }
+                }
+            }
+
+            $dataOk = empty($mismatches);
+            return [
+                'evaluation_status' => $dataOk ? 'MET' : 'NOT_MET',
+                'score'             => $dataOk ? $maxPoints : 0.0,
+                'details'           => [
+                    'criterion'  => $criterion->criteria,
+                    'mismatches' => $mismatches,
+                    'message'    => $dataOk
+                        ? 'Reference input rows match the specification'
+                        : 'One or more reference input rows differ from specification',
+                ],
+            ];
+        }
+
+        // 4. Multi-cell or single-cell formula verification (saras_spreadsheet_test01.py: Criteria 4 & 5)
+        if (in_array($checkKind, ['cell_formulas', 'line_total_formulas', 'cell_formula', 'grand_total_formula'], true)) {
+            if ($sheet === null) {
+                return [
+                    'evaluation_status' => 'NOT_MET',
+                    'score'             => 0.0,
+                    'details'           => [
+                        'criterion' => $criterion->criteria,
+                        'message'   => 'Cannot inspect formulas: required worksheet is missing',
+                    ],
+                ];
+            }
+
+            $cellsMap = $sheet['cells_map'] ?? [];
+            $expectedCellFormulas = $ruleConfig['formulas'] ?? [];
+            if (empty($expectedCellFormulas) && isset($ruleConfig['cell'], $ruleConfig['expected'])) {
+                $expectedCellFormulas = [
+                    strtoupper(trim((string) $ruleConfig['cell'])) => $ruleConfig['expected'],
+                ];
+            }
+
+            $wrongFormulas = [];
+            $totalCellsToCheck = count($expectedCellFormulas);
+
+            foreach ($expectedCellFormulas as $cellAddr => $expectedSpec) {
+                $addr = strtoupper(trim((string) $cellAddr));
+                $actualFormula = $cellsMap[$addr]['formula'] ?? null;
+                $expectedCandidates = is_array($expectedSpec) ? $expectedSpec : [$expectedSpec];
+
+                if (!$this->matchesSpreadsheetFormula($actualFormula, $expectedCandidates)) {
+                    $primaryExpected = (string) ($expectedCandidates[0] ?? '');
+                    $wrongFormulas[] = [
+                        'cell'     => $addr,
+                        'expected' => '=' . ltrim($primaryExpected, '='),
+                        'actual'   => $actualFormula !== null ? ('=' . ltrim((string) $actualFormula, '=')) : null,
+                    ];
+                }
+            }
+
+            $correctCount = max(0, $totalCellsToCheck - count($wrongFormulas));
+            $awarded = $totalCellsToCheck > 0
+                ? round(($correctCount / $totalCellsToCheck) * $maxPoints, 2)
+                : 0.0;
+
+            $status = ($correctCount === $totalCellsToCheck && $totalCellsToCheck > 0)
+                ? 'MET'
+                : ($correctCount > 0 ? 'PARTIAL' : 'NOT_MET');
+
+            return [
+                'evaluation_status' => $status,
+                'score'             => $awarded,
+                'details'           => [
+                    'criterion'          => $criterion->criteria,
+                    'correct_formulas'   => $correctCount,
+                    'total_formulas'     => $totalCellsToCheck,
+                    'incorrect_formulas' => $wrongFormulas,
+                    'message'            => empty($wrongFormulas)
+                        ? "{$criterion->criteria}: all {$totalCellsToCheck} formula(s) verified"
+                        : "{$criterion->criteria}: {$correctCount}/{$totalCellsToCheck} formula(s) correct",
+                ],
+            ];
+        }
+
+        // 5. Number formatting check (saras_spreadsheet_test01.py: Criterion 6)
+        if (in_array($checkKind, ['number_format', 'peso_number_formatting'], true)) {
+            if ($sheet === null) {
+                return [
+                    'evaluation_status' => 'NOT_MET',
+                    'score'             => 0.0,
+                    'details'           => [
+                        'criterion' => $criterion->criteria,
+                        'message'   => 'Cannot inspect number format: required worksheet is missing',
+                    ],
+                ];
+            }
+
+            $cellsMap = $sheet['cells_map'] ?? [];
+            $targetCells = $ruleConfig['cells'] ?? [];
+            $acceptedTokens = $ruleConfig['accepted_tokens']
+                ?? (isset($ruleConfig['symbol']) ? [(string) $ruleConfig['symbol']] : ['₱', 'PHP']);
+
+            $missingFormatCells = [];
+            foreach ($targetCells as $cellAddr) {
+                $addr = strtoupper(trim((string) $cellAddr));
+                $fmt = (string) ($cellsMap[$addr]['number_format'] ?? '');
+                $hasToken = false;
+                foreach ($acceptedTokens as $token) {
+                    if ($token !== '' && mb_stripos($fmt, (string) $token) !== false) {
+                        $hasToken = true;
+                        break;
+                    }
+                }
+                if (!$hasToken) {
+                    $missingFormatCells[] = $addr;
+                }
+            }
+
+            $passed = empty($missingFormatCells);
+            return [
+                'evaluation_status' => $passed ? 'MET' : 'NOT_MET',
+                'score'             => $passed ? $maxPoints : 0.0,
+                'details'           => [
+                    'criterion'                 => $criterion->criteria,
+                    'cells_missing_peso_format' => $missingFormatCells,
+                    'message'                   => $passed
+                        ? "{$criterion->criteria}: currency/number formatting verified on all target cells"
+                        : "{$criterion->criteria}: missing required number format on " . implode(', ', $missingFormatCells),
+                ],
+            ];
+        }
+
+        // 6. Composite Spreadsheet rule (required_formulas, min_rows, require_chart)
+        if (isset($ruleConfig['required_formulas']) || isset($ruleConfig['min_rows']) || isset($ruleConfig['require_chart'])) {
+            $subChecks = [];
+            if (!empty($ruleConfig['required_formulas']) && is_array($ruleConfig['required_formulas'])) {
+                $foundNames = array_map('strtoupper', $parsedData['formula_names'] ?? []);
+                $missing = [];
+                foreach ($ruleConfig['required_formulas'] as $rf) {
+                    if (!in_array(strtoupper(trim((string) $rf)), $foundNames, true)) {
+                        $missing[] = $rf;
+                    }
+                }
+                $subChecks['required_formulas'] = empty($missing);
+            }
+            if (isset($ruleConfig['min_rows'])) {
+                $maxRow = collect($parsedData['sheets'] ?? [])->max('max_row') ?? 0;
+                $subChecks['min_rows'] = $maxRow >= (int) $ruleConfig['min_rows'];
+            }
+            if (!empty($ruleConfig['require_chart'])) {
+                $subChecks['require_chart'] = (bool) ($parsedData['has_charts'] ?? false);
+            }
+
+            if (!empty($subChecks)) {
+                $passedCount = count(array_filter($subChecks));
+                $totalSub = count($subChecks);
+                $awarded = round(($passedCount / $totalSub) * $maxPoints, 2);
+                $status = $passedCount === $totalSub ? 'MET' : ($passedCount > 0 ? 'PARTIAL' : 'NOT_MET');
+                return [
+                    'evaluation_status' => $status,
+                    'score'             => $awarded,
+                    'details'           => [
+                        'criterion'  => $criterion->criteria,
+                        'sub_checks' => $subChecks,
+                        'message'    => "{$criterion->criteria}: {$passedCount}/{$totalSub} spreadsheet requirements met",
+                    ],
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    protected function findSpreadsheetWorksheet(array $parsedData, ?string $sheetName): ?array
+    {
+        $sheets = $parsedData['sheets'] ?? [];
+        if (empty($sheets)) {
+            return null;
+        }
+        if ($sheetName === null || trim($sheetName) === '') {
+            return $sheets[0];
+        }
+        $wanted = mb_strtolower(trim($sheetName));
+        foreach ($sheets as $s) {
+            if (mb_strtolower(trim((string) ($s['name'] ?? ''))) === $wanted) {
+                return $s;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Compare an actual Excel formula against expected formula candidates, accepting
+     * algebraically equivalent expressions (e.g. C2*B2 or PRODUCT(B2,C2) for B2*C2,
+     * and D2+D3+D4+D5+D6 or SUM(D2,D3,D4,D5,D6) for SUM(D2:D6)).
+     */
+    protected function matchesSpreadsheetFormula(?string $actualFormula, array $expectedCandidates): bool
+    {
+        if ($actualFormula === null || trim($actualFormula) === '') {
+            return false;
+        }
+
+        $normalize = static function (string $expr): string {
+            $clean = strtoupper(preg_replace('/\s+/', '', ltrim($expr, '=')) ?? '');
+            $clean = str_replace('$', '', $clean);
+            while (str_starts_with($clean, '(') && str_ends_with($clean, ')')) {
+                $inner = substr($clean, 1, -1);
+                $depth = 0;
+                $balanced = true;
+                for ($i = 0; $i < strlen($inner); $i++) {
+                    if ($inner[$i] === '(') {
+                        $depth++;
+                    } elseif ($inner[$i] === ')') {
+                        $depth--;
+                        if ($depth < 0) {
+                            $balanced = false;
+                            break;
+                        }
+                    }
+                }
+                if ($balanced && $depth === 0) {
+                    $clean = $inner;
+                } else {
+                    break;
+                }
+            }
+            return $clean;
+        };
+
+        $normActual = $normalize($actualFormula);
+
+        foreach ($expectedCandidates as $candidate) {
+            $normExpected = $normalize((string) $candidate);
+            if ($normActual === $normExpected) {
+                return true;
+            }
+
+            // Commutative binary multiplication: e.g., B2*C2 <=> C2*B2 <=> PRODUCT(B2,C2) <=> PRODUCT(B2:C2)
+            if (preg_match('/^([A-Z]+\d+)\*([A-Z]+\d+)$/', $normExpected, $m)) {
+                $lhs = $m[1];
+                $rhs = $m[2];
+                $equivalents = [
+                    "{$lhs}*{$rhs}",
+                    "{$rhs}*{$lhs}",
+                    "PRODUCT({$lhs},{$rhs})",
+                    "PRODUCT({$rhs},{$lhs})",
+                    "PRODUCT({$lhs}:{$rhs})",
+                    "SUM({$lhs}*{$rhs})",
+                    "SUM({$rhs}*{$lhs})",
+                ];
+                if (in_array($normActual, $equivalents, true)) {
+                    return true;
+                }
+            }
+
+            // Contiguous column SUM range: e.g., SUM(D2:D6) <=> D2+D3+D4+D5+D6 <=> SUM(D2,D3,D4,D5,D6)
+            if (preg_match('/^SUM\(([A-Z]+)(\d+):([A-Z]+)(\d+)\)$/', $normExpected, $m) && $m[1] === $m[3]) {
+                $col = $m[1];
+                $start = (int) $m[2];
+                $end = (int) $m[4];
+                if ($end >= $start && ($end - $start) <= 50) {
+                    $cells = [];
+                    for ($r = $start; $r <= $end; $r++) {
+                        $cells[] = "{$col}{$r}";
+                    }
+                    $plusExpr = implode('+', $cells);
+                    $commaExpr = 'SUM(' . implode(',', $cells) . ')';
+                    $subtotal9 = "SUBTOTAL(9,{$col}{$start}:{$col}{$end})";
+                    $subtotal109 = "SUBTOTAL(109,{$col}{$start}:{$col}{$end})";
+                    if (in_array($normActual, [$plusExpr, $commaExpr, $subtotal9, $subtotal109], true)) {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Cache for database sandbox evaluation per submission run to avoid re-running the sandbox per criterion.
+     */
+    protected array $dbEvaluationCache = [];
+
+    /**
+     * Cache for programming sandbox evaluation per submission run.
+     */
+    protected array $progEvaluationCache = [];
+
+    /**
+     * Evaluate Database (.sql) rubric criteria using isolated MariaDB sandbox.
+     */
+    protected function evaluateDatabaseCriterionRule(
+        RubricCriterion $criterion,
+        array $ruleConfig,
+        string $checkKind,
+        float $maxPoints,
+        array $parsedData,
+        ?string $filePath,
+        int|string $submissionId
+    ): ?array {
+        $criterionCode = strtoupper(trim((string) ($criterion->criterion_code ?: '')));
+        $criteriaName = mb_strtolower(trim((string) $criterion->criteria));
+
+        // Detect if this is a known SARAS SQL criterion
+        $isDbRule = in_array($criterionCode, ['DB-01', 'DB-02', 'DB-03', 'DB-04', 'DB-05'], true)
+            || in_array($checkKind, ['db_table', 'db_schema', 'db_records', 'db_projection', 'db_query', 'sql_sandbox'], true)
+            || str_contains($criteriaName, 'table')
+            || str_contains($criteriaName, 'column')
+            || str_contains($criteriaName, 'data type')
+            || str_contains($criteriaName, 'record')
+            || str_contains($criteriaName, 'projection')
+            || str_contains($criteriaName, 'sorting')
+            || str_contains($criteriaName, 'filter');
+
+        if (!$isDbRule) {
+            return null;
+        }
+
+        // Run isolated sandbox evaluation once per submission and cache results
+        $cacheKey = (string) $submissionId;
+        if (!isset($this->dbEvaluationCache[$cacheKey])) {
+            $studentSql = $filePath && file_exists($filePath) ? file_get_contents($filePath) : ($parsedData['content'] ?? '');
+            
+            $expectedSchema = $ruleConfig['expected_schema'] ?? [
+                'student_id' => ['int', 'NULL', 'NO', 'PRI'],
+                'full_name'  => ['varchar', '100', 'NO', ''],
+                'year_level' => ['int', 'NULL', 'NO', ''],
+            ];
+            $expectedRows = $ruleConfig['expected_rows'] ?? [
+                ['101', 'Ana Cruz', '1'],
+                ['102', 'Ben Santos', '2'],
+                ['103', 'Cara Reyes', '2'],
+                ['104', 'Dan Lim', '3'],
+            ];
+            $expectedQuery = $ruleConfig['expected_query'] ?? [
+                ['102', 'Ben Santos'],
+                ['103', 'Cara Reyes'],
+            ];
+            $expectedCols = $ruleConfig['expected_columns'] ?? ['student_id', 'full_name'];
+            $requiredTable = $ruleConfig['required_table'] ?? 'students';
+
+            if ($this->dbSandbox && $this->dbSandbox->isAvailable()) {
+                $this->dbEvaluationCache[$cacheKey] = $this->dbSandbox->evaluateSubmission(
+                    $submissionId,
+                    $studentSql,
+                    $expectedSchema,
+                    $expectedRows,
+                    $expectedQuery,
+                    $expectedCols,
+                    $requiredTable
+                );
+            } else {
+                $this->dbEvaluationCache[$cacheKey] = [
+                    'sandbox_offline' => true,
+                    'error'           => 'MariaDB evaluation sandbox is offline or unavailable',
+                ];
+            }
+        }
+
+        $res = $this->dbEvaluationCache[$cacheKey];
+        if (!empty($res['sandbox_offline'])) {
+            return [
+                'evaluation_status' => 'ERROR',
+                'score'             => null,
+                'details'           => [
+                    'criterion' => $criterion->criteria,
+                    'message'   => "{$criterion->criteria}: MariaDB evaluation sandbox is offline; SQL submission could not be verified",
+                    'error'     => $res['error'] ?? 'Sandbox offline',
+                ],
+            ];
+        }
+
+        // DB-01: Required students table
+        if ($criterionCode === 'DB-01' || in_array($checkKind, ['db_table', 'table_exists'], true) || str_contains($criteriaName, 'required students table')) {
+            $tableExists = (bool) ($res['table_exists'] ?? false);
+            return [
+                'evaluation_status' => $tableExists ? 'MET' : 'NOT_MET',
+                'score'             => $tableExists ? $maxPoints : 0.0,
+                'details'           => [
+                    'criterion' => $criterion->criteria,
+                    'evidence'  => $tableExists ? 'students table was created' : 'students table not found',
+                    'message'   => $tableExists ? "{$criterion->criteria}: students table was created" : "{$criterion->criteria}: students table not found",
+                ],
+            ];
+        }
+
+        // DB-02: Required columns and data types
+        if ($criterionCode === 'DB-02' || in_array($checkKind, ['db_schema', 'columns_and_data_types'], true) || str_contains($criteriaName, 'columns and data types')) {
+            $schemaOk = (bool) ($res['schema_ok'] ?? false);
+            $discrepancies = $res['schema_discrepancies'] ?? [];
+            return [
+                'evaluation_status' => $schemaOk ? 'MET' : 'NOT_MET',
+                'score'             => $schemaOk ? $maxPoints : 0.0,
+                'details'           => [
+                    'criterion' => $criterion->criteria,
+                    'evidence'  => $schemaOk ? 'Correct columns, types, lengths, nullability, and primary key' : ('Schema discrepancies: ' . implode('; ', $discrepancies)),
+                    'message'   => $schemaOk ? "{$criterion->criteria}: schema verified" : ("{$criterion->criteria}: " . implode('; ', $discrepancies)),
+                ],
+            ];
+        }
+
+        // DB-03: Four required records
+        if ($criterionCode === 'DB-03' || in_array($checkKind, ['db_records', 'data_rows'], true) || str_contains($criteriaName, 'four required records') || str_contains($criteriaName, 'required records')) {
+            $dataOk = (bool) ($res['data_ok'] ?? false);
+            $actualRows = $res['actual_rows'] ?? [];
+            return [
+                'evaluation_status' => $dataOk ? 'MET' : 'NOT_MET',
+                'score'             => $dataOk ? $maxPoints : 0.0,
+                'details'           => [
+                    'criterion' => $criterion->criteria,
+                    'evidence'  => $dataOk ? 'All four reference records match' : ('Actual rows: ' . json_encode($actualRows)),
+                    'message'   => $dataOk ? "{$criterion->criteria}: all reference records match" : "{$criterion->criteria}: record mismatch",
+                ],
+            ];
+        }
+
+        // DB-04: SELECT column projection
+        if ($criterionCode === 'DB-04' || in_array($checkKind, ['db_projection', 'select_projection'], true) || str_contains($criteriaName, 'column projection') || str_contains($criteriaName, 'select column')) {
+            $projOk = (bool) ($res['projection_ok'] ?? false);
+            $headings = $res['query_headings'] ?? [];
+            return [
+                'evaluation_status' => $projOk ? 'MET' : 'NOT_MET',
+                'score'             => $projOk ? $maxPoints : 0.0,
+                'details'           => [
+                    'criterion' => $criterion->criteria,
+                    'evidence'  => 'Actual columns: ' . json_encode($headings),
+                    'message'   => $projOk ? "{$criterion->criteria}: column projection verified" : "{$criterion->criteria}: incorrect column projection",
+                ],
+            ];
+        }
+
+        // DB-05: Correct filtering and ascending sorting
+        if ($criterionCode === 'DB-05' || in_array($checkKind, ['db_query', 'query_filtering_sorting'], true) || str_contains($criteriaName, 'filtering') || str_contains($criteriaName, 'sorting')) {
+            $queryOk = (bool) ($res['query_ok'] ?? false);
+            $queryRows = $res['query_rows'] ?? [];
+            $hasOrder = (bool) ($res['has_explicit_order'] ?? false);
+            return [
+                'evaluation_status' => $queryOk ? 'MET' : 'NOT_MET',
+                'score'             => $queryOk ? $maxPoints : 0.0,
+                'details'           => [
+                    'criterion' => $criterion->criteria,
+                    'evidence'  => "Actual rows: " . json_encode($queryRows) . "; explicit ascending ORDER BY: " . ($hasOrder ? 'true' : 'false'),
+                    'message'   => $queryOk ? "{$criterion->criteria}: filtering and ascending sorting verified" : "{$criterion->criteria}: query requirements not met",
+                ],
+            ];
+        }
+
+        return null;
+    }
+
+    /**
+     * Evaluate Programming rubric criteria using static checks and ProgrammingSandboxService.
+     */
+    protected function evaluateProgrammingCriterionRule(
+        RubricCriterion $criterion,
+        array $ruleConfig,
+        string $checkKind,
+        float $maxPoints,
+        array $parsedData,
+        ?string $filePath,
+        Submission $submission
+    ): ?array {
+        $criterionCode = strtoupper(trim((string) ($criterion->criterion_code ?: '')));
+        $criteriaName = mb_strtolower(trim((string) $criterion->criteria));
+
+        $sourceCode = $filePath && file_exists($filePath) ? file_get_contents($filePath) : ($parsedData['content'] ?? '');
+        $skillLang = $submission->exam?->skills?->firstWhere('skill_type', 'programming')?->programming_language;
+        $language = $skillLang ?: ($parsedData['language'] ?? 'python');
+
+        // 1. Syntax check
+        if (in_array($criterionCode, ['PROG-01', 'P-01'], true) || in_array($checkKind, ['syntax', 'syntax_valid'], true) || str_contains($criteriaName, 'syntax')) {
+            $syn = [];
+            if ($this->progSandbox && $this->progSandbox->isAvailable()) {
+                $syn = $this->progSandbox->validateSyntax($language, $sourceCode);
+            } else {
+                $syn = $this->judge0->validateSyntax($sourceCode, $language);
+            }
+            $syntaxPassed = (bool) ($syn['passed'] ?? false);
+            return [
+                'evaluation_status' => $syntaxPassed ? 'MET' : 'NOT_MET',
+                'score'             => $syntaxPassed ? $maxPoints : 0.0,
+                'details'           => [
+                    'criterion' => $criterion->criteria,
+                    'evidence'  => $syn['message'] ?? ($syntaxPassed ? 'Syntax valid' : 'Syntax error'),
+                    'message'   => $syntaxPassed ? "{$criterion->criteria}: Syntax valid" : "{$criterion->criteria}: Syntax error",
+                ],
+            ];
+        }
+
+        // 2. Functional test cases check
+        if (in_array($criterionCode, ['PROG-03', 'P-03'], true) || in_array($checkKind, ['test_cases', 'functional_tests'], true) || str_contains($criteriaName, 'test case') || str_contains($criteriaName, 'functional test') || str_contains($criteriaName, 'test suite')) {
+            $testCases = [];
+            if ($criterion->testCases && $criterion->testCases->isNotEmpty()) {
+                $testCases = $criterion->testCases->toArray();
+            } elseif (!empty($ruleConfig['test_cases'])) {
+                $testCases = $ruleConfig['test_cases'];
+            } else {
+                // Default canonical 6 test cases for Count Even Numbers
+                $testCases = [
+                    ["name" => "positive even integers", "values" => [2, 4, 6, 8], "expected" => 4],
+                    ["name" => "no even integers", "values" => [1, 3, 5], "expected" => 0],
+                    ["name" => "empty list", "values" => [], "expected" => 0],
+                    ["name" => "zero and mixed negatives", "values" => [0, 1, -2, -3], "expected" => 2],
+                    ["name" => "negative even integers", "values" => [-4, -6, 7, 9], "expected" => 2],
+                    ["name" => "repeated even integers", "values" => [2, 2, 3, 4], "expected" => 3],
+                ];
+            }
+
+            if ($this->progSandbox && $this->progSandbox->isAvailable()) {
+                $suite = $this->progSandbox->runTestSuite($language, $sourceCode, $testCases);
+            } else {
+                $suite = $this->judge0->runTestCases($sourceCode, $language, $testCases);
+            }
+
+            if (!empty($suite['sandbox_offline'])) {
+                return [
+                    'evaluation_status' => 'ERROR',
+                    'score'             => null,
+                    'details'           => [
+                        'criterion' => $criterion->criteria,
+                        'message'   => "{$criterion->criteria}: programming execution sandbox offline; runtime test cases could not be executed",
+                    ],
+                ];
+            }
+
+            $total = (int) ($suite['total_tests'] ?? count($testCases));
+            $passedCount = (int) ($suite['passed_tests'] ?? 0);
+            $awarded = $total > 0 ? round(($passedCount / $total) * $maxPoints, 2) : 0.0;
+            $status = $passedCount === $total && $total > 0
+                ? 'MET'
+                : ($passedCount > 0 ? 'PARTIAL' : 'NOT_MET');
+
+            return [
+                'evaluation_status' => $status,
+                'score'             => $awarded,
+                'details'           => array_merge($suite, [
+                    'criterion' => $criterion->criteria,
+                    'message'   => "{$criterion->criteria}: {$passedCount}/{$total} test cases passed",
+                ]),
+            ];
+        }
+
+        // 3. Function Signature / Modularity check
+        if (in_array($criterionCode, ['PROG-02', 'P-02'], true) || in_array($checkKind, ['signature', 'function_signature'], true) || str_contains($criteriaName, 'signature') || (preg_match('/\b(function|method|modularity)\b/i', $criteriaName) && !str_contains($criteriaName, 'test'))) {
+            $requiredFn = strtolower(trim((string) ($ruleConfig['function_name'] ?? 'count_even')));
+            $fnFound = collect($parsedData['functions_found'] ?? [])->map(fn($f) => strtolower(trim((string)$f)))->all();
+            
+            // Also regex check count_even or countEven
+            $hasFn = in_array($requiredFn, $fnFound, true)
+                || in_array('counteven', $fnFound, true)
+                || preg_match('/\b(def|int|public\s+int)\s+(count_even|countEven)\s*\(/i', $sourceCode);
+
+            $signaturePassed = (bool) $hasFn;
+            return [
+                'evaluation_status' => $signaturePassed ? 'MET' : 'NOT_MET',
+                'score'             => $signaturePassed ? $maxPoints : 0.0,
+                'details'           => [
+                    'criterion' => $criterion->criteria,
+                    'evidence'  => $signaturePassed ? "Required function {$requiredFn} signature verified" : "Function {$requiredFn} missing or signature mismatch",
+                    'message'   => $signaturePassed ? "{$criterion->criteria}: signature verified" : "{$criterion->criteria}: signature not met",
+                ],
+            ];
+        }
+
+        return null;
+    }
+
+    protected function applyAiProposalsToQualitativeChecks(Collection $checks, array $proposals): void
+    {
+        if (empty($proposals)) {
+            return;
+        }
+
+        foreach ($checks as $check) {
+            /** @var DeterministicCheck $check */
+            $evalType = strtolower((string) ($check->eval_type ?? 'deterministic'));
+            if (!in_array($evalType, ['ai', 'hybrid'], true)) {
+                // Deterministic criteria must never be modified by AI proposals.
+                continue;
+            }
+
+            $code = (string) ($check->criterion_code ?: $check->check_type);
+            if (!isset($proposals[$code]) || !is_array($proposals[$code])) {
+                continue;
+            }
+
+            $proposed = $proposals[$code]['proposed_score'] ?? null;
+            if (!is_numeric($proposed) || !is_finite((float) $proposed)) {
+                continue;
+            }
+
+            $details = is_array($check->details) ? $check->details : (json_decode((string) $check->details, true) ?? []);
+            $maxScore = (float) ($check->max_score ?? 0.0);
+
+            if ($evalType === 'ai') {
+                if ((float) $proposed < 0.0 || (float) $proposed > $maxScore) {
+                    continue;
+                }
+                $bounded = round((float) $proposed, 2);
+                $evalStatus = $bounded >= $maxScore ? 'MET' : ($bounded > 0.0 ? 'PARTIAL' : 'NOT_MET');
+                $details['ai_rationale'] = $proposals[$code]['rationale'] ?? '';
+                $details['message'] = ($details['criterion'] ?? $code) . ": AI-proposed score {$bounded}/{$maxScore} (subject to faculty validation)";
+
+                $check->update([
+                    'ai_recommended_score' => $bounded,
+                    'score'                => $bounded,
+                    'evaluation_status'    => $evalStatus,
+                    'status'               => $this->mapEvaluationStatusToLegacyStatus($evalStatus),
+                    'details'              => json_encode($details),
+                ]);
+                continue;
+            }
+
+            if ($evalType === 'hybrid') {
+                $detAwarded = $details['deterministic_awarded'] ?? null;
+                $aiMax = (float) ($details['ai_max_points'] ?? 0.0);
+                if ($detAwarded === null || !is_numeric($detAwarded) || (float) $proposed < 0.0 || (float) $proposed > $aiMax) {
+                    continue;
+                }
+                $boundedAi = round((float) $proposed, 2);
+                $combined = round(min($maxScore, max(0.0, (float) $detAwarded + $boundedAi)), 2);
+                $evalStatus = $combined >= $maxScore ? 'MET' : ($combined > 0.0 ? 'PARTIAL' : 'NOT_MET');
+                $details['ai_recommended_score'] = $boundedAi;
+                $details['ai_rationale'] = $proposals[$code]['rationale'] ?? '';
+                $details['message'] = ($details['criterion'] ?? $code) . ": Hybrid score {$combined}/{$maxScore} (objective {$detAwarded} + AI {$boundedAi})";
+
+                $check->update([
+                    'ai_recommended_score' => $boundedAi,
+                    'score'                => $combined,
+                    'evaluation_status'    => $evalStatus,
+                    'status'               => $this->mapEvaluationStatusToLegacyStatus($evalStatus),
+                    'details'              => json_encode($details),
+                ]);
+            }
+        }
+    }
+
+    public function runWordChecks(string $filePath, int $subId, $criteria): array
+    {
+        $parsed = [];
+        try {
+            $parsed = $this->parser->parseDocx($filePath);
+        } catch (\Throwable $e) {
+            Log::warning($e->getMessage());
+        }
+
+        $ruleConfig = $this->extractRuleConfig($criteria);
+        $minWords = $ruleConfig['min_words'] ?? 100;
+        $minParagraphs = $ruleConfig['min_paragraphs'] ?? 3;
+        $requiredHeadings = $ruleConfig['required_headings'] ?? [];
+
+        $foundHeadings = collect($parsed['headings'] ?? [])->pluck('text')->map('strtolower')->toArray();
+        $missingHeadings = [];
+        if (!empty($requiredHeadings)) {
+            foreach ($requiredHeadings as $reqH) {
+                $matched = false;
+                foreach ($foundHeadings as $fh) {
+                    if (str_contains($fh, strtolower(trim($reqH)))) {
+                        $matched = true;
+                        break;
+                    }
+                }
+                if (!$matched) {
+                    $missingHeadings[] = $reqH;
+                }
+            }
+            $headingPassed = empty($missingHeadings);
+            $headingMsg = $headingPassed
+                ? 'All required headings (' . implode(', ', $requiredHeadings) . ') verified'
+                : 'Missing required headings: ' . implode(', ', $missingHeadings);
+        } else {
+            $headingPassed = !empty($parsed['headings'] ?? []);
+            $headingMsg = $headingPassed ? 'Heading structure verified' : 'No document headings detected';
+        }
+
+        $wordCount = $parsed['word_count'] ?? 0;
+        $wordPassed = $wordCount >= $minWords;
+        $wordMsg = "Word count: {$wordCount} (Required: {$minWords}+)";
+
+        $paraCount = $parsed['paragraph_count'] ?? 0;
+        $paraPassed = $paraCount >= $minParagraphs;
+        $paraMsg = "Paragraph count: {$paraCount} (Required: {$minParagraphs}+)";
+
+        $contentLen = strlen($parsed['content'] ?? '');
+        $contentPassed = $contentLen > 200;
+        $contentMsg = $contentPassed ? "Document content body verified ({$contentLen} chars)" : "Document content body too short";
+
+        return $this->storeChecks($subId, [
+            'document_structure'   => [$headingPassed, $headingMsg, ['found' => $parsed['headings'] ?? [], 'missing' => $missingHeadings]],
+            'word_count'           => [$wordPassed, $wordMsg, ['word_count' => $wordCount, 'required' => $minWords]],
+            'paragraph_count'      => [$paraPassed, $paraMsg, ['paragraph_count' => $paraCount, 'required' => $minParagraphs]],
+            'content_requirements' => [$contentPassed, $contentMsg, ['content_length' => $contentLen]],
+        ]);
+    }
+
+    public function runSpreadsheetChecks(string $filePath, int $subId, $criteria): array
+    {
+        $parsed = [];
+        try {
+            $parsed = $this->parser->parseXlsx($filePath);
+        } catch (\Throwable $e) {
+            Log::warning($e->getMessage());
+        }
+
+        $ruleConfig = $this->extractRuleConfig($criteria);
+        $requiredFormulas = $ruleConfig['required_formulas'] ?? [];
+        $minRows = $ruleConfig['min_rows'] ?? 5;
+        $requireChart = $ruleConfig['require_chart'] ?? false;
+
+        $usedFormulas = $parsed['formula_names'] ?? [];
+        $missingFormulas = [];
+
+        if (!empty($requiredFormulas)) {
+            foreach ($requiredFormulas as $rf) {
+                $rfUpper = strtoupper(trim($rf));
+                if (!in_array($rfUpper, $usedFormulas)) {
+                    $missingFormulas[] = $rfUpper;
+                }
+            }
+            $formulaPassed = empty($missingFormulas);
+            $formulaMsg = $formulaPassed
+                ? 'All required formulas (' . implode(', ', $requiredFormulas) . ') verified'
+                : 'Missing required formulas: ' . implode(', ', $missingFormulas);
+        } else {
+            $formulaCount = $parsed['formula_count'] ?? 0;
+            $formulaPassed = $formulaCount > 0;
+            $formulaMsg = $formulaPassed ? "Formulas detected ({$formulaCount} total)" : "No spreadsheet formulas detected";
+        }
+
+        $sheetCount = $parsed['sheet_count'] ?? 0;
+        $sheetPassed = $sheetCount >= 1;
+        $sheetMsg = "Worksheets verified ({$sheetCount} sheet(s))";
+
+        $rowCount = $parsed['sheets'][0]['max_row'] ?? ($parsed['total_cells'] ?? 0);
+        $rowPassed = $rowCount >= $minRows;
+        $rowMsg = "Data rows populated ({$rowCount} rows, required: {$minRows}+)";
+
+        $hasCharts = $parsed['has_charts'] ?? false;
+        $chartPassed = $requireChart ? $hasCharts : true;
+        $chartMsg = $hasCharts ? 'Embedded charts/visualizations verified' : ($requireChart ? 'Required chart not found' : 'Chart check skipped');
+
+        return $this->storeChecks($subId, [
+            'formula_presence' => [$formulaPassed, $formulaMsg, ['used' => $usedFormulas, 'missing' => $missingFormulas, 'total_formulas' => $parsed['formula_count'] ?? 0]],
+            'sheet_structure'  => [$sheetPassed, $sheetMsg, ['sheet_count' => $sheetCount]],
+            'data_rows'        => [$rowPassed, $rowMsg, ['row_count' => $rowCount, 'min_required' => $minRows]],
+            'chart_presence'   => [$chartPassed, $chartMsg, ['has_charts' => $hasCharts]],
+        ]);
+    }
+
+    public function runProgrammingChecks(string $filePath, int $subId, $criteria, ?Submission $submission = null): array
+    {
+        $parsed = [];
+        try {
+            $parsed = $this->parser->parseCode($filePath);
+        } catch (\Throwable $e) {
+            Log::warning($e->getMessage());
+        }
+
+        $sourceCode = $parsed['content'] ?? '';
+        $skillLang = $submission?->exam?->skills?->firstWhere('skill_type', 'programming')?->programming_language;
+        $language = $skillLang ?: ($parsed['language'] ?? 'python');
+
+        $testCases = [];
+        if ($criteria) {
+            foreach ($criteria as $criterion) {
+                if ($criterion->testCases && $criterion->testCases->isNotEmpty()) {
+                    foreach ($criterion->testCases as $tc) {
+                        $testCases[] = $tc->toArray();
+                    }
+                }
+            }
+        }
+
+        $syn = $this->judge0->validateSyntax($sourceCode, $language);
+        $syntaxPassed = $syn['passed'] ?? false;
+        $syntaxMsg = $syn['message'] ?? 'Syntax validated';
+
+        $testSuite = $this->judge0->runTestCases($sourceCode, $language, $testCases);
+        $sandboxOffline = (bool) ($testSuite['sandbox_offline'] ?? false);
+
+        if ($sandboxOffline) {
+            $execPassed = null;
+            $execMsg = 'Execution sandbox offline: runtime test cases could not be executed';
+        } else {
+            $execPassed = ($testSuite['total_tests'] ?? 0) > 0 && ($testSuite['pass_rate'] ?? 0.0) >= 75.0;
+            $execMsg = "Test Cases: {$testSuite['passed_tests']}/{$testSuite['total_tests']} passed ({$testSuite['pass_rate']}%)";
+        }
+
+        $fnCount = $parsed['function_count'] ?? 0;
+        $classCount = $parsed['class_count'] ?? 0;
+        $structPassed = ($fnCount > 0 || $classCount > 0);
+        $structMsg = "Modular structure: {$fnCount} functions, {$classCount} classes detected";
+
+        $importCount = $parsed['import_count'] ?? 0;
+        $importPassed = $importCount > 0 || strlen($sourceCode) > 50;
+        $importMsg = "Imports/Libraries: {$importCount} import statements verified";
+
+        return $this->storeChecks($subId, [
+            'syntax_validation' => [$syntaxPassed, $syntaxMsg, ['details' => $syn]],
+            'test_suite'        => [$execPassed, $execMsg, $testSuite],
+            'code_structure'    => [$structPassed, $structMsg, ['functions' => $parsed['functions_found'] ?? [], 'classes' => $parsed['classes_found'] ?? []]],
+            'required_imports'  => [$importPassed, $importMsg, ['import_count' => $importCount]],
+        ]);
+    }
+
+    public function runWebDevelopmentChecks(array $filePaths, int $subId, $criteria): array
+    {
+        $parsed = $this->parser->parseWebProjectFiles($filePaths);
+        $manifest = $parsed['manifest'] ?? [];
+        $html = $parsed['html'] ?? [];
+        $css = $parsed['css'] ?? [];
+        $js = $parsed['js'] ?? [];
+        $php = $parsed['php'] ?? [];
+        $sql = $parsed['sql'] ?? [];
+
+        $hasHtmlFiles = ($html['file_count'] ?? 0) > 0 || ($php['file_count'] ?? 0) > 0;
+        $htmlPassed = $hasHtmlFiles && ($html['has_form'] || $html['has_inputs'] || ($html['file_count'] ?? 0) >= 1);
+        $htmlMsg = $htmlPassed
+            ? "Frontend markup verified (" . count($manifest['html'] ?? []) . " HTML file(s)" . ($html['has_form'] ? ", forms & input controls detected" : "") . ")"
+            : "No frontend HTML pages or forms detected";
+
+        $cssFilesCount = count($manifest['css'] ?? []);
+        $cssPassed = $cssFilesCount > 0;
+        $cssMsg = $cssPassed
+            ? "Visual stylesheets verified ({$cssFilesCount} CSS file(s)" . ($css['has_responsive'] ? ", responsive @media queries detected" : "") . ")"
+            : "No dedicated CSS stylesheets detected";
+
+        $jsFilesCount = count($manifest['js'] ?? []);
+        $jsPassed = $jsFilesCount > 0 || ($js['function_count'] ?? 0) > 0;
+        $jsMsg = $jsPassed
+            ? "Client interactivity verified ({$jsFilesCount} script(s), {$js['function_count']} function(s)" . ($js['has_events'] ? ", DOM event handlers active" : "") . ")"
+            : "No JavaScript scripts detected";
+
+        $phpFilesCount = count($manifest['php'] ?? []);
+        $phpSyntaxOk = $php['syntax_valid'] ?? true;
+        $phpPassed = $phpFilesCount > 0 && $phpSyntaxOk;
+        $phpMsg = $phpFilesCount > 0
+            ? ($phpSyntaxOk
+                ? "Backend PHP verified ({$phpFilesCount} script(s), syntax valid" . ($php['handles_request'] ? ", request routing active" : "") . ")"
+                : "PHP syntax error: " . implode('; ', array_slice($php['syntax_errors'] ?? [], 0, 2)))
+            : "No PHP backend scripts found";
+
+        $sqlFilesCount = count($manifest['sql'] ?? []);
+        $hasTables = !empty($sql['tables_created']);
+        $hasDbCalls = $php['db_operations'] ?? false;
+        $dbPassed = $sqlFilesCount > 0 || $hasTables || $hasDbCalls;
+        $dbMsg = $dbPassed
+            ? "Database integration verified (" . ($hasTables ? implode(', ', $sql['tables_created']) . " tables" : "SQL DDL/seed scripts active") . ($hasDbCalls ? ", PHP database operations verified" : "") . ")"
+            : "No database schema script or PDO/MySQLi connections detected";
+
+        return $this->storeChecks($subId, [
+            'frontend_structure'   => [$htmlPassed, $htmlMsg, ['manifest' => $manifest['html'] ?? [], 'details' => $html]],
+            'styling_and_layout'   => [$cssPassed, $cssMsg, ['manifest' => $manifest['css'] ?? [], 'details' => $css]],
+            'client_interactivity' => [$jsPassed, $jsMsg, ['manifest' => $manifest['js'] ?? [], 'details' => $js]],
+            'backend_processing'   => [$phpPassed, $phpMsg, ['manifest' => $manifest['php'] ?? [], 'details' => $php]],
+            'database_integration' => [$dbPassed, $dbMsg, ['manifest' => $manifest['sql'] ?? [], 'details' => $sql]],
+        ]);
+    }
+
+    public function runDatabaseChecks(string $filePath, int $subId, $criteria): array
+    {
+        $parsed = [];
+        try {
+            $parsed = $this->parser->parseSql($filePath);
+        } catch (\Throwable $e) {
+            Log::warning($e->getMessage());
+        }
+
+        $ruleConfig = $this->extractRuleConfig($criteria);
+        $requiredTables = $ruleConfig['required_tables'] ?? [];
+        $requireForeignKeys = $ruleConfig['require_foreign_keys'] ?? false;
+        $requiredQueries = $ruleConfig['required_queries'] ?? [];
+
+        $createdTables = $parsed['tables_created'] ?? [];
+        $missingTables = [];
+        if (!empty($requiredTables)) {
+            foreach ($requiredTables as $rt) {
+                if (!in_array(strtolower(trim($rt)), $createdTables)) {
+                    $missingTables[] = $rt;
+                }
+            }
+            $tablePassed = empty($missingTables);
+            $tableMsg = $tablePassed
+                ? 'All required tables (' . implode(', ', $requiredTables) . ') created'
+                : 'Missing required tables: ' . implode(', ', $missingTables);
+        } else {
+            $tablePassed = ($parsed['create_count'] ?? 0) > 0 || count($createdTables) > 0;
+            $tableMsg = $tablePassed
+                ? 'Table definitions detected (' . count($createdTables) . ' created)'
+                : 'No CREATE TABLE statements found';
+        }
+
+        $foreignKeys = $parsed['foreign_keys'] ?? [];
+        $fkPassed = $requireForeignKeys ? !empty($foreignKeys) : true;
+        $fkMsg = !empty($foreignKeys)
+            ? 'Relational constraints / foreign keys verified (' . count($foreignKeys) . ' found)'
+            : ($requireForeignKeys ? 'Missing required FOREIGN KEY constraints' : 'Relational constraints check passed');
+
+        $typesFound = $parsed['query_types'] ?? [];
+        $syntaxPassed = $parsed['valid_syntax'] ?? false;
+        $syntaxMsg = $syntaxPassed ? "SQL syntax valid ({$parsed['statement_count']} statements)" : "SQL syntax error or empty queries";
+
+        $selectCount = $parsed['select_count'] ?? 0;
+        $selectPassed = $selectCount > 0 || in_array('SELECT', $typesFound);
+        $selectMsg = $selectPassed ? "SELECT queries verified ({$selectCount} found)" : "No SELECT data retrieval queries found";
+
+        $clausesFound = $parsed['clauses_found'] ?? [];
+        $missingQueries = [];
+        if (!empty($requiredQueries)) {
+            $sqlHaystack = strtoupper(implode("\n", $parsed['queries'] ?? []));
+            foreach ($requiredQueries as $rq) {
+                $token = strtoupper(trim((string) $rq));
+                if ($token === '') {
+                    continue;
+                }
+                $inTypes = in_array($token, $typesFound, true);
+                $inClauses = in_array(str_replace(' ', '_', $token), $clausesFound, true);
+                $inContent = preg_match('/\b' . preg_quote($token, '/') . '\b/', $sqlHaystack) === 1;
+                if (!$inTypes && !$inClauses && !$inContent) {
+                    $missingQueries[] = $token;
+                }
+            }
+            $queriesPassed = empty($missingQueries);
+            $queriesMsg = $queriesPassed
+                ? 'All required queries (' . implode(', ', $requiredQueries) . ') verified'
+                : 'Missing required queries: ' . implode(', ', $missingQueries);
+        } else {
+            $queriesPassed = true;
+            $queriesMsg = 'Required query check skipped';
+        }
+
+        return $this->storeChecks($subId, [
+            'query_syntax'      => [$syntaxPassed, $syntaxMsg, ['statement_count' => $parsed['statement_count'] ?? 0]],
+            'schema_compliance' => [$tablePassed, $tableMsg, ['created_tables' => $createdTables, 'missing_tables' => $missingTables]],
+            'foreign_keys'      => [$fkPassed, $fkMsg, ['foreign_keys' => $foreignKeys]],
+            'select_statements' => [$selectPassed, $selectMsg, ['select_count' => $selectCount, 'query_types' => $typesFound]],
+            'required_queries'  => [$queriesPassed, $queriesMsg, ['required' => $requiredQueries, 'missing' => $missingQueries]],
+        ]);
+    }
+
+    public function getRubricCriteria(Submission $submission): Collection
+    {
+        $rubric = Rubric::where('exam_id', $submission->exam_id)
+            ->whereHas('criteria', function ($q) use ($submission) {
+                $q->where('skill_type', $submission->skill_area);
+            })
+            ->with(['criteria' => function ($q) use ($submission) {
+                $q->where('skill_type', $submission->skill_area)
+                    ->orderBy('sort_order')
+                    ->orderBy('id')
+                    ->with('testCases');
+            }])
+            ->latest()
+            ->first();
+
+        if (!$rubric) {
+            $rubric = Rubric::where('exam_id', $submission->exam_id)
+                ->with(['criteria' => function ($q) use ($submission) {
+                    $q->where('skill_type', $submission->skill_area)
+                        ->orderBy('sort_order')
+                        ->orderBy('id')
+                        ->with('testCases');
+                }])
+                ->latest()
+                ->first();
+        }
+
+        return $rubric ? $rubric->criteria : collect();
+    }
+
+    public function extractRuleConfig($criteria): array
+    {
+        $config = [];
+        if (!$criteria) {
+            return $config;
+        }
+
+        foreach ($criteria as $c) {
+            if (!empty($c->rule_config) && is_array($c->rule_config)) {
+                $config = array_merge($config, $c->rule_config);
+            }
+        }
+        return $config;
+    }
+
+    protected function storeChecks(int $subId, array $defs): array
+    {
+        $results = [];
+        foreach ($defs as $type => $info) {
+            $passed  = $info[0];
+            $message = $info[1];
+            $extra   = $info[2] ?? [];
+
+            if ($passed === null) {
+                $legacyStatus = 'warning';
+                $evalStatus = 'NEEDS_REVIEW';
+                $score = null;
+                $suffix = 'NEEDS REVIEW';
+            } elseif ($passed) {
+                $legacyStatus = 'passed';
+                $evalStatus = 'MET';
+                $score = 10.0;
+                $suffix = 'PASSED';
+            } else {
+                $legacyStatus = 'failed';
+                $evalStatus = 'NOT_MET';
+                $score = 0.0;
+                $suffix = 'FAILED';
+            }
+
+            $details = array_merge([
+                'criterion' => $type,
+                'message'   => "{$message} ({$suffix})",
+            ], $extra);
+
+            $results[] = DeterministicCheck::create([
+                'submission_id'     => $subId,
+                'criterion_code'    => $type,
+                'check_type'        => $type,
+                'eval_type'         => 'deterministic',
+                'status'            => $legacyStatus,
+                'evaluation_status' => $evalStatus,
+                'score'             => $score,
+                'max_score'         => 10.0,
+                'details'           => json_encode($details),
+                'parser_version'    => self::PARSER_VERSION,
+            ])->toArray();
+        }
+        return $results;
+    }
+
+    protected function mapEvaluationStatusToLegacyStatus(string $evaluationStatus): string
+    {
+        return match (strtoupper($evaluationStatus)) {
+            'MET'          => 'passed',
+            'NOT_MET'      => 'failed',
+            'PARTIAL'      => 'warning',
+            'NEEDS_REVIEW' => 'warning',
+            'ERROR'        => 'skipped',
+            default        => 'warning',
+        };
+    }
+
+    protected function collectQualitativeExcerpt(Submission $submission): ?string
+    {
+        $hasQualitative = $submission->deterministicChecks->contains(
+            fn (DeterministicCheck $c) => in_array($c->eval_type, ['ai', 'hybrid'], true)
+        );
+        if (!$hasQualitative) {
+            return null;
+        }
+
+        $excerpt = '';
+        foreach ($submission->files as $file) {
+            try {
+                $fullPath = $this->resolveFilePath($file->file_path);
+                $parsed = $this->parser->parseFile($fullPath, $submission->skill_area);
+                $excerpt .= ($parsed['content'] ?? '') . "\n";
+            } catch (\Throwable $e) {
+                Log::warning('Qualitative file parse failed: ' . $e->getMessage());
+            }
+        }
+        return trim($excerpt) !== '' ? $excerpt : null;
+    }
+
+    protected function resolveSubmissionFilePaths(Submission $submission): array
+    {
+        $paths = [];
+        foreach ($submission->files as $file) {
+            $paths[] = $this->resolveFilePath($file->file_path);
+        }
+        return $paths;
+    }
+
+    protected function resolveFilePath(string $relativePath): string
+    {
+        if (file_exists($relativePath)) {
+            return $relativePath;
+        }
+        $fullPath = Storage::disk('local')->path($relativePath);
+        if (!file_exists($fullPath)) {
+            $fullPath = storage_path('app/' . $relativePath);
+        }
+        if (!file_exists($fullPath)) {
+            $checkPrivate = storage_path('app/private/' . ltrim($relativePath, '/\\'));
+            if (file_exists($checkPrivate)) {
+                return $checkPrivate;
+            }
+        }
+        return $fullPath;
+    }
+
+    protected function broadcastStatus(Submission $submission): void
+    {
+        try {
+            event(new GradingStatusUpdated($submission));
+        } catch (\Throwable $e) {
+            Log::debug('Broadcast skipped: ' . $e->getMessage());
+        }
+    }
+}

@@ -1,4 +1,4 @@
-﻿/** 2-step student registration: Step 1 = Student ID lookup, Step 2 = set password */
+/** 2-step student registration: Step 1 = Student ID lookup, Step 2 = set password */
 import { SARAS_MARK } from "@/lib/constants";
 import { authApi } from "@/api/services";
 import { useState } from "react";
@@ -75,10 +75,10 @@ export default function Register() {
         </div>
         <div>
           <h1 className="text-5xl font-black tracking-tight">SARAS<span className="text-[#F5D000]">.</span></h1>
-          <p className="mt-2 text-lg font-medium text-white/80">Skill-Based Automated Revalida Assessment System</p>
+          <p className="mt-2 text-lg font-medium text-white/80">Skill-Based Automated Revalida Assessment System for Practical IT Competency Evaluation</p>
           <p className="mt-4 text-sm leading-relaxed text-white/60">Create your account using your official Student ID. Your room assignment and schedule will be pre-filled automatically.</p>
         </div>
-        <div className="text-xs text-white/40">Lux Mundi · Sal Terrae — For GOD, For MAN & COUNTRY · Est. 1948</div>
+        <div className="text-xs text-white/40">Lux Mundi · Sal Terrae · For GOD, For MAN & COUNTRY · Est. 1948</div>
       </div>
 
       {/* Right panel */}
@@ -163,6 +163,9 @@ export default function Register() {
           <p className="mt-6 text-center text-sm text-[#667085]">
             Already have an account? <Link href="/" className="font-medium text-[#2A4AA8] hover:underline">Sign in</Link>
           </p>
+          <footer className="mt-8 pt-4 border-t border-[#E4E7EE] text-center text-[11px] text-[#667085]">
+            SARAS · Developed by Group 8 · College of Computing and Information Sciences
+          </footer>
         </div>
       </div>
     </div>

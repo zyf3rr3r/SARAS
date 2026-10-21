@@ -1,4 +1,4 @@
-﻿import { authApi } from "@/api/services";
+import { authApi } from "@/api/services";
 import AuthLayout from "@/components/auth/AuthLayout";
 import {
   AlertCircle,
@@ -73,7 +73,7 @@ export default function ResetPassword() {
             Invalid reset link
           </h2>
           <p className="mx-auto mt-2 max-w-sm text-sm text-[#667085]">
-            This link is missing a reset token or is no longer valid. Request a fresh link to continue securely.
+            This reset link is invalid or has expired. Request a new link to continue.
           </p>
           <div className="mt-6 grid gap-2.5">
             <Link
@@ -84,7 +84,7 @@ export default function ResetPassword() {
             </Link>
             <Link
               href="/"
-              className="flex h-10 items-center justify-center gap-2 rounded-xl text-sm font-semibold text-[#2A4AA8] hover:underline"
+              className="flex min-h-[44px] items-center justify-center gap-2 rounded-xl text-sm font-semibold text-[#2A4AA8] hover:underline"
             >
               <ArrowLeft aria-hidden="true" size={16} />
               Back to Sign In
@@ -137,7 +137,7 @@ export default function ResetPassword() {
                   onClick={() => setShowPassword(value => !value)}
                   aria-label={showPassword ? "Hide passwords" : "Show passwords"}
                   aria-pressed={showPassword}
-                  className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-[#71809B] transition-colors hover:bg-blue-50 hover:text-[var(--saras-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--saras-primary-bright)]"
+                  className="absolute right-1.5 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-lg text-[#71809B] transition-colors hover:bg-blue-50 hover:text-[var(--saras-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--saras-primary-bright)]"
                 >
                   {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
                 </button>
@@ -210,25 +210,21 @@ export default function ResetPassword() {
 
       {done && (
         <section className="py-3 text-center" aria-labelledby="reset-success-heading">
-          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-emerald-50 text-[#0A6B0A] shadow-[0_9px_24px_rgba(10,107,10,0.12)]">
-            <CheckCircle2 aria-hidden="true" size={42} />
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-emerald-50 text-[#0A6B0A]">
+            <CheckCircle2 aria-hidden="true" size={36} />
           </div>
-          <p className="mt-5 text-sm font-bold text-[#0A6B0A]">
-            Password updated
-          </p>
           <h2
             id="reset-success-heading"
-            className="mt-2 text-3xl font-extrabold tracking-[-0.035em] text-[var(--saras-text)]"
+            className="mt-4 text-2xl sm:text-3xl font-extrabold tracking-[-0.035em] text-[var(--saras-text)]"
           >
-            You&apos;re all set
+            Password updated
           </h2>
-          <p className="mx-auto mt-4 max-w-md text-sm leading-relaxed text-[var(--saras-muted)]">
-            Your password has been changed successfully. Sign in with your new
-            credentials to continue.
+          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-[var(--saras-muted)]">
+            Your password has been changed. Sign in with your new password to continue.
           </p>
           <Link
             href="/"
-            className="saras-primary-gradient mt-7 flex min-h-[52px] items-center justify-center rounded-xl px-5 text-sm font-bold text-white shadow-[0_14px_28px_rgba(36,72,168,0.22)] transition-[transform,filter] hover:-translate-y-0.5 hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--saras-primary-bright)] focus-visible:ring-offset-2"
+            className="saras-primary-gradient mt-6 flex min-h-[48px] items-center justify-center rounded-xl px-5 text-sm font-bold text-white shadow-sm transition-all hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--saras-primary-bright)] focus-visible:ring-offset-2"
           >
             Go to Sign In
           </Link>

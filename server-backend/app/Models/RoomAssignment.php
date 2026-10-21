@@ -12,12 +12,18 @@ class RoomAssignment extends Model
         'student_user_id',
         'proctor_user_id',
         'section',
+        'program',
+        'year_level',
         'attendance_status',
         'seat_number',
         'room_id',
         'instructor_id',
         'time_slot',
         'date',
+    ];
+
+    protected $casts = [
+        'year_level' => 'integer',
     ];
 
     public function room() { return $this->belongsTo(Room::class); }

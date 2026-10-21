@@ -29,40 +29,43 @@ export default function ActiveSessionBlockedDialog({
 
   return (
     <Dialog open={open} onOpenChange={(val) => !val && onClose()}>
-      <DialogContent className="max-w-md rounded-2xl border border-[#D92D20]/30 bg-white p-6 shadow-2xl">
+      <DialogContent className="w-[calc(100vw-2rem)] max-w-md rounded-2xl border border-[#D92D20]/30 bg-white p-5 sm:p-6 shadow-2xl">
         <DialogHeader className="border-b border-[#E4E7EE] pb-4">
-          <div className="flex items-center gap-2 text-xs font-bold text-[#D92D20]">
-            <ShieldAlert size={16} />
-            <span>EXAMINATION SECURITY POLICY</span>
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FEE2E2] text-[#D92D20]">
+              <ShieldAlert size={18} />
+            </div>
+            <div>
+              <DialogTitle className="text-base sm:text-lg font-black text-[#1D2433]">
+                Active Session on Another Device
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#667085]">
+                Only one device can be signed in during an exam.
+              </DialogDescription>
+            </div>
           </div>
-          <DialogTitle className="text-lg font-black text-[#1D2433] mt-1">
-            Active Revalida Session Detected
-          </DialogTitle>
-          <DialogDescription className="text-xs text-[#667085]">
-            Single-device assessment session enforcement
-          </DialogDescription>
         </DialogHeader>
 
         <div className="py-4 space-y-3 text-xs text-[#1D2433]">
-          <div className="rounded-xl border border-[#D92D20]/20 bg-[#FEE2E2]/50 p-4 text-[#991B1B] leading-relaxed">
-            <p className="font-semibold text-sm mb-1">
-              Assessment In Progress On Another Workstation
+          <div className="rounded-xl border border-[#D92D20]/20 bg-[#FEE2E2]/50 p-3.5 text-[#991B1B] leading-relaxed">
+            <p className="font-semibold text-xs sm:text-sm mb-1">
+              Session Locked to Another Workstation
             </p>
             <p>
               {message ||
-                "This student account already has an active assessment session. Only one active Revalida session is allowed at a time. Please contact your Proctor if you need to transfer to another device or recover your session."}
+                "Your account already has an active exam session on another computer. Ask your proctor to reset your session if you switched workstations."}
             </p>
           </div>
 
-          <div className="rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-3 space-y-2 text-[#475569]">
+          <div className="rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-3.5 space-y-2 text-[#475569]">
             <div className="flex items-center gap-2 font-bold text-[#1D2433]">
               <PhoneCall size={14} className="text-[#2A4AA8]" />
-              <span>How to Recover Your Session</span>
+              <span>How to Continue</span>
             </div>
             <ul className="list-disc list-inside space-y-1 pl-1 text-[11px]">
-              <li>If your previous computer froze or lost power, inform your supervising Proctor.</li>
-              <li>Your Proctor can safely reset your active session without losing any submitted progress.</li>
-              <li>Once reset, you will immediately be able to continue from this authorized computer.</li>
+              <li>Let your proctor know if your previous PC froze or restarted.</li>
+              <li>Your proctor can reset your session without losing your uploaded work.</li>
+              <li>Once reset, you can continue right away on this computer.</li>
             </ul>
           </div>
         </div>
@@ -71,14 +74,14 @@ export default function ActiveSessionBlockedDialog({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-[#E4E7EE] bg-white px-4 py-2 text-xs font-bold text-[#1D2433] hover:bg-[#F8FAFC] transition-colors"
+            className="min-h-[44px] rounded-xl border border-[#E4E7EE] bg-white px-4 py-2 text-xs font-bold text-[#1D2433] hover:bg-[#F8FAFC] transition-colors cursor-pointer"
           >
-            Acknowledge
+            Close
           </button>
           <button
             type="button"
             onClick={handleSignOut}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#D92D20] px-4 py-2 text-xs font-bold text-white hover:bg-[#B91C1C] transition-colors"
+            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-[#D92D20] px-4 py-2 text-xs font-bold text-white hover:bg-[#B91C1C] transition-colors cursor-pointer"
           >
             <LogOut size={14} />
             <span>Sign Out</span>

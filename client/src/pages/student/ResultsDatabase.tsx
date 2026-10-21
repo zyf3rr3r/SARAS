@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import SkillIcon from "@/components/saras/SkillIcon";
 import { Link } from "wouter";
+import { getVerifiedItemizedScores } from "@/lib/itemizedScores";
 
 interface SubmissionDetail extends Submission {
   final_score?: FinalScore;
@@ -35,14 +36,14 @@ function getCompetencyRating(score: number): {
   const num = Number(score);
   if (num >= 90) {
     return {
-      rating: "Passed — Advanced",
+      rating: "Passed (Advanced)",
       badgeCls: "bg-[#0A6B0A]/10 text-[#0A6B0A] border-[#0A6B0A]/30",
       textCls: "text-[#0A6B0A]",
     };
   }
   if (num >= 75) {
     return {
-      rating: "Passed — Competent",
+      rating: "Passed (Competent)",
       badgeCls: "bg-[#2A4AA8]/10 text-[#2A4AA8] border-[#2A4AA8]/30",
       textCls: "text-[#2A4AA8]",
     };
@@ -64,7 +65,6 @@ export default function ResultsDatabase() {
     const load = async () => {
       try {
         setLoading(true);
-        // Fetch all student submissions and find the database one
         const { data: subs } = await submissionsApi.list();
         const rawSubs = Array.isArray(subs) ? subs : (subs && Array.isArray((subs as any).data) ? (subs as any).data : []);
         const dbSub = (rawSubs as Submission[]).find(
@@ -72,11 +72,10 @@ export default function ResultsDatabase() {
         );
 
         if (!dbSub) {
-          loadMockDatabaseResult();
+          setSubmission(null);
           return;
         }
 
-        // Fetch full grading status for checks + AI + final score
         try {
           const { data: status } = await gradingApi.getStatus(dbSub.id);
           setSubmission({
@@ -87,33 +86,14 @@ export default function ResultsDatabase() {
               (status as { checks?: DeterministicCheck[] }).checks ?? [],
           });
         } catch {
-          // Grading status not available yet — show what we have
-          setSubmission(dbSub as SubmissionDetail);
+          setError("Database grading details could not be loaded. Please try again.");
         }
       } catch {
-        loadMockDatabaseResult();
+        setError("Database results could not be loaded. Please try again.");
       } finally {
         setLoading(false);
       }
     };
-
-    function loadMockDatabaseResult() {
-      const mockDb: SubmissionDetail = {
-        id: 450,
-        student_id: 1,
-        exam_id: 1,
-        skill_area: "database",
-        status: "graded",
-        submitted_at: "2026-07-22T14:30:00",
-        final_score: { id: 4, submission_id: 450, rubric_score: 85, ai_score: 85, faculty_score: 88, final_score: 88, status: "confirmed", faculty_feedback: "Clean schema normalization and well optimized queries.", confirmed_at: "2026-07-22T16:00:00" },
-        ai_assessment: { id: 4, submission_id: 450, model_used: "Qwen 2.5 Coder", score: 85, confidence: 91, feedback: "Primary/foreign keys correctly defined. Indexing applied to frequent query targets.", rubric_breakdown: { "DDL": 30, "DML": 30, "Constraints": 25 }, assessed_at: "2026-07-22T14:32:00" },
-        deterministic_checks: [
-          { id: 7, submission_id: 450, check_type: "syntax_validation", status: "passed", score: 20, details: { parser: "MySQL 8.0", errors: 0 } },
-          { id: 8, submission_id: 450, check_type: "foreign_key_integrity", status: "passed", score: 20, details: { relations: "3/3 validated" } },
-        ],
-      };
-      setSubmission(mockDb);
-    }
 
     load();
   }, []);
@@ -121,8 +101,14 @@ export default function ResultsDatabase() {
   const fs = submission?.final_score;
   const ai = submission?.ai_assessment;
   const checks = submission?.deterministic_checks ?? [];
-  const finalScoreVal = Number(fs?.final_score ?? ai?.score ?? 90);
-  const ratingInfo = getCompetencyRating(finalScoreVal);
+  const finalScoreVal = fs?.final_score == null ? null : Number(fs.final_score);
+  const dbMax = fs?.max_points && Number(fs.max_points) > 0 ? Number(fs.max_points) : 100;
+  const ratingInfo = finalScoreVal == null ? null : getCompetencyRating((finalScoreVal / dbMax) * 100);
+  const itemizedScores = getVerifiedItemizedScores(
+    fs?.final_score,
+    ai?.score,
+    ai?.rubric_breakdown,
+  );
 
   return (
     <AppShell role="student" title="Database Revalida Result">
@@ -131,7 +117,7 @@ export default function ResultsDatabase() {
         <div>
           <Link
             href="/student/results"
-            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-[#2A4AA8] hover:bg-[#2A4AA8]/5">
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-[#2A4AA8] hover:bg-[#2A4AA8]/5">
             <ArrowLeft size={14} /> Back to All Results
           </Link>
         </div>
@@ -162,12 +148,11 @@ export default function ResultsDatabase() {
               No database submission found
             </h3>
             <p className="mt-1 text-xs sm:text-sm text-[#667085]">
-              Your database result will appear here once you have submitted and
-              your work has been graded.
+              Your database result will appear here once you upload and your work is graded.
             </p>
             <Link
               href="/student/results"
-              className="mt-4 inline-block rounded-xl bg-[#2A4AA8] px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#1E3576]">
+              className="mt-4 inline-flex min-h-[44px] items-center rounded-xl bg-[#2A4AA8] px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-[#1E3576]">
               View All Results
             </Link>
           </div>
@@ -188,7 +173,7 @@ export default function ResultsDatabase() {
                 <span className="font-mono text-2xl sm:text-3xl font-extrabold text-[#2A4AA8] tabular-nums">
                   {fs?.final_score != null && !isNaN(Number(fs.final_score))
                     ? Number(fs.final_score).toFixed(0)
-                    : "—"}
+                    : "-"}
                 </span>
                 <span className="text-xs font-bold uppercase tracking-wider text-[#667085]">
                   Score
@@ -205,9 +190,9 @@ export default function ResultsDatabase() {
                   <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white border border-[#E4E7EE] p-1 shadow-xs">
                     <SkillIcon skill="database" className="h-6 w-6 object-contain" />
                   </div>
-                  Database &mdash; Revalida Result
+                  Database Revalida Result
                 </h2>
-                <p className="mt-1 text-xs text-[#667085]">
+                <p className="mt-1 text-xs text-[#667085] tabular-nums">
                   Submission #{submission.id}
                   {submission.submitted_at
                     ? ` · Submitted ${new Date(
@@ -223,40 +208,69 @@ export default function ResultsDatabase() {
             <div className="rounded-2xl border border-[#E4E7EE] bg-white shadow-xs overflow-hidden">
               <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[#E4E7EE] bg-[#F8FAFC]">
                 <div className="p-4 text-center">
-                  <div className="text-xs font-bold text-[#667085] uppercase tracking-wider">Official Final Score</div>
+                  <div className="text-xs font-bold text-[#667085] uppercase tracking-wider">Final Score</div>
                   <div className="mt-1 font-mono text-2xl font-extrabold text-[#2A4AA8] tabular-nums">
-                    {fs?.final_score != null ? Number(fs.final_score).toFixed(1) : finalScoreVal.toFixed(1)}
-                    <span className="text-xs font-sans text-[#667085]"> / 100</span>
+                    {finalScoreVal == null ? "Pending" : finalScoreVal.toFixed(1)}
+                    {finalScoreVal != null && <span className="text-xs font-sans text-[#667085]"> / {fs?.max_points && Number(fs.max_points) > 0 ? Number(fs.max_points).toFixed(0) : 100}</span>}
                   </div>
                 </div>
                 <div className="p-4 text-center">
-                  <div className="text-xs font-bold text-[#667085] uppercase tracking-wider">Competency Rating</div>
-                  <div className={`mt-1 text-base font-extrabold ${ratingInfo.textCls}`}>
-                    {ratingInfo.rating}
+                  <div className="text-xs font-bold text-[#667085] uppercase tracking-wider">Rating</div>
+                  <div className={`mt-1 text-base font-extrabold ${ratingInfo?.textCls ?? "text-[#667085]"}`}>
+                    {ratingInfo?.rating ?? "Pending"}
                   </div>
                 </div>
                 <div className="p-4 text-center">
-                  <div className="text-xs font-bold text-[#667085] uppercase tracking-wider">Proctor Validation</div>
-                  <div className="mt-1 text-xs sm:text-sm font-semibold text-[#0A6B0A]">
-                    Certified ✓ · CCIS Evaluation
+                  <div className="text-xs font-bold text-[#667085] uppercase tracking-wider">Status</div>
+                  <div className="mt-1 text-xs sm:text-sm font-semibold text-[#344054]">
+                    {fs?.status === "confirmed" || fs?.status === "overridden" ? "Proctor confirmed" : "Pending review"}
                   </div>
                 </div>
               </div>
             </div>
+
+            <section className="rounded-2xl border border-[#E4E7EE] bg-white p-5 shadow-xs sm:p-6" aria-labelledby="database-itemized-heading">
+              <h3 id="database-itemized-heading" className="text-sm font-bold text-[#1D2433] sm:text-base">
+                Criteria and itemized points
+              </h3>
+              <p className="mt-1 text-xs text-[#667085]">
+                Recorded criterion points are shown when they add up to the confirmed score.
+              </p>
+              {itemizedScores ? (
+                <div className="mt-4">
+                  <dl className="divide-y divide-[#E4E7EE] border-y border-[#E4E7EE]">
+                    {itemizedScores.map(({ criterion, points }) => (
+                      <div key={criterion} className="flex items-center justify-between gap-4 py-3 text-sm">
+                        <dt className="text-[#344054]">{criterion}</dt>
+                        <dd className="shrink-0 font-mono font-semibold tabular-nums text-[#1D2433]">{points.toFixed(1)} pts</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <div className="flex items-center justify-between gap-4 pt-3 text-sm font-bold text-[#1D2433]">
+                    <span>Overall score</span>
+                    <span className="font-mono tabular-nums">{Number(fs?.final_score).toFixed(1)} / {dbMax.toFixed(0)} pts</span>
+                  </div>
+                </div>
+              ) : (
+                <p className="mt-4 text-sm text-[#667085]">
+                  Itemized criterion points are unavailable for this final score. The overall score is shown above when available.
+                </p>
+              )}
+            </section>
 
             {/* Evaluator Feedback */}
             {ai?.feedback && (
               <div className="rounded-2xl border border-[#2A4AA8]/20 bg-white p-5 sm:p-6 shadow-xs space-y-3">
                 <div className="flex items-center gap-2 text-sm font-bold text-[#1D2433]">
                   <Sparkles size={16} className="text-[#2A4AA8]" />
-                  <span>Comprehensive Evaluator Assessment</span>
+                  <span>Evaluator Feedback</span>
                 </div>
                 <blockquote className="rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-4 text-xs sm:text-sm leading-relaxed text-[#1D2433]">
                   {ai.feedback}
                 </blockquote>
                 {fs?.faculty_feedback && (
                   <div className="rounded-xl bg-[#EFF6FF] border border-[#2A4AA8]/20 p-3.5 text-xs text-[#1E3576]">
-                    <span className="font-bold">Official Proctor Note: </span>
+                    <span className="font-bold">Proctor Note: </span>
                     {fs.faculty_feedback}
                   </div>
                 )}
@@ -268,13 +282,13 @@ export default function ResultsDatabase() {
               <div className="rounded-2xl border border-[#E4E7EE] bg-white shadow-xs overflow-hidden">
                 <button
                   onClick={() => setOpenAccordion((v) => !v)}
-                  className="flex w-full items-center justify-between p-4 sm:px-6 sm:py-4 text-left hover:bg-[#F6F7FB] transition-colors cursor-pointer">
-                  <div className="flex flex-wrap items-center gap-2">
+                  className="flex min-h-[48px] w-full items-center justify-between p-4 sm:px-6 sm:py-4 text-left hover:bg-[#F6F7FB] transition-colors cursor-pointer">
+                  <div className="flex flex-wrap items-center gap-2 tabular-nums">
                     <span className="text-xs sm:text-sm font-bold text-[#1D2433]">
-                      Practical Schema &amp; Query Verification Results
+                      Schema &amp; Query Checks
                     </span>
                     <span className="rounded-full bg-[#0A6B0A]/10 px-2.5 py-0.5 text-xs font-bold text-[#0A6B0A]">
-                      {checks.filter((c) => c.status === "passed").length} of {checks.length} Verified
+                      {checks.filter((c) => c.status === "passed").length} of {checks.length} Passed
                     </span>
                   </div>
                   <ChevronDown
@@ -286,7 +300,7 @@ export default function ResultsDatabase() {
                 </button>
 
                 {openAccordion && (
-                  <div className="border-t border-[#E4E7EE]">
+                  <div className="border-t border-[#E4E7EE] overflow-x-auto">
                     <table className="w-full text-left text-xs sm:text-sm">
                       <thead>
                         <tr className="border-b border-[#E4E7EE] bg-[#F6F7FB] text-xs font-semibold text-[#667085] uppercase tracking-wider">
@@ -325,10 +339,10 @@ export default function ResultsDatabase() {
                                 ? Object.entries(check.details)
                                     .map(([k, v]) => `${k}: ${v}`)
                                     .join(" · ")
-                                : "—"}
+                                : "-"}
                             </td>
-                            <td className="px-4 py-3 sm:px-6 text-right font-mono font-bold text-[#1D2433]">
-                              {check.score != null ? `+${check.score}` : "—"}
+                            <td className="px-4 py-3 sm:px-6 text-right font-mono font-bold text-[#1D2433] tabular-nums">
+                              {check.score != null ? `+${check.score}` : "-"}
                             </td>
                           </tr>
                         ))}

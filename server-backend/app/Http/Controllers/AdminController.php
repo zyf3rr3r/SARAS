@@ -26,7 +26,7 @@ class AdminController extends Controller
             if ($action === 'submissions') {
                 $query->where('action', 'like', '%submission%');
             } elseif ($action === 'evaluations') {
-                $query->whereIn('action', ['faculty_review', 'confirm_score', 'run_ai_assessment', 'run_checks']);
+                $query->whereIn('action', ['faculty_review', 'confirm_score', 'proctor_validation', 'proctor_review_update', 'run_ai_assessment', 'run_checks']);
             } elseif ($action === 'exports') {
                 $query->whereIn('action', ['export_pdf', 'export_exam_roster_pdf', 'export_door_signage_pdf', 'export']);
             } elseif ($action === 'security') {
@@ -55,7 +55,7 @@ class AdminController extends Controller
         // Compute summary KPIs
         $totalEvents = AuditLog::count();
         $submissionEvents = AuditLog::where('action', 'like', '%submission%')->count();
-        $evalEvents = AuditLog::whereIn('action', ['faculty_review', 'confirm_score'])->count();
+        $evalEvents = AuditLog::whereIn('action', ['faculty_review', 'confirm_score', 'proctor_validation', 'proctor_review_update'])->count();
         $exportEvents = AuditLog::where('action', 'like', '%export%')->count();
 
         return response()->json([

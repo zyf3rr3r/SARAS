@@ -30,6 +30,13 @@ export const removeToken = (): void => {
   localStorage.removeItem(REFRESH_TOKEN_KEY);
 };
 
+const endReplacedSession = (): void => {
+  removeToken();
+  removeAssessmentSessionToken();
+  localStorage.removeItem('saras_user');
+  window.dispatchEvent(new Event('saras:session-replaced'));
+};
+
 // ── Axios instance ─────────────────────────────────────────────────────────
 const api: AxiosInstance = axios.create({
   baseURL: API_BASE_URL,
@@ -88,6 +95,14 @@ api.interceptors.response.use(
       (path) => requestUrl === path || requestUrl.startsWith(`${path}/`),
     );
     const storedToken = getToken();
+    const sessionReplaced = (error.response?.data as { code?: string } | undefined)?.code === 'SESSION_REPLACED';
+
+    if (sessionReplaced) {
+      if (storedToken && originalRequest?.headers?.Authorization === `Bearer ${storedToken}`) {
+        endReplacedSession();
+      }
+      return Promise.reject(error);
+    }
 
     // Never refresh public auth calls or the refresh call itself. Intercepting
     // /auth/refresh's own 401 would queue it behind itself and deadlock every
@@ -128,15 +143,25 @@ api.interceptors.response.use(
             timeout: 10000,
           },
         );
+        if (getToken() !== storedToken) {
+          throw new Error('The active login changed while the token was refreshing.');
+        }
         setToken(data.access_token);
         processQueue(null, data.access_token);
         originalRequest.headers.Authorization = `Bearer ${data.access_token}`;
         return api(originalRequest);
       } catch (refreshError) {
         processQueue(refreshError, null);
-        removeToken();
-        if (window.location.pathname !== '/') {
-          window.location.href = '/';
+        if (getToken() !== storedToken) {
+          return Promise.reject(refreshError);
+        }
+        if ((refreshError as AxiosError<{ code?: string }>).response?.data?.code === 'SESSION_REPLACED') {
+          endReplacedSession();
+        } else {
+          removeToken();
+          if (window.location.pathname !== '/') {
+            window.location.href = '/';
+          }
         }
         return Promise.reject(refreshError);
       } finally {

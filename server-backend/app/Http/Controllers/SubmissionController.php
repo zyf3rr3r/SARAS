@@ -10,6 +10,7 @@ use App\Models\Rubric;
 use App\Models\Submission;
 use App\Models\SubmissionFile;
 use App\Support\ProctorAccess;
+use App\Support\ItemizedScores;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -27,12 +28,12 @@ class SubmissionController extends Controller
         return response()->json($submissions);
     }
 
-    public function store(Request $request)
+    public function store(Request $request, \App\Services\SubmissionUploadValidatorService $uploadValidator)
     {
         abort_unless(auth('api')->user()?->role === 'student', 403, 'Only students can submit assessment files.');
         $validator = Validator::make($request->all(), [
             'exam_id'    => 'required|exists:exams,id',
-            'skill_area' => 'required|in:word,spreadsheet,programming,database,web_development',
+            'skill_area' => 'required|string',
             'file'       => 'nullable|file|max:51200',
             'files'      => 'nullable|array',
             'files.*'    => 'file|max:51200',
@@ -81,23 +82,16 @@ class SubmissionController extends Controller
             $uploadFiles = [$request->file('file')];
         }
 
-        // 4. Validate file extensions
-        $validExts = [
-            'word'            => ['docx', 'doc'],
-            'spreadsheet'     => ['xlsx', 'xls', 'csv'],
-            'programming'     => ['c', 'java', 'py', 'cpp', 'cs', 'js', 'ts', 'zip'],
-            'database'        => ['sql', 'db', 'sqlite'],
-            'web_development' => ['html', 'htm', 'css', 'js', 'php', 'sql', 'txt', 'png', 'jpg', 'jpeg', 'svg'],
-        ];
-
-        $allowed = $validExts[$request->skill_area] ?? [];
-        foreach ($uploadFiles as $f) {
-            $ext = strtolower($f->getClientOriginalExtension());
-            if (!in_array($ext, $allowed)) {
-                return response()->json([
-                    'message' => "Invalid file format .{$ext} for " . strtoupper(str_replace('_', ' ', $request->skill_area)) . ". Expected: " . implode(', ', $allowed),
-                ], 422);
-            }
+        // 4. Validate official competency scope, container structure, size limits, and SHA-256 hash
+        $validation = $uploadValidator->validateSubmissionUpload(
+            (string) $request->skill_area,
+            $uploadFiles,
+            $skill?->programming_language
+        );
+        if (!$validation['valid']) {
+            return response()->json([
+                'message' => $validation['message'] ?? 'Uploaded file failed validation.',
+            ], 422);
         }
 
         $studentId = auth('api')->id();
@@ -131,18 +125,20 @@ class SubmissionController extends Controller
         }
 
         $customName = $request->input('file_name');
+        $hashes = $validation['hashes'] ?? [];
         foreach ($uploadFiles as $idx => $f) {
             $ext = strtolower($f->getClientOriginalExtension());
             $origName = (count($uploadFiles) === 1 && !empty($customName)) ? $customName : $f->getClientOriginalName();
             $path = $f->store('submissions/' . $submission->id, 'local');
 
             SubmissionFile::create([
-                'submission_id' => $submission->id,
-                'file_type'     => $ext,
-                'file_path'     => $path,
-                'original_name' => $origName,
-                'file_size'     => $f->getSize(),
-                'mime_type'     => $f->getMimeType(),
+                'submission_id'    => $submission->id,
+                'file_type'        => $ext,
+                'file_path'        => $path,
+                'original_name'    => $origName,
+                'file_size'        => $f->getSize(),
+                'mime_type'        => $f->getMimeType(),
+                'file_hash_sha256' => $hashes[$idx] ?? null,
             ]);
         }
 
@@ -326,6 +322,7 @@ class SubmissionController extends Controller
             'aiAssessment'        => $submission->aiAssessment,
             'finalScore'          => $submission->finalScore,
             'rubricCriteria'      => $rubricCriteria,
+            'itemizedScores'      => ItemizedScores::forFinalScore($submission->finalScore, $submission->aiAssessment),
         ];
 
         AuditLog::create([

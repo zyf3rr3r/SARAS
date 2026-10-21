@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\Exam;
+use App\Models\Room;
 use App\Models\RoomAssignment;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -88,9 +90,47 @@ class AdminUserManagementAndCsvTest extends TestCase
 
         $response->assertOk();
         $response->assertHeader('Content-Type', 'text/csv; charset=UTF-8');
-        $this->assertStringContainsString('student_id,student_name,section,room,time_slot,date,instructor', $response->streamedContent());
+        $this->assertStringContainsString('student_id,student_name,program,year_level,section,room,time_slot,date,instructor', $response->streamedContent());
         $this->assertStringContainsString('2022-01438', $response->streamedContent());
         $this->assertStringContainsString('Room 301', $response->streamedContent());
+    }
+
+    public function test_room_assignment_import_stores_explicit_academic_fields_and_infers_legacy_sections(): void
+    {
+        $admin = $this->createAdmin();
+        $room = Room::create(['name' => 'Academic Filter Lab', 'capacity' => 20]);
+        $exam = Exam::create(['name' => 'Academic Filter Exam', 'code' => 'FILTER-1', 'status' => 'active']);
+        $csvContent = implode("\n", [
+            'student_id,student_name,program,year_level,section',
+            'S-EXPLICIT,Explicit Student,BSCS,2,BSCS 2-A',
+            'S-LEGACY,Legacy Student,,,BLIS-3B',
+            'S-LEGACY-SPACE,Legacy Space Student,,,BSIT 4-A',
+            'S-BAD,Bad Student,BSED,5,BSED 5-A',
+        ]);
+
+        $response = $this->actingAs($admin, 'api')->post('/api/admin/room-assignments/upload', [
+            'file' => UploadedFile::fake()->createWithContent('assignments.csv', $csvContent),
+            'exam_id' => $exam->id,
+            'room_id' => $room->id,
+        ]);
+
+        $response->assertOk()->assertJsonPath('imported', 3)->assertJsonCount(1, 'warnings');
+        $this->assertDatabaseHas('room_assignments', [
+            'student_id' => 'S-EXPLICIT',
+            'program' => 'BSCS',
+            'year_level' => 2,
+        ]);
+        $this->assertDatabaseHas('room_assignments', [
+            'student_id' => 'S-LEGACY',
+            'program' => 'BLIS',
+            'year_level' => 3,
+        ]);
+        $this->assertDatabaseHas('room_assignments', [
+            'student_id' => 'S-LEGACY-SPACE',
+            'program' => 'BSIT',
+            'year_level' => 4,
+        ]);
+        $this->assertDatabaseMissing('room_assignments', ['student_id' => 'S-BAD']);
     }
 
     public function test_admin_can_bulk_import_users_via_csv(): void

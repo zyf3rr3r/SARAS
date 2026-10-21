@@ -83,7 +83,7 @@
             </p>
         </div>
         <div class="footer">
-            &copy; {{ date('Y') }} Saint Michael College of Caraga · CCIS Examination Committee<br>
+            SARAS · Developed by Group 8 · College of Computing and Information Sciences<br>
             Nasipit, Agusan del Norte, Philippines · PACUCOA Level II
         </div>
     </div>

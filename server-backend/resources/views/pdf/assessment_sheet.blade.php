@@ -272,8 +272,10 @@
     <!-- Official Score Banner -->
     @php
         $finalScoreVal = $finalScore->final_score ?? ($aiAssessment->score ?? 0);
-        $statusText = $finalScoreVal >= 85 ? 'PASSED (EXEMPLARY)' : ($finalScoreVal >= 75 ? 'PASSED (COMPETENT)' : 'CONDITIONAL / RETAKE');
-        $statusClass = $finalScoreVal >= 85 ? 'score-status-passed' : ($finalScoreVal >= 75 ? 'score-status-passed' : 'score-status-conditional');
+        $maxPointsVal = ($finalScore && (float) ($finalScore->max_points ?? 0.0) > 0.0) ? (float) $finalScore->max_points : 100.0;
+        $pctVal = $maxPointsVal > 0 ? round(($finalScoreVal / $maxPointsVal) * 100.0, 1) : 0.0;
+        $statusText = $pctVal >= 85 ? 'PASSED (EXEMPLARY)' : ($pctVal >= 75 ? 'PASSED (COMPETENT)' : 'CONDITIONAL / RETAKE');
+        $statusClass = $pctVal >= 75 ? 'score-status-passed' : 'score-status-conditional';
     @endphp
 
     <table class="score-banner">
@@ -281,7 +283,8 @@
             <td style="width: 35%; padding-right: 8px;">
                 <div class="score-card">
                     <div style="font-size: 10px; font-weight: bold; color: #475569; text-transform: uppercase;">Official Revalida Score</div>
-                    <div class="score-big">{{ number_format($finalScoreVal, 1) }} / 100</div>
+                    <div class="score-big">{{ number_format($finalScoreVal, 1) }} / {{ number_format($maxPointsVal, 0) }}</div>
+                    <div style="font-size: 11px; font-weight: bold; color: #1e3a8a; margin-top: 2px;">{{ number_format($pctVal, 1) }}%</div>
                     <div class="{{ $statusClass }}">{{ $statusText }}</div>
                 </div>
             </td>
@@ -362,9 +365,32 @@
         </tbody>
     </table>
 
+    <div class="section-title" style="margin-top: 8px;">Recorded Criteria and Itemized Points</div>
+    @if($itemizedScores)
+        <table class="data-table">
+            <thead>
+                <tr><th>Criterion</th><th style="width: 25%; text-align: right;">Points earned</th></tr>
+            </thead>
+            <tbody>
+                @foreach($itemizedScores as $item)
+                    <tr>
+                        <td>{{ $item['criterion'] }}</td>
+                        <td style="text-align: right;">{{ number_format($item['points'], 1) }} pts</td>
+                    </tr>
+                @endforeach
+                <tr>
+                    <td><strong>Overall score</strong></td>
+                    <td style="text-align: right;"><strong>{{ number_format($finalScore->final_score, 1) }} / {{ number_format($maxPointsVal, 0) }} pts ({{ number_format($pctVal, 1) }}%)</strong></td>
+                </tr>
+            </tbody>
+        </table>
+    @else
+        <p style="font-size: 9px; color: #64748b;">Itemized criterion points are unavailable for this final score.</p>
+    @endif
+
     <!-- Rubric Criteria Breakdown -->
     @if(!empty($rubricCriteria) && $rubricCriteria->isNotEmpty())
-        <div class="section-title" style="margin-top: 8px;">2. Competency Rubric Criteria Breakdown</div>
+        <div class="section-title" style="margin-top: 8px;">2. Competency Rubric Criteria and Maximum Points</div>
         <table class="data-table">
             <thead>
                 <tr>
@@ -423,7 +449,7 @@
     </table>
 
     <div class="footer">
-        SARAS Automated Revalida System · St. Michael College of Caraga CCIS · Document ID: SMCC-REV-{{ strtoupper($submission->skill_area) }}-{{ $submission->id }}-{{ now()->format('Ymd') }} · Valid for institutional records.
+        SARAS · Developed by Group 8 · College of Computing and Information Sciences · Document ID: SMCC-REV-{{ strtoupper($submission->skill_area) }}-{{ $submission->id }}-{{ now()->format('Ymd') }} · Valid for institutional records.
     </div>
 
 </body>

@@ -225,7 +225,7 @@
     </table>
 
     <div class="footer">
-        SARAS Automated Revalida System · St. Michael College of Caraga CCIS · Room Code: SMCC-ROOM-{{ $room->id ?? 1 }}-{{ now()->format('Ymd') }}
+        SARAS · Developed by Group 8 · College of Computing and Information Sciences · Room Code: SMCC-ROOM-{{ $room->id ?? 1 }}-{{ now()->format('Ymd') }}
     </div>
 
 </body>

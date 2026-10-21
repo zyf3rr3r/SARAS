@@ -39,7 +39,7 @@
             <p style="margin-top:20px;">If you did not request a password reset, you can safely ignore this email. Your password will not be changed.</p>
         </div>
         <div class="footer">
-            &copy; {{ date('Y') }} Saint Michael College of Caraga · CCIS Department<br>
+            SARAS · Developed by Group 8 · College of Computing and Information Sciences<br>
             Nasipit, Agusan del Norte · Lux Mundi · Sal Terrae
         </div>
     </div>

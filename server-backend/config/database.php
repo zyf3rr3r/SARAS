@@ -82,6 +82,24 @@ return [
             ]) : [],
         ],
 
+        'eval_mariadb' => [
+            'driver' => 'mysql',
+            'host' => env('EVAL_DB_HOST', '127.0.0.1'),
+            'port' => env('EVAL_DB_PORT', '3307'),
+            'database' => null,
+            'username' => env('EVAL_DB_ROOT_USER', 'root'),
+            'password' => env('EVAL_DB_ROOT_PASSWORD', 'saras_eval_root_secret'),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'strict' => true,
+            'engine' => null,
+            'options' => [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_TIMEOUT => 5,
+            ],
+        ],
+
         'pgsql' => [
             'driver' => 'pgsql',
             'url' => env('DB_URL'),

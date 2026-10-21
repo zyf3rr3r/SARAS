@@ -152,23 +152,28 @@ class Judge0Service
     public function runTestCases(string $sourceCode, string $language, array $testCases): array
     {
         if (empty($testCases)) {
-            // Default execution check if no test cases defined
             $exec = $this->execute($sourceCode, $language);
+            $sandboxOffline = !$exec['success'];
             $passed = $exec['success'] && ($exec['status_id'] ?? 0) === 3;
             return [
-                'total_tests'   => 1,
-                'passed_tests'  => $passed ? 1 : 0,
-                'pass_rate'     => $passed ? 100.0 : 0.0,
-                'total_points'  => 10.0,
-                'earned_points' => $passed ? 10.0 : 0.0,
-                'results'       => [
+                'total_tests'     => 1,
+                'passed_tests'    => $passed ? 1 : 0,
+                'pass_rate'       => $passed ? 100.0 : 0.0,
+                'total_points'    => 10.0,
+                'earned_points'   => $passed ? 10.0 : 0.0,
+                'sandbox_offline' => $sandboxOffline,
+                'results'         => [
                     [
                         'test_case_id'    => null,
                         'description'     => 'Default execution validation',
                         'passed'          => $passed,
-                        'status'          => $exec['status'] ?? ($passed ? 'Accepted' : 'Failed'),
+                        'status'          => $sandboxOffline
+                            ? 'Not Executed (Sandbox Offline)'
+                            : ($exec['status'] ?? ($passed ? 'Accepted' : 'Failed')),
                         'execution_time'  => $exec['time'] ?? null,
-                        'actual_output'   => $exec['stdout'] ?? '',
+                        'actual_output'   => $sandboxOffline
+                            ? 'Test not run: execution sandbox offline; runtime test cases require the sandbox'
+                            : ($exec['stdout'] ?? ''),
                         'expected_output' => '',
                         'stderr'          => $exec['stderr'] ?? '',
                         'is_hidden'       => false,
@@ -181,7 +186,6 @@ class Judge0Service
         $passedTests = 0;
         $totalPoints = 0;
         $earnedPoints = 0;
-        $localSyntax = null;
         $sandboxOffline = false;
 
         foreach ($testCases as $index => $tc) {
@@ -219,38 +223,22 @@ class Judge0Service
                     'earned_points'   => $passed ? $points : 0,
                 ];
             } else {
-                // Judge0 unreachable: the first case becomes a real local syntax
-                // check; the rest are honestly reported as never executed.
+                // Sandbox unavailability must never produce a passing functional test result.
                 $sandboxOffline = true;
-                if ($localSyntax === null) {
-                    $localSyntax = $this->localSyntaxCheck($sourceCode, $language);
-                }
-
-                $isSyntaxRepresentative = $index === 0;
-                $passed = $isSyntaxRepresentative && $localSyntax['passed'];
-
-                if ($passed) {
-                    $passedTests++;
-                    $earnedPoints += $points;
-                }
 
                 $results[] = [
                     'test_case_id'    => $tc['id'] ?? ($index + 1),
                     'description'     => $desc,
-                    'passed'          => $passed,
-                    'status'          => $isSyntaxRepresentative
-                        ? ($localSyntax['passed'] ? 'Syntax Check Passed (Sandbox Offline)' : 'Syntax Check Failed (Sandbox Offline)')
-                        : 'Not Executed (Sandbox Offline)',
+                    'passed'          => false,
+                    'status'          => 'Not Executed (Sandbox Offline)',
                     'execution_time'  => null,
                     'input'           => $isHidden ? '[Hidden]' : $input,
                     'expected_output' => $isHidden ? '[Hidden]' : $expected,
-                    'actual_output'   => $isSyntaxRepresentative
-                        ? ($localSyntax['message'] !== '' ? $localSyntax['message'] : 'Syntax check completed locally')
-                        : 'Test not run: execution sandbox offline; runtime test cases require the sandbox',
+                    'actual_output'   => 'Test not run: execution sandbox offline; runtime test cases require the sandbox',
                     'stderr'          => '',
                     'is_hidden'       => $isHidden,
                     'points'          => $points,
-                    'earned_points'   => $passed ? $points : 0,
+                    'earned_points'   => 0.0,
                 ];
             }
         }
@@ -259,13 +247,13 @@ class Judge0Service
         $passRate = $totalCount > 0 ? round(($passedTests / $totalCount) * 100, 1) : 0;
 
         return [
-            'total_tests'   => $totalCount,
-            'passed_tests'  => $passedTests,
-            'pass_rate'     => $passRate,
-            'total_points'  => $totalPoints,
-            'earned_points' => (float) $earnedPoints,
+            'total_tests'     => $totalCount,
+            'passed_tests'    => $passedTests,
+            'pass_rate'       => $passRate,
+            'total_points'    => $totalPoints,
+            'earned_points'   => (float) $earnedPoints,
             'sandbox_offline' => $sandboxOffline,
-            'results'       => $results,
+            'results'         => $results,
         ];
     }
 

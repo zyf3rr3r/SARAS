@@ -8,8 +8,11 @@ use App\Models\FinalScore;
 use App\Models\RevalidaCycle;
 use App\Models\Room;
 use App\Models\RoomAssignment;
+use App\Models\Rubric;
+use App\Models\RubricCriterion;
 use App\Models\StudentRevalidaAssignment;
 use App\Models\Submission;
+use App\Models\SubmissionFile;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -83,9 +86,9 @@ class OfficialResultIntegrityTest extends TestCase
         $this->assertFalse((bool) $secondScore->fresh()->is_released);
     }
 
-    public function test_administrator_is_denied_score_confirmation_and_release(): void
+    public function test_administrator_can_confirm_score_and_release_official_results(): void
     {
-        $scope = $this->scope('ADMIN-DENIED', ['word']);
+        $scope = $this->scope('ADMIN-ALLOWED', ['word']);
         $admin = $this->user('admin', 'academic-admin@saras.test');
         $submission = Submission::create([
             'student_id' => $scope['student']->id,
@@ -93,6 +96,13 @@ class OfficialResultIntegrityTest extends TestCase
             'skill_area' => 'word',
             'status' => 'provisional',
             'submitted_at' => now(),
+        ]);
+        SubmissionFile::create([
+            'submission_id' => $submission->id,
+            'file_name'     => 'document.docx',
+            'file_path'     => 'submissions/' . $submission->id . '/document.docx',
+            'file_type'     => 'docx',
+            'file_size'     => 1024,
         ]);
         FinalScore::create([
             'submission_id' => $submission->id,
@@ -102,30 +112,23 @@ class OfficialResultIntegrityTest extends TestCase
 
         $this->actingAs($admin, 'api')
             ->postJson("/api/submissions/{$submission->id}/run-checks")
-            ->assertForbidden();
+            ->assertOk();
 
-        $this->postJson("/api/submissions/{$submission->id}/run-ai-assessment")
-            ->assertForbidden();
-
-        $this->postJson("/api/submissions/{$submission->id}/grade")
-            ->assertForbidden();
-
-        $this->actingAs($admin, 'api')
-            ->postJson("/api/proctor/submissions/{$submission->id}/review", [
-                'faculty_score' => 82,
-                'feedback' => 'Administrative scoring must be denied.',
-            ])
-            ->assertForbidden();
-
-        $this->postJson("/api/submissions/{$submission->id}/confirm-score", [
-            'faculty_score' => 82,
-            'feedback' => 'Administrative confirmation must be denied.',
-        ])->assertForbidden();
+        $this->postJson("/api/proctor/submissions/{$submission->id}/review", [
+            'faculty_score' => 88,
+            'feedback' => 'Confirmed by Administrator.',
+            'remark' => 'Adjusted after reviewing the submitted work.',
+        ])
+            ->assertOk()
+            ->assertJsonPath('final_score.status', 'confirmed')
+            ->assertJsonPath('final_score.final_score', 88);
 
         $this->postJson(
             "/api/proctor/students/{$scope['student']->id}/release",
             $this->scopePayload($scope)
-        )->assertForbidden();
+        )
+            ->assertOk()
+            ->assertJsonPath('released_count', 1);
     }
 
     public function test_authorized_proctor_can_confirm_without_automatic_release(): void
@@ -138,6 +141,13 @@ class OfficialResultIntegrityTest extends TestCase
             'status' => 'provisional',
             'submitted_at' => now(),
         ]);
+        SubmissionFile::create([
+            'submission_id' => $submission->id,
+            'file_name'     => 'document.docx',
+            'file_path'     => 'submissions/' . $submission->id . '/document.docx',
+            'file_type'     => 'docx',
+            'file_size'     => 1024,
+        ]);
         $score = FinalScore::create([
             'submission_id' => $submission->id,
             'ai_score' => 80,
@@ -148,6 +158,7 @@ class OfficialResultIntegrityTest extends TestCase
             ->postJson("/api/proctor/submissions/{$submission->id}/review", [
                 'faculty_score' => 87,
                 'feedback' => 'Confirmed by the assigned Proctor.',
+                'remark' => 'Adjusted after reviewing the submitted work.',
                 'release_result' => true,
             ])
             ->assertOk()
@@ -213,6 +224,103 @@ class OfficialResultIntegrityTest extends TestCase
         $this->assertTrue((bool) $score->fresh()->is_released);
     }
 
+    public function test_exam_ranking_uses_released_equal_skill_averages_and_roster_scoped_competition_ranks(): void
+    {
+        $scope = $this->scope('RANK', ['word', 'database']);
+        $this->confirmedScore($scope, 'word', 90, true);
+        $this->confirmedScore($scope, 'database', 80, true);
+
+        $otherProctor = $this->user('proctor', 'rank-other-proctor@saras.test');
+        $peer = $this->user('student', 'rank-peer@saras.test', 'S-RANK-PEER');
+        $peerScope = $this->assignedCandidate($scope, $peer, $otherProctor);
+        $this->confirmedScore($peerScope, 'word', 85, true);
+        $this->confirmedScore($peerScope, 'database', 85, true);
+
+        $rounded = $this->user('student', 'rank-rounded@saras.test', 'S-RANK-ROUNDED');
+        $roundedScope = $this->assignedCandidate($scope, $rounded, $scope['proctor']);
+        $this->confirmedScore($roundedScope, 'word', 80, true);
+        $this->confirmedScore($roundedScope, 'database', 80.01, true);
+
+        $lower = $this->user('student', 'rank-lower@saras.test', 'S-RANK-LOWER');
+        $lowerScope = $this->assignedCandidate($scope, $lower, $scope['proctor']);
+        $this->confirmedScore($lowerScope, 'word', 70, true);
+        $this->confirmedScore($lowerScope, 'database', 70, true);
+
+        $incomplete = $this->user('student', 'rank-incomplete@saras.test', 'S-RANK-INCOMPLETE');
+        $incompleteScope = $this->assignedCandidate($scope, $incomplete, $scope['proctor']);
+        $this->confirmedScore($incompleteScope, 'word', 99, true);
+
+        $unreleased = $this->user('student', 'rank-unreleased@saras.test', 'S-RANK-UNRELEASED');
+        $unreleasedScope = $this->assignedCandidate($scope, $unreleased, $scope['proctor']);
+        $this->confirmedScore($unreleasedScope, 'word', 98, true);
+        $this->confirmedScore($unreleasedScope, 'database', 98, false);
+
+        $otherExam = $this->scope('RANK-OTHER-EXAM', ['word', 'database']);
+        $this->confirmedScore($otherExam, 'word', 99, true);
+        $this->confirmedScore($otherExam, 'database', 99, true);
+
+        $url = "/api/analytics/exam/{$scope['exam']->id}/ranking";
+        $this->actingAs($scope['admin'], 'api')->getJson($url)
+            ->assertOk()
+            ->assertJsonPath('eligible_count', 4)
+            ->assertJsonPath('ranking.0.student_id', $scope['student']->id)
+            ->assertJsonPath('ranking.0.rank', 1)
+            ->assertJsonPath('ranking.0.overall_average', 85)
+            ->assertJsonPath('ranking.0.competency_count', 2)
+            ->assertJsonPath('ranking.1.student_id', $peer->id)
+            ->assertJsonPath('ranking.1.rank', 1)
+            ->assertJsonPath('ranking.2.rank', 3)
+            ->assertJsonPath('ranking.2.overall_average', 80.01)
+            ->assertJsonPath('ranking.3.rank', 4);
+
+        $this->actingAs($scope['proctor'], 'api')->getJson($url)
+            ->assertOk()->assertJsonPath('eligible_count', 3)
+            ->assertJsonPath('ranking.0.rank', 1)
+            ->assertJsonPath('ranking.1.rank', 2)
+            ->assertJsonPath('ranking.2.rank', 3);
+        $this->actingAs($otherProctor, 'api')->getJson($url)
+            ->assertOk()->assertJsonPath('eligible_count', 1)
+            ->assertJsonPath('ranking.0.rank', 1)
+            ->assertJsonPath('ranking.0.student_id', $peer->id);
+        $this->actingAs($scope['student'], 'api')->getJson($url)->assertForbidden();
+        $this->actingAs($scope['admin'], 'api')
+            ->getJson("/api/analytics/exam/{$otherExam['exam']->id}/ranking")
+            ->assertOk()->assertJsonPath('eligible_count', 1)
+            ->assertJsonPath('ranking.0.overall_average', 99);
+    }
+
+    public function test_exam_ranking_is_empty_until_results_are_released_and_denies_unassigned_proctors(): void
+    {
+        $scope = $this->scope('RANK-EMPTY', ['word']);
+        $url = "/api/analytics/exam/{$scope['exam']->id}/ranking";
+
+        $this->actingAs($scope['proctor'], 'api')->getJson($url)
+            ->assertOk()->assertJsonPath('eligible_count', 0)->assertJsonCount(0, 'ranking');
+        $this->actingAs($this->user('proctor', 'rank-unassigned@saras.test'), 'api')
+            ->getJson($url)->assertForbidden();
+    }
+
+    private function assignedCandidate(array $scope, User $student, User $proctor): array
+    {
+        StudentRevalidaAssignment::create([
+            'student_id' => $student->id,
+            'revalida_cycle_id' => $scope['cycle']->id,
+            'status' => 'assigned',
+            'assigned_by' => $scope['admin']->id,
+        ]);
+        RoomAssignment::create([
+            'student_id' => $student->student_id,
+            'student_name' => $student->name,
+            'exam_id' => $scope['exam']->id,
+            'student_user_id' => $student->id,
+            'proctor_user_id' => $proctor->id,
+            'room_id' => $scope['room']->id,
+            'seat_number' => 'PC-02',
+        ]);
+
+        return array_merge($scope, ['student' => $student, 'proctor' => $proctor]);
+    }
+
     private function scope(
         string $suffix,
         array $skills,
@@ -234,12 +342,25 @@ class OfficialResultIntegrityTest extends TestCase
             'status' => 'active',
             'created_by' => $admin->id,
         ]);
+        $rubric = Rubric::create([
+            'exam_id' => $exam->id,
+            'title'   => 'Standard Rubric ' . $suffix,
+            'status'  => 'approved',
+        ]);
         foreach ($skills as $skill) {
             ExamSkill::create([
                 'exam_id' => $exam->id,
                 'skill_type' => $skill,
                 'task_description' => ucfirst($skill) . ' task',
                 'enabled' => true,
+            ]);
+            RubricCriterion::create([
+                'rubric_id'      => $rubric->id,
+                'skill_type'     => $skill,
+                'criterion_code' => strtoupper(substr($skill, 0, 3)) . '-01',
+                'criteria'       => ucfirst($skill) . ' reference criterion',
+                'max_points'     => 100.0,
+                'eval_type'      => 'deterministic',
             ]);
         }
 
@@ -271,6 +392,14 @@ class OfficialResultIntegrityTest extends TestCase
             'skill_area' => $skill,
             'status' => 'graded',
             'submitted_at' => now(),
+        ]);
+
+        SubmissionFile::create([
+            'submission_id' => $submission->id,
+            'file_name'     => 'reference.' . ($skill === 'word' ? 'docx' : 'sql'),
+            'file_path'     => 'submissions/' . $submission->id . '/file.bin',
+            'file_type'     => 'bin',
+            'file_size'     => 1024,
         ]);
 
         return FinalScore::create([

@@ -1,5 +1,5 @@
 /**
- * Rubrics.tsx — C3 Rubric & Deterministic Checker Configuration.
+ * Rubrics.tsx: C3 Rubric & Deterministic Checker Configuration.
  * Institutional authoring workstation for competence criteria,
  * Judge0 test suites, and multi-domain deterministic assertions.
  */
@@ -58,6 +58,8 @@ export default function RubricConfig() {
   const [templates, setTemplates] = useState<any[]>([]);
   const [rows, setRows] = useState<CriterionRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [reloadKey, setReloadKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [creating, setCreating] = useState(false);
 
@@ -66,9 +68,11 @@ export default function RubricConfig() {
 
   // Load exams and templates on mount
   useEffect(() => {
+    setLoading(true);
+    setLoadError("");
     Promise.all([
-      examsApi.list().catch(() => ({ data: [] })),
-      rubricsApi.templates().catch(() => ({ data: [] })),
+      examsApi.list(),
+      rubricsApi.templates(),
     ])
       .then(([examsRes, tmplRes]) => {
         const list = Array.isArray(examsRes.data)
@@ -82,8 +86,9 @@ export default function RubricConfig() {
         const tmpls = Array.isArray(tmplRes.data) ? tmplRes.data : [];
         setTemplates(tmpls);
       })
+      .catch(() => setLoadError("Rubrics and exams could not be loaded. Check your connection and try again."))
       .finally(() => setLoading(false));
-  }, []);
+  }, [reloadKey]);
 
   // Load rubrics when exam changes
   useEffect(() => {
@@ -108,8 +113,9 @@ export default function RubricConfig() {
       })
       .catch(() => {
         setRows([]);
+        setLoadError("Rubric criteria could not be loaded. Try again.");
       });
-  }, [selectedExamId]);
+  }, [selectedExamId, reloadKey]);
 
   // Filter criteria when skill tab or selected rubric changes
   useEffect(() => {
@@ -214,7 +220,7 @@ export default function RubricConfig() {
     try {
       const { data } = await rubricApi.create({
         exam_id: selectedExamId,
-        name: `CCIS Revalida Rubric — Exam #${selectedExamId}`,
+        name: `CCIS Revalida Rubric: Exam #${selectedExamId}`,
       });
       const newRubric = data as any;
       setRubrics(prev => [newRubric, ...prev]);
@@ -274,7 +280,7 @@ export default function RubricConfig() {
 
   if (loading) {
     return (
-      <AppShell role="proctor" title="Rubric Configuration">
+      <AppShell title="Rubric Configuration">
         <div className="flex h-64 items-center justify-center gap-2.5 text-[#64748B]">
           <Loader2 size={20} className="animate-spin text-[#2A4AA8]" />
           <span className="text-sm font-medium">Loading rubrics and evaluation criteria...</span>
@@ -283,22 +289,24 @@ export default function RubricConfig() {
     );
   }
 
+  if (loadError) return <AppShell title="Rubric Configuration"><div role="alert" className="rounded-xl border border-[#D92D20]/30 bg-[#FEE2E2] p-5 text-sm text-[#7A271A]">{loadError} <button type="button" onClick={() => setReloadKey(key => key + 1)} className="ml-2 min-h-11 font-semibold underline underline-offset-4">Try again</button></div></AppShell>;
+
   return (
-    <AppShell role="proctor" title="Rubric & Deterministic Checker Configuration">
+    <AppShell title="Rubric Configuration">
       <div className="space-y-6">
         {/* Top bar: Exam Selector & Skill Area Tabs */}
         <div className="rounded-2xl border border-[#2A4AA8]/40 bg-gradient-to-br from-[#1E3576] via-[#1B3270] to-[#2A4AA8] p-5 sm:p-6 shadow-sm text-white space-y-4 min-w-0 w-full max-w-full">
-          {/* Top Row: Exam Cycle Selectors & Workstation Tag */}
+          {/* Top Row: Exam Cycle Selectors */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 min-w-0">
             <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1">
               <label className="text-xs font-bold uppercase tracking-wider text-white/80 shrink-0">
-                Exam Cycle:
+                Exam:
               </label>
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <select
                   value={selectedExamId ?? ""}
                   onChange={e => setSelectedExamId(Number(e.target.value))}
-                  className="h-10 w-full sm:w-auto min-w-[200px] max-w-sm truncate rounded-xl border border-white/20 bg-white/10 px-3.5 text-xs font-bold text-white shadow-2xs outline-none transition-colors focus:border-[#F5D000] focus:ring-1 focus:ring-[#F5D000] cursor-pointer backdrop-blur-xs"
+                  className="h-11 w-full sm:w-auto min-w-[200px] max-w-sm truncate rounded-xl border border-white/20 bg-white/10 px-3.5 text-xs font-bold text-white shadow-2xs outline-none transition-colors focus:border-[#F5D000] focus:ring-1 focus:ring-[#F5D000] cursor-pointer backdrop-blur-xs"
                 >
                   {exams.length === 0 && <option className="bg-[#1E3576] text-white">No exams available</option>}
                   {exams.map(ex => (
@@ -312,7 +320,7 @@ export default function RubricConfig() {
                   <select
                     value={selectedRubricId ?? ""}
                     onChange={e => setSelectedRubricId(Number(e.target.value))}
-                    className="h-10 w-full sm:w-auto min-w-[180px] max-w-sm truncate rounded-xl border border-white/20 bg-white/10 px-3.5 text-xs font-bold text-white shadow-2xs outline-none transition-colors focus:border-[#F5D000] focus:ring-1 focus:ring-[#F5D000] cursor-pointer backdrop-blur-xs"
+                    className="h-11 w-full sm:w-auto min-w-[180px] max-w-sm truncate rounded-xl border border-white/20 bg-white/10 px-3.5 text-xs font-bold text-white shadow-2xs outline-none transition-colors focus:border-[#F5D000] focus:ring-1 focus:ring-[#F5D000] cursor-pointer backdrop-blur-xs"
                   >
                     {rubrics.map(r => (
                       <option key={r.id} value={r.id} className="bg-[#1E3576] text-white">
@@ -323,18 +331,13 @@ export default function RubricConfig() {
                 )}
               </div>
             </div>
-
-            <div className="hidden lg:flex items-center gap-2 text-xs font-semibold text-white/85 shrink-0">
-              <span className="h-2 w-2 rounded-full bg-[#34D399]" />
-              <span>Rubric &amp; Checker Workstation</span>
-            </div>
           </div>
 
           {/* Bottom Row: Dedicated Competency Domain Switcher */}
           <div className="border-t border-white/15 pt-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-xs font-bold text-white/90 shrink-0">
               <Layers size={14} className="text-[#93C5FD]" />
-              <span>Competency Domain:</span>
+              <span>Skill Domain:</span>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 p-1 shadow-2xs backdrop-blur-xs w-full md:w-auto">
@@ -345,7 +348,7 @@ export default function RubricConfig() {
                     key={t.id}
                     type="button"
                     onClick={() => setActiveSkill(t.id)}
-                    className={`inline-flex min-h-[38px] items-center gap-2 rounded-lg px-3 sm:px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer select-none ${
+                    className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-3 sm:px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer select-none ${
                       isActive
                         ? "bg-white text-[#1E3576] shadow-xs font-bold"
                         : "text-white/80 hover:text-white hover:bg-white/10"
@@ -366,21 +369,21 @@ export default function RubricConfig() {
 
         {/* No rubric state */}
         {!selectedRubricId && (
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#CBD5E1] bg-white py-16 text-center shadow-xs">
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#CBD5E1] bg-white py-16 px-4 text-center shadow-xs">
             <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#2A4AA8]/10 text-[#2A4AA8] mb-3">
               <FlaskConical size={24} />
             </div>
-            <h3 className="text-base font-bold text-[#1D2433]">No Rubric Found for Exam Cycle</h3>
+            <h3 className="text-base font-bold text-[#1D2433]">No Rubric for This Exam</h3>
             <p className="text-xs text-[#64748B] max-w-md mt-1">
-              Initialize an official assessment rubric to configure deterministic rules and programming test suites.
+              Create a rubric to configure grading criteria and automated checks.
             </p>
             <button
               onClick={handleCreateRubric}
               disabled={creating || !selectedExamId}
-              className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#2A4AA8] px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors"
+              className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#2A4AA8] px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors"
             >
               {creating ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
-              <span>Initialize Exam Rubric</span>
+              <span>Create Exam Rubric</span>
             </button>
           </div>
         )}
@@ -388,13 +391,13 @@ export default function RubricConfig() {
         {selectedRubricId && (
           <div className="grid gap-6 xl:grid-cols-12">
             {/* Left/Main Column (8 cols): Criteria Builder & Assertion Editors */}
-            <div className="space-y-4 xl:col-span-8">
+            <div className="space-y-4 xl:col-span-8 min-w-0">
               {/* Quick Preset Templates Bar */}
               {templates.filter(t => t.skill_type === activeSkill).length > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2A4AA8]/20 bg-[#2A4AA8]/5 p-4">
                   <div className="flex items-center gap-2 text-xs font-bold text-[#2A4AA8]">
                     <Sparkles size={16} />
-                    <span>Preset Rubric Available:</span>
+                    <span>Preset Templates:</span>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {templates
@@ -403,7 +406,7 @@ export default function RubricConfig() {
                         <button
                           key={tmpl.id}
                           onClick={() => handleApplyTemplate(tmpl)}
-                          className="rounded-lg border border-[#2A4AA8]/30 bg-white px-3 py-1 text-xs font-semibold text-[#2A4AA8] shadow-xs hover:bg-[#2A4AA8] hover:text-white transition-colors"
+                          className="min-h-[40px] rounded-lg border border-[#2A4AA8]/30 bg-white px-3 py-1.5 text-xs font-semibold text-[#2A4AA8] shadow-xs hover:bg-[#2A4AA8] hover:text-white transition-colors"
                         >
                           Apply: {tmpl.name}
                         </button>
@@ -416,10 +419,10 @@ export default function RubricConfig() {
               {rows.map((r, i) => (
                 <div
                   key={i}
-                  className="rounded-2xl border border-[#E4E7EE] bg-white p-5 shadow-xs transition-colors hover:border-[#CBD5E1]"
+                  className="rounded-2xl border border-[#E4E7EE] bg-white p-4 sm:p-5 shadow-xs transition-colors hover:border-[#CBD5E1]"
                 >
                   <div className="flex items-start gap-3">
-                    <GripVertical size={16} className="mt-2.5 shrink-0 cursor-grab text-[#94A3B8]" />
+                    <GripVertical size={16} className="mt-3 shrink-0 cursor-grab text-[#94A3B8] hidden sm:block" />
 
                     <div className="min-w-0 flex-1 space-y-3">
                       {/* Header: Title + Eval Type Switcher + Delete */}
@@ -428,7 +431,7 @@ export default function RubricConfig() {
                           value={r.criteria}
                           onChange={e => update(i, { criteria: e.target.value })}
                           placeholder="Criterion Name..."
-                          className="h-9 min-w-56 flex-1 rounded-xl border border-transparent px-2.5 text-sm font-bold text-[#1D2433] hover:border-[#E4E7EE] focus:border-[#2A4AA8] focus:outline-none"
+                          className="h-10 min-w-[180px] flex-1 rounded-xl border border-transparent px-2.5 text-sm font-bold text-[#1D2433] hover:border-[#E4E7EE] focus:border-[#2A4AA8] focus:outline-none"
                         />
 
                         <div className="inline-flex rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-1">
@@ -436,7 +439,7 @@ export default function RubricConfig() {
                             const isSelected = r.eval_type === t;
                             const label =
                               t === "deterministic"
-                                ? "Deterministic"
+                                ? "Automated"
                                 : t === "ai_assisted"
                                 ? "AI-Assisted"
                                 : "Manual";
@@ -444,7 +447,7 @@ export default function RubricConfig() {
                               <button
                                 key={t}
                                 onClick={() => update(i, { eval_type: t })}
-                                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                                className={`min-h-[36px] rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
                                   isSelected
                                     ? t === "deterministic"
                                       ? "bg-[#0A6B0A] text-white shadow-xs"
@@ -462,7 +465,7 @@ export default function RubricConfig() {
 
                         <button
                           onClick={() => setRows(rs => rs.filter((_, j) => j !== i))}
-                          className="flex h-8 w-8 items-center justify-center rounded-lg text-[#64748B] hover:bg-red-50 hover:text-red-600 transition-colors"
+                          className="flex h-10 w-10 items-center justify-center rounded-lg text-[#64748B] hover:bg-red-50 hover:text-red-600 transition-colors"
                           title="Delete Criterion"
                         >
                           <Trash2 size={15} />
@@ -474,7 +477,7 @@ export default function RubricConfig() {
                         value={r.description}
                         onChange={e => update(i, { description: e.target.value })}
                         rows={2}
-                        placeholder="Describe what this competency criterion evaluates..."
+                        placeholder="Describe what this criterion checks..."
                         className="w-full rounded-xl border border-[#E4E7EE] p-3 text-xs leading-relaxed text-[#334155] focus:border-[#2A4AA8] focus:outline-none resize-none"
                       />
 
@@ -490,7 +493,7 @@ export default function RubricConfig() {
                                 max={100}
                                 value={r.weight}
                                 onChange={e => update(i, { weight: Number(e.target.value) })}
-                                className="h-8 w-16 rounded-lg border border-[#E4E7EE] px-2 text-center font-mono text-xs font-bold text-[#1D2433] tabular-nums focus:border-[#2A4AA8] focus:outline-none"
+                                className="h-9 w-16 rounded-lg border border-[#E4E7EE] px-2 text-center font-mono text-xs font-bold text-[#1D2433] tabular-nums focus:border-[#2A4AA8] focus:outline-none"
                               />
                               <span className="ml-1 text-xs text-[#64748B] font-mono">%</span>
                             </div>
@@ -504,7 +507,7 @@ export default function RubricConfig() {
                               max={100}
                               value={r.max_points}
                               onChange={e => update(i, { max_points: Number(e.target.value) })}
-                              className="h-8 w-16 rounded-lg border border-[#E4E7EE] px-2 text-center font-mono text-xs font-bold text-[#1D2433] tabular-nums focus:border-[#2A4AA8] focus:outline-none"
+                              className="h-9 w-16 rounded-lg border border-[#E4E7EE] px-2 text-center font-mono text-xs font-bold text-[#1D2433] tabular-nums focus:border-[#2A4AA8] focus:outline-none"
                             />
                           </label>
                         </div>
@@ -513,14 +516,14 @@ export default function RubricConfig() {
                         {r.eval_type === "deterministic" && (
                           <button
                             onClick={() => update(i, { isOpenConfig: !r.isOpenConfig })}
-                            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+                            className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
                               r.isOpenConfig
                                 ? "bg-[#0A6B0A] text-white"
                                 : "bg-[#0A6B0A]/10 text-[#0A6B0A] hover:bg-[#0A6B0A]/20"
                             }`}
                           >
                             <Settings2 size={14} />
-                            <span>Configure Assertions</span>
+                            <span>Rules & Tests</span>
                             {r.isOpenConfig ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                           </button>
                         )}
@@ -529,12 +532,12 @@ export default function RubricConfig() {
                       {/* Deterministic Configuration Drawer */}
                       {r.eval_type === "deterministic" && r.isOpenConfig && (
                         <div className="mt-3 rounded-xl border border-[#0A6B0A]/20 bg-[#0A6B0A]/5 p-4 space-y-4">
-                          <div className="flex items-center justify-between border-b border-[#0A6B0A]/10 pb-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#0A6B0A]/10 pb-2">
                             <span className="text-xs font-bold text-[#0A6B0A] uppercase tracking-wider">
-                              Deterministic Assertion Rules ({activeSkill})
+                              Automated Rules ({activeSkill})
                             </span>
                             <span className="text-xs text-[#64748B]">
-                              Auto-evaluated during grading pipeline
+                              Checked automatically during grading
                             </span>
                           </div>
 
@@ -542,12 +545,12 @@ export default function RubricConfig() {
                           {activeSkill === "programming" && (
                             <div className="space-y-3">
                               <div className="flex items-center justify-between">
-                                <span className="text-xs font-bold text-[#1D2433]">
+                                <span className="text-xs font-bold text-[#1D2433] tabular-nums">
                                   Test Cases ({r.test_cases?.length || 0})
                                 </span>
                                 <button
                                   onClick={() => addTestCase(i)}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-[#0A6B0A] px-2.5 py-1 text-xs font-bold text-white shadow-xs hover:bg-[#085508] transition-colors"
+                                  className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#0A6B0A] px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#085508] transition-colors"
                                 >
                                   <Plus size={13} />
                                   <span>Add Test Case</span>

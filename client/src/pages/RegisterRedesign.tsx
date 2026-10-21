@@ -1,4 +1,4 @@
-﻿import AuthLayout from "@/components/auth/AuthLayout";
+import AuthLayout from "@/components/auth/AuthLayout";
 import { authApi } from "@/api/services";
 import {
   ArrowLeft,
@@ -249,20 +249,19 @@ export default function RegisterRedesign() {
               className="mt-1 h-6 w-6 shrink-0 text-[#16844A]"
             />
             <div>
-              <p className="text-sm font-bold text-[#16844A]">Account found</p>
               <h2
                 id="verify-details-heading"
-                className="mt-1 text-3xl font-extrabold tracking-[-0.035em] text-[var(--saras-text)]"
+                className="text-2xl sm:text-3xl font-extrabold tracking-[-0.035em] text-[var(--saras-text)]"
               >
                 Verify your details
               </h2>
-              <p className="mt-2 text-sm text-[var(--saras-muted)]">
-                Confirm that the information below belongs to you.
+              <p className="mt-1 text-sm text-[var(--saras-muted)]">
+                Confirm that the details below match your student record.
               </p>
             </div>
           </div>
 
-          <dl className="mt-6 grid grid-cols-2 gap-x-5 gap-y-4 rounded-2xl border border-blue-100 bg-[#F7F9FD] p-5 text-sm">
+          <dl className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-4 rounded-2xl border border-blue-100 bg-[#F7F9FD] p-4 sm:p-5 text-sm">
             {[
               ["Name", studentInfo.student_name],
               ["Student ID", studentInfo.student_id],
@@ -280,9 +279,9 @@ export default function RegisterRedesign() {
                 </dd>
               </div>
             ))}
-            <div className="col-span-2 min-w-0 border-t border-blue-100 pt-4">
+            <div className="sm:col-span-2 min-w-0 border-t border-blue-100 pt-4">
               <dt className="text-xs font-medium text-[var(--saras-muted)]">
-                Password recovery email
+                Recovery email
               </dt>
               <dd className="mt-1 break-all font-mono text-xs font-semibold text-[var(--saras-text)]">
                 {studentInfo.student_id}@smccnasipit.edu.ph

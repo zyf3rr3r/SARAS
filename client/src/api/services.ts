@@ -95,6 +95,9 @@ export interface AiAssessment {
 export interface FinalScore {
   id: number;
   submission_id: number;
+  awarded_points?: number | null;
+  max_points?: number | null;
+  percentage_score?: number | null;
   rubric_score: number | null;
   ai_score: number | null;
   faculty_score: number | null;
@@ -116,6 +119,8 @@ export interface RoomAssignment {
   student_user_id?: number | null;
   proctor_user_id?: number | null;
   section: string | null;
+  program: "BSIT" | "BSCS" | "BSIS" | "BLIS" | null;
+  year_level: 1 | 2 | 3 | 4 | null;
   attendance_status?: "pending" | "present" | "absent";
   seat_number?: string | null;
   room?: { id: number; name: string; time_slot: string | null };
@@ -125,6 +130,22 @@ export interface RoomAssignment {
   instructor?: { id: number; name: string };
   time_slot: string | null;
   date: string | null;
+}
+
+export interface StudentRoomAssignment {
+  id: number;
+  student_id: string;
+  student_name: string;
+  exam_id: number | null;
+  section: string | null;
+  program: RoomAssignment["program"];
+  year_level: RoomAssignment["year_level"];
+  room: { id: number; name: string; time_slot: string | null } | null;
+  seat_number: string | null;
+  time_slot: string | null;
+  date: string | null;
+  instructor: { id: number; name: string } | null;
+  proctor: Pick<User, "id" | "name"> | null;
 }
 
 export interface TestCase {
@@ -259,10 +280,27 @@ export const gradingApi = {
   gradingStatus: (id: number) => api.get(`/submissions/${id}/grading-status`),
   confirmScore: (
     id: number,
-    data: { faculty_score?: number; feedback?: string }
+    data: { faculty_score?: number; feedback?: string; remark?: string }
   ) => api.post(`/proctor/submissions/${id}/review`, data),
   getStatus: (id: number) => api.get(`/submissions/${id}/grading-status`),
 };
+
+export interface ScoreHistoryEntry {
+  id: number;
+  old_score: number | string | null;
+  new_score: number | string;
+  remark: string | null;
+  actor: { id: number; name: string; role: string } | null;
+  created_at: string;
+}
+
+export interface ScoreHistoryPage {
+  data: ScoreHistoryEntry[];
+  current_page: number;
+  per_page: number;
+  total: number;
+  last_page: number;
+}
 
 // ─── Faculty ──────────────────────────────────────────────────────────────
 
@@ -273,9 +311,10 @@ export const proctorApi = {
   reviewQueue: () => api.get<Submission[]>("/proctor/review-queue"),
   dashboard: () => api.get("/proctor/dashboard"),
   getReview: (id: number) => api.get<Submission>(`/proctor/submissions/${id}/review`),
-  submitReview: (id: number, data: { faculty_score: number; feedback: string }) =>
+  getScoreHistory: (id: number, page = 1) => api.get<ScoreHistoryPage>(`/proctor/submissions/${id}/score-history`, { params: { page } }),
+  submitReview: (id: number, data: { faculty_score: number; feedback: string; remark?: string }) =>
     api.post(`/proctor/submissions/${id}/review`, data),
-  updateReview: (id: number, data: { faculty_score?: number; faculty_feedback?: string }) =>
+  updateReview: (id: number, data: { faculty_score?: number; faculty_feedback?: string; remark?: string }) =>
     api.put(`/proctor/submissions/${id}/review`, data),
   getReviewQueue: () => api.get("/proctor/review-queue"),
   getSubmission: (id: number) => api.get(`/proctor/submissions/${id}/review`),
@@ -289,11 +328,11 @@ export const facultyApi = {
     api.get<Submission>(`/faculty/submissions/${id}/review`),
   submitReview: (
     id: number,
-    data: { faculty_score: number; feedback: string }
+    data: { faculty_score: number; feedback: string; remark?: string }
   ) => api.post(`/faculty/submissions/${id}/review`, data),
   updateReview: (
     id: number,
-    data: { faculty_score?: number; faculty_feedback?: string }
+    data: { faculty_score?: number; faculty_feedback?: string; remark?: string }
   ) => api.put(`/faculty/submissions/${id}/review`, data),
   getReviewQueue: () => api.get("/faculty/review-queue"),
   getSubmission: (id: number) => api.get(`/faculty/submissions/${id}/review`),
@@ -318,8 +357,23 @@ export const rubricsApi = {
 
 // ─── Analytics ────────────────────────────────────────────────────────────
 
+export interface ExamRankingEntry {
+  rank: number;
+  student_id: number;
+  student_name: string;
+  overall_average: number;
+  competency_count: number;
+}
+
+export interface ExamRanking {
+  exam_id: number;
+  eligible_count: number;
+  ranking: ExamRankingEntry[];
+}
+
 export const analyticsApi = {
   examOverview: (id: number) => api.get(`/analytics/exam/${id}/overview`),
+  examRanking: (id: number) => api.get<ExamRanking>(`/analytics/exam/${id}/ranking`),
   bySkill: (id: number) => api.get(`/analytics/exam/${id}/by-skill`),
   bySection: (id: number) => api.get(`/analytics/exam/${id}/by-section`),
   studentHistory: (id: number) => api.get(`/analytics/student/${id}/history`),
@@ -341,8 +395,10 @@ export const adminApi = {
     api.post("/admin/proctor-rosters/bulk-assign", data),
   getAssignment: (id: number) =>
     api.get<RoomAssignment>(`/admin/room-assignments/${id}`),
-  lookupAssignment: (studentId: string) =>
-    api.get<RoomAssignment>(`/admin/room-assignments/lookup/${studentId}`),
+  lookupAssignment: (studentId: string, examId?: number) =>
+    api.get<StudentRoomAssignment>(`/admin/room-assignments/lookup/${studentId}`, {
+      params: examId ? { exam_id: examId } : undefined,
+    }),
   updateAssignment: (id: number, data: Partial<RoomAssignment>) =>
     api.put<RoomAssignment>(`/admin/room-assignments/${id}`, data),
   checkIn: (id: number, status: "present" | "absent" | "pending", seat?: string) =>
@@ -469,6 +525,7 @@ export interface StudentCompetencyResult {
   desc: string;
   score: number | null;
   max_score: number;
+  percentage?: number | null;
   is_verified: boolean;
   is_released: boolean;
   status: string;

@@ -27,12 +27,12 @@ export const ALL_SKILL_DOMAINS: Record<string, SkillDomainMeta> = {
     shortName: "Word",
     badge: "DOCX",
     icon: FileText,
-    desc: "Technical documentation, page geometry & typography hierarchy",
+    desc: "Document layout, headings, and citations",
     accept: ".docx,.doc",
     max: "20 MB",
-    title: "Technical Documentation & Reporting",
+    title: "Technical Report Formatting",
     instruction:
-      "Format a formal technical report following SMCC CCIS guidelines. Include Introduction, Methodology, Results, and Conclusion sections with standard heading styles.",
+      "Format a technical report with Introduction, Methodology, Results, and Conclusion sections using standard heading styles.",
     color: {
       bg: "bg-[#2A4AA8]/10",
       text: "text-[#2A4AA8]",
@@ -46,12 +46,12 @@ export const ALL_SKILL_DOMAINS: Record<string, SkillDomainMeta> = {
     shortName: "Excel",
     badge: "XLSX",
     icon: Table2,
-    desc: "Dynamic formula modeling, lookup functions & pivot charts",
+    desc: "Formulas, lookups, and summary charts",
     accept: ".xlsx,.xls,.csv",
     max: "20 MB",
-    title: "Financial & Data Analysis Workbook",
+    title: "Data Analysis Workbook",
     instruction:
-      "Construct a multi-sheet data model utilizing advanced formulas (VLOOKUP/XLOOKUP, IF, SUMIF), proper data types, and embedded analytical charts.",
+      "Build a multi-sheet workbook using lookup formulas (VLOOKUP/XLOOKUP, IF, SUMIF) and summary charts.",
     color: {
       bg: "bg-[#0A6B0A]/10",
       text: "text-[#0A6B0A]",
@@ -65,12 +65,12 @@ export const ALL_SKILL_DOMAINS: Record<string, SkillDomainMeta> = {
     shortName: "SQL",
     badge: "SQL",
     icon: Database,
-    desc: "3NF relational schema normalization, constraints & queries",
+    desc: "Normalized tables, keys, and SQL queries",
     accept: ".sql,.db",
     max: "30 MB",
-    title: "Relational Schema & Analytical Queries",
+    title: "Relational Schema & Queries",
     instruction:
-      "Write normalized (3NF) CREATE TABLE DDL scripts with primary & foreign keys, INSERT seed data, and analytical SELECT queries using JOINs and groupings.",
+      "Write 3NF CREATE TABLE scripts with primary and foreign keys, sample data, and SELECT queries.",
     color: {
       bg: "bg-[#B45309]/10",
       text: "text-[#B45309]",
@@ -84,12 +84,12 @@ export const ALL_SKILL_DOMAINS: Record<string, SkillDomainMeta> = {
     shortName: "Programming",
     badge: "Source Code",
     icon: Code2,
-    desc: "Modular problem solving, syntax validation & boundary test execution",
+    desc: "Code implementation and automated tests",
     accept: ".c,.java,.py,.zip",
     max: "30 MB",
-    title: "Algorithmic Implementation & Test Suite",
+    title: "Program Implementation",
     instruction:
-      "Implement the specified algorithms and data structures. Your program must read from standard input and pass all test cases in the Judge0 sandbox.",
+      "Write a program that reads standard input and passes all automated test cases.",
     color: {
       bg: "bg-[#6D28D9]/10",
       text: "text-[#6D28D9]",
@@ -103,12 +103,12 @@ export const ALL_SKILL_DOMAINS: Record<string, SkillDomainMeta> = {
     shortName: "Web Dev",
     badge: "HTML/CSS/JS/PHP/SQL",
     icon: Globe,
-    desc: "Frontend interface, client scripting, PHP backend & database persistence",
+    desc: "HTML, CSS, JS, PHP, and MySQL app",
     accept: ".html,.htm,.css,.js,.php,.sql",
     max: "50 MB",
-    title: "Full-Stack Web Application (HTML, CSS, JS, PHP + MySQL)",
+    title: "Web Application (HTML, CSS, JS, PHP + MySQL)",
     instruction:
-      "Develop a functional web application. Provide your frontend markup (HTML), visual styling (CSS), client script (JS), server endpoints (PHP), and database script (SQL). You can select and upload all project files directly.",
+      "Upload your HTML, CSS, JS, PHP, and SQL project files directly.",
     color: {
       bg: "bg-[#0284C7]/10",
       text: "text-[#0284C7]",
@@ -118,9 +118,6 @@ export const ALL_SKILL_DOMAINS: Record<string, SkillDomainMeta> = {
   },
 };
 
-/**
- * Get domain metadata for a skill, customizing programming for C or Java when specified.
- */
 export function getSkillDomainMeta(
   skillType: string,
   programmingLanguage?: string | null
@@ -131,11 +128,11 @@ export function getSkillDomainMeta(
     shortName: skillType,
     badge: "File",
     icon: FileText,
-    desc: "Institutional practical assessment deliverable",
+    desc: "Practical exam deliverable",
     accept: "*.*",
     max: "30 MB",
-    title: "Assessment Deliverable",
-    instruction: "Submit your practical assessment deliverable.",
+    title: "Exam Deliverable",
+    instruction: "Upload your required project file.",
     color: {
       bg: "bg-[#64748B]/10",
       text: "text-[#64748B]",
@@ -149,13 +146,13 @@ export function getSkillDomainMeta(
     if (lang === "c") {
       return {
         ...base,
-        name: "Programming in C Language",
+        name: "Programming in C",
         shortName: "C Code",
         badge: "C (.c)",
         accept: ".c,.h",
-        title: "C Language Algorithmic Implementation",
+        title: "C Program Implementation",
         instruction:
-          "Implement the assigned problem in C (C99 / GCC standard). Your solution must read from stdin, output to stdout, and compile without errors.",
+          "Write your solution in C (C99 / GCC). Read from stdin, print to stdout, and ensure it compiles cleanly.",
       };
     }
     if (lang === "java") {
@@ -165,9 +162,9 @@ export function getSkillDomainMeta(
         shortName: "Java Code",
         badge: "Java (.java)",
         accept: ".java",
-        title: "Java Object-Oriented Solution & Test Suite",
+        title: "Java Program Implementation",
         instruction:
-          "Implement the specified classes and algorithmic methods in Java (OpenJDK standard). Your class must pass all automated test suites in the sandbox.",
+          "Write your solution in Java (OpenJDK) and ensure it passes all automated test cases.",
       };
     }
   }

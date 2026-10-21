@@ -1,8 +1,10 @@
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
+import MobileTables from "@/components/saras/MobileTables";
 import { Route, Switch, Redirect, useLocation } from "wouter";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { useEffect } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { AuthProvider, useAuth } from "./contexts/AuthContext";
@@ -35,7 +37,7 @@ const ProtectedRoute: React.FC<{
   const { isAuthenticated, isLoading, hasRole } = useAuth();
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center min-h-screen">
+      <div role="status" aria-live="polite" className="flex items-center justify-center min-h-screen">
         <div className="text-center">
           <div className="animate-spin rounded-full h-12 w-12 border-2 border-blue-600 border-t-transparent mx-auto mb-4" />
           <p className="text-gray-600">Loading SARAS...</p>
@@ -51,6 +53,21 @@ const ProtectedRoute: React.FC<{
 function Router() {
   const [location] = useLocation();
   const reduceMotion = useReducedMotion();
+  useEffect(() => {
+    const titles: Record<string, string> = {
+      "/": "Sign in", "/register": "Create account", "/forgot-password": "Forgot password",
+      "/reset-password": "Reset password", "/student": "Student dashboard",
+      "/student/submit": "Submit output", "/student/tracking": "Submission tracking",
+      "/student/results": "Results and feedback", "/student/results-database": "Database result",
+      "/proctor": "Proctor overview", "/proctor/roster": "Proctor roster",
+      "/proctor/review": "Review queue", "/proctor/rubrics": "Rubric configuration",
+      "/proctor/analytics": "Analytics and reports", "/admin": "Exam management",
+      "/admin/analytics": "Analytics and reports", "/admin/audit": "Audit log",
+      "/admin/users": "User management", "/admin/room-assignments": "Room assignments",
+    };
+    const canonical = location.replace(/^\/faculty(?=\/|$)/, "/proctor");
+    document.title = `${titles[canonical] ?? "Page not found"} | SARAS`;
+  }, [location]);
   const isAnimatedAuthRoute =
     location === "/" ||
     location === "/register" ||
@@ -82,7 +99,7 @@ function Router() {
         <ProtectedRoute component={FacultyOverview} roles={["proctor", "admin"]} />
       </Route>
       <Route path={"/proctor/roster"}>
-        <ProtectedRoute component={ProctorRoster} roles={["proctor"]} />
+        <ProtectedRoute component={ProctorRoster} roles={["proctor", "admin"]} />
       </Route>
       <Route path={"/proctor/review"}>
         <ProtectedRoute component={ReviewScreen} roles={["proctor", "admin"]} />
@@ -107,6 +124,9 @@ function Router() {
       </Route>
       <Route path={"/admin"}>
         <ProtectedRoute component={ExamManagement} roles={["admin"]} />
+      </Route>
+      <Route path={"/admin/analytics"}>
+        <ProtectedRoute component={Analytics} roles={["admin"]} />
       </Route>
       <Route path={"/admin/audit"}>
         <ProtectedRoute component={AuditLog} roles={["admin"]} />
@@ -176,6 +196,7 @@ function App() {
           <SchoolYearProvider>
             <TooltipProvider>
               <Toaster />
+              <MobileTables />
               <Router />
             </TooltipProvider>
           </SchoolYearProvider>
