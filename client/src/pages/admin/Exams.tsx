@@ -70,7 +70,6 @@ export default function AdminExams() {
     track: "word" as "word" | "excel",
     date: new Date().toISOString().split("T")[0],
     time_limit: 180,
-    status: "active" as "active" | "draft",
     instructions: "Complete Word Track, SQL Database, and Programming in C Language.",
   });
 
@@ -191,12 +190,12 @@ export default function AdminExams() {
         track: form.year_level <= 2 ? form.track : "excel",
         date: form.date || new Date().toISOString().split("T")[0],
         time_limit: form.time_limit || 180,
-        status: form.status,
+        status: "draft" as const,
         instructions: form.instructions,
       };
 
       const res = await examsApi.create(payload);
-      toast.success(`Examination cycle "${res.data?.name || payload.name}" created successfully!`);
+      toast.success(`Exam "${res.data?.name || payload.name}" created as a draft. Review its rubric before activation.`);
       setModal(false);
       setForm({
         name: "",
@@ -205,7 +204,6 @@ export default function AdminExams() {
         track: "word",
         date: new Date().toISOString().split("T")[0],
         time_limit: 180,
-        status: "active",
         instructions: "Complete Word Track, SQL Database, and Programming in C Language.",
       });
       setCustomCodeTouched(false);
@@ -228,8 +226,8 @@ export default function AdminExams() {
       else await examsApi.close(id);
       toast.success(`Exam cycle ${action === "activate" ? "activated" : "closed"}.`);
       load();
-    } catch {
-      toast.error(`Failed to update exam status.`);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Failed to update exam status.");
     }
   };
 
@@ -438,6 +436,12 @@ export default function AdminExams() {
                           </td>
                           <td className="px-5 py-3.5 text-right">
                             <div className="flex items-center justify-end gap-1.5">
+                              <a
+                                href={`/proctor/rubrics?exam_id=${e.id}`}
+                                className="inline-flex min-h-[40px] items-center rounded-lg border border-[#2A4AA8]/30 px-3 py-1.5 text-xs font-bold text-[#1E3576] hover:bg-[#2A4AA8]/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2A4AA8]"
+                              >
+                                Rubric
+                              </a>
                               {e.status !== "active" && (
                                 <button
                                   onClick={() => handleStatus(e.id, "activate")}
@@ -778,15 +782,9 @@ export default function AdminExams() {
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="font-bold text-[#1D2433]">Initial Status</label>
-                  <select
-                    value={form.status}
-                    onChange={(e) => setForm((f) => ({ ...f, status: e.target.value as "active" | "draft" }))}
-                    className="h-11 w-full rounded-xl border border-[#E4E7EE] bg-white px-3 text-xs font-semibold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
-                  >
-                    <option value="active">Active (Available immediately)</option>
-                    <option value="draft">Draft (Hidden until activated)</option>
-                  </select>
+                  <p className="text-xs leading-relaxed text-[#667085]">
+                    The exam starts as a draft. An admin can activate it after approving rubric criteria for every enabled skill.
+                  </p>
                 </div>
 
                 <div className="space-y-1.5">

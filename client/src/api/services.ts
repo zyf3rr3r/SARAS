@@ -7,12 +7,47 @@ import api from "./client";
 
 // ─── Types ────────────────────────────────────────────────────────────────
 
+export interface Department {
+  id: number;
+  code: string;
+  name: string;
+  description?: string | null;
+  is_active?: boolean;
+  programs?: Program[];
+}
+
+export interface Program {
+  id: number;
+  department_id: number;
+  code: string;
+  name: string;
+  description?: string | null;
+  is_active?: boolean;
+  department?: Department;
+  courses?: Course[];
+}
+
+export interface Course {
+  id: number;
+  program_id: number;
+  code: string;
+  name: string;
+  year_level?: string | null;
+  semester?: string | null;
+  is_active?: boolean;
+  program?: Program;
+}
+
 export interface User {
   id: number;
   name: string;
   email: string;
-  role: "student" | "proctor" | "admin";
+  role: "student" | "proctor" | "edp" | "admin" | "dean" | "program_chair";
   student_id?: string;
+  department_id?: number | null;
+  program_id?: number | null;
+  department?: Department | null;
+  program?: Program | null;
 }
 
 export interface AuthResponse {
@@ -26,9 +61,16 @@ export interface Exam {
   id: number;
   revalida_cycle_id?: number | null;
   revalida_cycle?: RevalidaCycle;
+  department_id?: number | null;
+  program_id?: number | null;
+  course_id?: number | null;
+  department?: Department | null;
+  program?: Program | null;
+  course?: Course | null;
   name: string;
   code: string;
   year_level: string | number | null;
+  semester?: string | null;
   track?: string | null;
   required_skills_count?: number | null;
   target_skills_count?: number;
@@ -36,6 +78,36 @@ export interface Exam {
   deadline: string | null;
   status: "draft" | "active" | "closed" | "archived";
   skills: ExamSkill[];
+}
+
+export interface ItemizedCriterionScore {
+  id?: number;
+  criterion_id: number;
+  rubric_criterion_id?: number | null;
+  criterion_code: string;
+  assessment_cycle: string;
+  category: string;
+  criterion: string;
+  description: string;
+  eval_type?: string;
+  awarded_points: number | null;
+  max_points: number;
+  points?: number | null;
+  criterion_feedback?: string | null;
+  source?: string;
+}
+
+export interface ItemizedScoringPayload {
+  assessment_cycle: string;
+  category: string;
+  rubric_id?: number | null;
+  rubric_version?: number;
+  criteria: ItemizedCriterionScore[];
+  calculated_total: number | null;
+  awarded_points: number;
+  max_points: number;
+  unresolved_points: number;
+  percentage_score: number | null;
 }
 
 export interface ExamSkill {
@@ -51,6 +123,8 @@ export interface Submission {
   id: number;
   student_id: number;
   exam_id: number;
+  rubric_id?: number | null;
+  rubric_version?: number | null;
   skill_area: "word" | "spreadsheet" | "programming" | "database" | "web_development" | string;
   status: string;
   submitted_at: string | null;
@@ -62,6 +136,9 @@ export interface Submission {
   ai_assessment?: AiAssessment;
   final_score?: FinalScore;
   deterministic_checks?: DeterministicCheck[];
+  itemized_scoring?: ItemizedScoringPayload;
+  criterion_scores?: ItemizedCriterionScore[];
+  score_adjustments_count?: number;
 }
 
 export interface SubmissionFile {
@@ -163,6 +240,9 @@ export interface Rubric {
   exam_id: number;
   name: string | null;
   version: number;
+  status: "draft" | "approved" | "legacy";
+  approved_by?: number | null;
+  approved_at?: string | null;
   criteria: RubricCriterion[];
   exam?: Exam;
 }
@@ -268,6 +348,28 @@ export const submissionsApi = {
 
 // ─── Grading ──────────────────────────────────────────────────────────────
 
+export interface CriterionAdjustmentInput {
+  criterion_id?: number;
+  rubric_criterion_id?: number | null;
+  criterion_code?: string;
+  awarded_points: number;
+  criterion_feedback?: string | null;
+  justification?: string;
+  supporting_evidence?: string | null;
+}
+
+export interface ReviewSubmissionPayload {
+  faculty_score?: number;
+  proctor_score?: number;
+  feedback?: string;
+  faculty_feedback?: string;
+  proctor_feedback?: string;
+  remark?: string;
+  justification?: string;
+  supporting_evidence?: string | null;
+  criteria_scores?: CriterionAdjustmentInput[];
+}
+
 export const gradingApi = {
   runChecks: (id: number) => api.post(`/submissions/${id}/run-checks`),
   getChecks: (id: number) =>
@@ -278,19 +380,30 @@ export const gradingApi = {
     api.get<AiAssessment>(`/submissions/${id}/ai-assessment`),
   startGrading: (id: number) => api.post(`/submissions/${id}/grade`),
   gradingStatus: (id: number) => api.get(`/submissions/${id}/grading-status`),
-  confirmScore: (
-    id: number,
-    data: { faculty_score?: number; feedback?: string; remark?: string }
-  ) => api.post(`/proctor/submissions/${id}/review`, data),
+  confirmScore: (id: number, data: ReviewSubmissionPayload) =>
+    api.post(`/proctor/submissions/${id}/review`, data),
   getStatus: (id: number) => api.get(`/submissions/${id}/grading-status`),
 };
 
 export interface ScoreHistoryEntry {
-  id: number;
+  id: number | string;
+  submission_id?: number;
+  skill_area?: string;
+  student?: { id: number; name: string; student_id?: string; email?: string } | null;
+  exam?: { id: number; title?: string | null; revalida_cycle?: string | null } | null;
+  criterion_id?: number | null;
+  criterion_code?: string | null;
+  criterion_name?: string | null;
+  previous_score?: number | string | null;
   old_score: number | string | null;
   new_score: number | string;
+  max_points?: number | null;
+  justification?: string | null;
   remark: string | null;
-  actor: { id: number; name: string; role: string } | null;
+  supporting_evidence?: string | null;
+  evaluator?: { id: number; name: string; role: string; email?: string } | null;
+  actor: { id: number; name: string; role: string; email?: string } | null;
+  timestamp?: string;
   created_at: string;
 }
 
@@ -302,7 +415,7 @@ export interface ScoreHistoryPage {
   last_page: number;
 }
 
-// ─── Faculty ──────────────────────────────────────────────────────────────
+// ─── Faculty / Proctor ────────────────────────────────────────────────────
 
 export const proctorApi = {
   roster: (params?: { exam_id?: number; room_id?: number }) => api.get<RoomAssignment[]>("/proctor/roster", { params }),
@@ -312,9 +425,11 @@ export const proctorApi = {
   dashboard: () => api.get("/proctor/dashboard"),
   getReview: (id: number) => api.get<Submission>(`/proctor/submissions/${id}/review`),
   getScoreHistory: (id: number, page = 1) => api.get<ScoreHistoryPage>(`/proctor/submissions/${id}/score-history`, { params: { page } }),
-  submitReview: (id: number, data: { faculty_score: number; feedback: string; remark?: string }) =>
+  getAllScoreAdjustments: (params?: { page?: number; per_page?: number; school_year_id?: number }) =>
+    api.get<ScoreHistoryPage>("/proctor/score-adjustments", { params }),
+  submitReview: (id: number, data: ReviewSubmissionPayload) =>
     api.post(`/proctor/submissions/${id}/review`, data),
-  updateReview: (id: number, data: { faculty_score?: number; faculty_feedback?: string; remark?: string }) =>
+  updateReview: (id: number, data: ReviewSubmissionPayload) =>
     api.put(`/proctor/submissions/${id}/review`, data),
   getReviewQueue: () => api.get("/proctor/review-queue"),
   getSubmission: (id: number) => api.get(`/proctor/submissions/${id}/review`),
@@ -324,6 +439,8 @@ export const proctorApi = {
 export const facultyApi = {
   reviewQueue: () => api.get<Submission[]>("/faculty/review-queue"),
   dashboard: () => api.get("/faculty/dashboard"),
+  getAllScoreAdjustments: (params?: { page?: number; per_page?: number; school_year_id?: number }) =>
+    api.get<ScoreHistoryPage>("/faculty/score-adjustments", { params }),
   getReview: (id: number) =>
     api.get<Submission>(`/faculty/submissions/${id}/review`),
   submitReview: (
@@ -359,28 +476,64 @@ export const rubricsApi = {
 
 export interface ExamRankingEntry {
   rank: number;
-  student_id: number;
+  student_id: number | null;
   student_name: string;
+  is_masked?: boolean;
+  is_tied?: boolean;
   overall_average: number;
   competency_count: number;
 }
 
 export interface ExamRanking {
   exam_id: number;
+  tie_rule?: string;
+  visibility_mode?: string;
   eligible_count: number;
   ranking: ExamRankingEntry[];
 }
 
+export interface ApprovedTrendEntry {
+  exam_id: number;
+  exam_code: string;
+  exam_name: string;
+  assessment_cycle: string;
+  department?: string | null;
+  program?: string | null;
+  period: string;
+  approved_count: number;
+  examinees_count: number;
+  avg_score: number | null;
+  median_score: number | null;
+}
+
 export const analyticsApi = {
   examOverview: (id: number) => api.get(`/analytics/exam/${id}/overview`),
-  examRanking: (id: number) => api.get<ExamRanking>(`/analytics/exam/${id}/ranking`),
+  examRanking: (id: number, scope?: "roster" | "cohort") =>
+    api.get<ExamRanking>(`/analytics/exam/${id}/ranking`, { params: scope ? { scope } : undefined }),
   bySkill: (id: number) => api.get(`/analytics/exam/${id}/by-skill`),
   bySection: (id: number) => api.get(`/analytics/exam/${id}/by-section`),
+  approvedTrends: () => api.get<{ trends: ApprovedTrendEntry[] }>("/analytics/trends"),
   studentHistory: (id: number) => api.get(`/analytics/student/${id}/history`),
   export: (params?: Record<string, string>) =>
     api.get("/analytics/export", { params, responseType: "blob" }),
   exportRosterPdf: (id: number) =>
     api.get(`/analytics/exam/${id}/export-roster-pdf`, { responseType: "blob" }),
+};
+
+export const academicStructureApi = {
+  get: () =>
+    api.get<{ departments: Department[]; programs: Program[]; courses: Course[] }>("/academic-structure"),
+  save: (data: {
+    department_code: string;
+    department_name: string;
+    department_description?: string;
+    program_code?: string;
+    program_name?: string;
+    course_code?: string;
+    course_name?: string;
+    year_level?: string;
+    semester?: string;
+  }) => api.post("/academic-structure", data),
 };
 
 // ─── Admin ────────────────────────────────────────────────────────────────
@@ -455,6 +608,7 @@ export const rubricApi = {
   fromTemplate: (data: any) => api.post<Rubric>("/rubrics/from-template", data),
   saveCriteria: (rubricId: number, criteria: any[]) =>
     api.post(`/rubrics/${rubricId}/criteria/bulk`, { criteria }),
+  approve: (rubricId: number) => api.post<Rubric>(`/rubrics/${rubricId}/approve`),
 };
 
 // ─── Revalida School Year / Cycles ────────────────────────────────────────
@@ -521,11 +675,16 @@ export const sessionApi = {
 
 export interface StudentCompetencyResult {
   key: string;
+  assessment_cycle?: string;
+  category?: string;
   name: string;
   desc: string;
   score: number | null;
+  calculated_total?: number | null;
   max_score: number;
   percentage?: number | null;
+  criteria?: ItemizedCriterionScore[];
+  itemized_scoring?: ItemizedScoringPayload | null;
   is_verified: boolean;
   is_released: boolean;
   status: string;
@@ -538,6 +697,10 @@ export interface StudentResultSummary {
   cycle_id: number;
   exam_id: number;
   school_year: string;
+  assessment_cycle?: string;
+  department?: { id: number; code: string; name: string } | null;
+  program?: { id: number; code: string; name: string } | null;
+  course?: { id: number; code: string; name: string } | null;
   result_status: "incomplete" | "ready_for_release" | "released";
   is_complete: boolean;
   is_released: boolean;

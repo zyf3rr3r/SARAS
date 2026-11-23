@@ -7,6 +7,8 @@ class FinalScore extends Model
 {
     protected $fillable = [
         'submission_id',
+        'rubric_id',
+        'rubric_version',
         'awarded_points',
         'max_points',
         'unresolved_points',

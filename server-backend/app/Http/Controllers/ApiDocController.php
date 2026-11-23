@@ -128,10 +128,11 @@ namespace App\Http\Controllers;
  *     security={{"bearerAuth":{}}},
  *     @OA\RequestBody(required=true,
  *         @OA\MediaType(mediaType="multipart/form-data",
- *             @OA\Schema(required={"exam_id","skill_area","file"},
+ *             @OA\Schema(required={"exam_id","skill_area"},
  *                 @OA\Property(property="exam_id", type="integer"),
- *                 @OA\Property(property="skill_area", type="string", enum={"word","spreadsheet","programming","database"}),
- *                 @OA\Property(property="file", type="string", format="binary")
+ *                 @OA\Property(property="skill_area", type="string", enum={"word","spreadsheet","programming","database","web_development"}),
+ *                 @OA\Property(property="file", type="string", format="binary"),
+ *                 @OA\Property(property="files", type="array", @OA\Items(type="string", format="binary"))
  *             )
  *         )
  *     ),

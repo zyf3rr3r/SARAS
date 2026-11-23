@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { useMemo, useState, useEffect } from "react";
 import { toast } from "sonner";
+import { useAuth } from "@/contexts/AuthContext";
 
 const skillTabs = [
   { id: "programming", label: "Programming" },
@@ -35,6 +36,24 @@ const skillTabs = [
 ];
 
 const evalTypes = ["deterministic", "ai_assisted", "manual"] as const;
+
+const webChecks = [
+  { value: "frontend_structure", label: "Semantic HTML and form controls" },
+  { value: "styling_and_layout", label: "CSS file and responsive media query" },
+  { value: "client_interactivity", label: "JavaScript event handler" },
+  { value: "backend_processing", label: "PHP syntax and request handling" },
+  { value: "database_integration", label: "SQL table and PHP database call" },
+];
+
+interface WebRuntimeTest {
+  name: string;
+  entry_file: string;
+  method: "GET" | "POST";
+  post: Record<string, string>;
+  expected_output_contains?: string;
+  schema_file?: string;
+  expected_sql_scalar?: { query: string; value: string };
+}
 
 interface CriterionRow {
   id?: number;
@@ -50,6 +69,7 @@ interface CriterionRow {
 }
 
 export default function RubricConfig() {
+  const { user } = useAuth();
   const [activeSkill, setActiveSkill] = useState("programming");
   const [exams, setExams] = useState<any[]>([]);
   const [selectedExamId, setSelectedExamId] = useState<number | null>(null);
@@ -62,6 +82,10 @@ export default function RubricConfig() {
   const [reloadKey, setReloadKey] = useState(0);
   const [saving, setSaving] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+
+  const selectedRubric = rubrics.find(r => r.id === selectedRubricId);
 
   const total = useMemo(() => rows.reduce((a, r) => a + (Number(r.weight) || 0), 0), [rows]);
   const balanced = total === 100;
@@ -81,7 +105,14 @@ export default function RubricConfig() {
           ? (examsRes.data as any).data
           : [];
         setExams(list);
-        if (list.length > 0) setSelectedExamId(list[0].id);
+        const requestedExamId = Number(new URLSearchParams(window.location.search).get("exam_id"));
+        if (list.length > 0) {
+          const selectedExam = list.find((exam: any) => exam.id === requestedExamId) ?? list[0];
+          setSelectedExamId(selectedExam.id);
+          if (selectedExam.skills?.some((skill: any) => skill.skill_type === "web_development" && skill.enabled)) {
+            setActiveSkill("web_development");
+          }
+        }
 
         const tmpls = Array.isArray(tmplRes.data) ? tmplRes.data : [];
         setTemplates(tmpls);
@@ -129,6 +160,7 @@ export default function RubricConfig() {
   function filterCriteriaForSkill(allCriteria: any[], skill: string) {
     const matched = allCriteria.filter((c: any) => c.skill_type === skill);
     setRows(mapCriteria(matched));
+    setDirty(false);
   }
 
   function mapCriteria(criteria: any[]): CriterionRow[] {
@@ -146,17 +178,51 @@ export default function RubricConfig() {
     }));
   }
 
-  const update = (i: number, patch: Partial<CriterionRow>) =>
+  const update = (i: number, patch: Partial<CriterionRow>) => {
+    setDirty(true);
     setRows(rs => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  };
 
-  const updateRuleConfig = (i: number, patch: Record<string, any>) =>
+  const updateRuleConfig = (i: number, patch: Record<string, any>) => {
+    setDirty(true);
     setRows(rs =>
       rs.map((r, j) =>
         j === i ? { ...r, rule_config: { ...(r.rule_config || {}), ...patch } } : r
       )
     );
+  };
+
+  const updateRuntimeTest = (criterionIndex: number, testIndex: number, patch: Partial<WebRuntimeTest>) => {
+    setRows(current => current.map((row, index) => {
+      if (index !== criterionIndex) return row;
+      const tests: WebRuntimeTest[] = [...(row.rule_config?.runtime_tests ?? [])];
+      tests[testIndex] = { ...tests[testIndex], ...patch };
+      return { ...row, rule_config: { ...row.rule_config, runtime_tests: tests } };
+    }));
+    setDirty(true);
+  };
+
+  const addRuntimeTest = (criterionIndex: number) => {
+    const tests: WebRuntimeTest[] = rows[criterionIndex].rule_config?.runtime_tests ?? [];
+    updateRuleConfig(criterionIndex, {
+      runtime_tests: [...tests, {
+        name: `Request ${tests.length + 1}`,
+        entry_file: "",
+        method: "POST",
+        post: {},
+        expected_output_contains: "",
+      }],
+    });
+  };
+
+  const removeRuntimeTest = (criterionIndex: number, testIndex: number) => {
+    const tests: WebRuntimeTest[] = rows[criterionIndex].rule_config?.runtime_tests ?? [];
+    const remaining = tests.filter((_, index) => index !== testIndex);
+    updateRuleConfig(criterionIndex, { runtime_tests: remaining.length > 0 ? remaining : undefined });
+  };
 
   const addTestCase = (criterionIndex: number) => {
+    setDirty(true);
     setRows(rs =>
       rs.map((r, j) => {
         if (j !== criterionIndex) return r;
@@ -174,6 +240,7 @@ export default function RubricConfig() {
   };
 
   const updateTestCase = (criterionIndex: number, testIndex: number, patch: Partial<TestCase>) => {
+    setDirty(true);
     setRows(rs =>
       rs.map((r, j) => {
         if (j !== criterionIndex) return r;
@@ -186,6 +253,7 @@ export default function RubricConfig() {
   };
 
   const removeTestCase = (criterionIndex: number, testIndex: number) => {
+    setDirty(true);
     setRows(rs =>
       rs.map((r, j) => {
         if (j !== criterionIndex) return r;
@@ -211,6 +279,7 @@ export default function RubricConfig() {
       isOpenConfig: true,
     }));
     setRows(mapped);
+    setDirty(true);
     toast.success(`Template "${template.name}" applied for ${activeSkill}!`);
   };
 
@@ -271,12 +340,29 @@ export default function RubricConfig() {
       setRubrics(prev =>
         prev.map(r => (r.id === selectedRubricId ? (data as any) : r))
       );
+      setDirty(false);
     } catch {
       toast.error("Failed to save rubric criteria.");
     } finally {
       setSaving(false);
     }
   };
+
+  const handleApprove = async () => {
+    if (!selectedRubricId || dirty) return;
+    setApproving(true);
+    try {
+      const { data } = await rubricApi.approve(selectedRubricId);
+      setRubrics(prev => prev.map(r => r.id === selectedRubricId ? { ...r, ...data } : r));
+      toast.success("Rubric approved. You can activate the exam when every enabled skill has approved criteria.");
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || "Rubric approval failed.");
+    } finally {
+      setApproving(false);
+    }
+  };
+
+  const discardUnsavedChanges = () => !dirty || window.confirm("Discard unsaved rubric changes?");
 
   if (loading) {
     return (
@@ -305,7 +391,7 @@ export default function RubricConfig() {
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <select
                   value={selectedExamId ?? ""}
-                  onChange={e => setSelectedExamId(Number(e.target.value))}
+                  onChange={e => { if (discardUnsavedChanges()) setSelectedExamId(Number(e.target.value)); }}
                   className="h-11 w-full sm:w-auto min-w-[200px] max-w-sm truncate rounded-xl border border-white/20 bg-white/10 px-3.5 text-xs font-bold text-white shadow-2xs outline-none transition-colors focus:border-[#F5D000] focus:ring-1 focus:ring-[#F5D000] cursor-pointer backdrop-blur-xs"
                 >
                   {exams.length === 0 && <option className="bg-[#1E3576] text-white">No exams available</option>}
@@ -319,7 +405,7 @@ export default function RubricConfig() {
                 {rubrics.length > 0 && (
                   <select
                     value={selectedRubricId ?? ""}
-                    onChange={e => setSelectedRubricId(Number(e.target.value))}
+                    onChange={e => { if (discardUnsavedChanges()) setSelectedRubricId(Number(e.target.value)); }}
                     className="h-11 w-full sm:w-auto min-w-[180px] max-w-sm truncate rounded-xl border border-white/20 bg-white/10 px-3.5 text-xs font-bold text-white shadow-2xs outline-none transition-colors focus:border-[#F5D000] focus:ring-1 focus:ring-[#F5D000] cursor-pointer backdrop-blur-xs"
                   >
                     {rubrics.map(r => (
@@ -347,7 +433,7 @@ export default function RubricConfig() {
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => setActiveSkill(t.id)}
+                    onClick={() => { if (discardUnsavedChanges()) setActiveSkill(t.id); }}
                     className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-3 sm:px-3.5 py-1.5 text-xs font-semibold transition-all cursor-pointer select-none ${
                       isActive
                         ? "bg-white text-[#1E3576] shadow-xs font-bold"
@@ -366,6 +452,23 @@ export default function RubricConfig() {
             </div>
           </div>
         </div>
+
+        {selectedRubric && (
+          <div className="flex flex-col gap-3 rounded-xl border border-[#CBD5E1] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-bold text-[#1D2433]">
+                {selectedRubric.status === "approved" ? "Rubric approved" : selectedRubric.status === "legacy" ? "Existing rubric awaiting sign-off" : "Rubric awaiting approval"}
+              </p>
+              <p className="mt-1 text-xs text-[#667085]">Review criteria for every assigned skill and save any changes before approval.</p>
+            </div>
+            {user?.role === "admin" && selectedRubric.status !== "approved" && (
+              <button type="button" onClick={handleApprove} disabled={dirty || approving || saving}
+                className="inline-flex min-h-11 items-center justify-center rounded-lg bg-[#0A6B0A] px-4 text-xs font-bold text-white hover:bg-[#075407] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A6B0A] disabled:cursor-not-allowed disabled:opacity-50">
+                {approving ? "Approving..." : dirty ? "Save changes first" : "Approve rubric"}
+              </button>
+            )}
+          </div>
+        )}
 
         {/* No rubric state */}
         {!selectedRubricId && (
@@ -464,7 +567,7 @@ export default function RubricConfig() {
                         </div>
 
                         <button
-                          onClick={() => setRows(rs => rs.filter((_, j) => j !== i))}
+                          onClick={() => { setDirty(true); setRows(rs => rs.filter((_, j) => j !== i)); }}
                           className="flex h-10 w-10 items-center justify-center rounded-lg text-[#64748B] hover:bg-red-50 hover:text-red-600 transition-colors"
                           title="Delete Criterion"
                         >
@@ -515,7 +618,7 @@ export default function RubricConfig() {
                         {/* Deterministic Config Trigger */}
                         {r.eval_type === "deterministic" && (
                           <button
-                            onClick={() => update(i, { isOpenConfig: !r.isOpenConfig })}
+                            onClick={() => setRows(rs => rs.map((row, index) => index === i ? { ...row, isOpenConfig: !row.isOpenConfig } : row))}
                             className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
                               r.isOpenConfig
                                 ? "bg-[#0A6B0A] text-white"
@@ -540,6 +643,106 @@ export default function RubricConfig() {
                               Checked automatically during grading
                             </span>
                           </div>
+
+                          {activeSkill === "web_development" && (
+                            <label className="block space-y-1.5 text-xs font-bold text-[#1D2433]">
+                              <span>Check submitted files for</span>
+                              <select value={r.rule_config?.check ?? ""}
+                                onChange={e => updateRuleConfig(i, {
+                                  check: e.target.value,
+                                  runtime_tests: ["backend_processing", "database_integration"].includes(e.target.value)
+                                    ? r.rule_config?.runtime_tests
+                                    : undefined,
+                                })}
+                                className="h-10 w-full rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs text-[#1D2433] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2A4AA8]">
+                                <option value="">Select a check</option>
+                                {webChecks.map(check => <option key={check.value} value={check.value}>{check.label}</option>)}
+                              </select>
+                              <span className="block font-normal text-[#667085]">Source checks inspect files. Backend and database criteria can also run PHP request tests.</span>
+                            </label>
+                          )}
+
+                          {activeSkill === "web_development" && ["backend_processing", "database_integration"].includes(r.rule_config?.check) && (
+                            <div className="space-y-3 border-t border-[#0A6B0A]/15 pt-4">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <p className="text-xs font-bold text-[#1D2433]">PHP request tests</p>
+                                  <p className="mt-1 text-xs font-normal text-[#667085]">The isolated runner checks response text and, if set, a SQLite result. Without tests, this criterion requires proctor review.</p>
+                                </div>
+                                <button type="button" onClick={() => addRuntimeTest(i)} disabled={(r.rule_config?.runtime_tests?.length ?? 0) >= 10}
+                                  className="inline-flex min-h-11 items-center gap-1 rounded-lg border border-[#0A6B0A] px-3 text-xs font-bold text-[#0A6B0A] hover:bg-[#0A6B0A]/10 disabled:opacity-50">
+                                  <Plus size={14} /> Add request test
+                                </button>
+                              </div>
+                              {((r.rule_config?.runtime_tests ?? []) as WebRuntimeTest[]).map((test, testIndex) => (
+                                <div key={testIndex} className="space-y-3 rounded-lg border border-[#CBD5E1] bg-white p-3">
+                                  <div className="flex items-center justify-between gap-3">
+                                    <span className="text-xs font-bold text-[#1D2433]">Request {testIndex + 1}</span>
+                                    <button type="button" onClick={() => removeRuntimeTest(i, testIndex)} aria-label={`Remove request ${testIndex + 1}`}
+                                      className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-[#D92D20] hover:bg-[#FEE2E2]">
+                                      <Trash2 size={15} />
+                                    </button>
+                                  </div>
+                                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                                    <label className="space-y-1 text-xs font-semibold text-[#1D2433]">Test name
+                                      <input value={test.name ?? ""} onChange={event => updateRuntimeTest(i, testIndex, { name: event.target.value })}
+                                        className="block min-h-11 w-full rounded-lg border border-[#CBD5E1] px-3 font-normal" />
+                                    </label>
+                                    <label className="space-y-1 text-xs font-semibold text-[#1D2433]">Submitted PHP file
+                                      <input value={test.entry_file ?? ""} onChange={event => updateRuntimeTest(i, testIndex, { entry_file: event.target.value })}
+                                        placeholder="save.php" className="block min-h-11 w-full rounded-lg border border-[#CBD5E1] px-3 font-normal" />
+                                    </label>
+                                    <label className="space-y-1 text-xs font-semibold text-[#1D2433]">Request method
+                                      <select value={test.method ?? "GET"} onChange={event => updateRuntimeTest(i, testIndex, { method: event.target.value as WebRuntimeTest["method"] })}
+                                        className="block min-h-11 w-full rounded-lg border border-[#CBD5E1] bg-white px-3 font-normal">
+                                        <option value="GET">GET</option><option value="POST">POST</option>
+                                      </select>
+                                    </label>
+                                    <label className="space-y-1 text-xs font-semibold text-[#1D2433]">Expected response contains
+                                      <input value={test.expected_output_contains ?? ""} onChange={event => updateRuntimeTest(i, testIndex, { expected_output_contains: event.target.value })}
+                                        placeholder="Saved" className="block min-h-11 w-full rounded-lg border border-[#CBD5E1] px-3 font-normal" />
+                                    </label>
+                                  </div>
+                                  {test.method === "POST" && (
+                                    <div className="space-y-2">
+                                      <span className="text-xs font-semibold text-[#1D2433]">POST fields</span>
+                                      {Object.entries(test.post ?? {}).map(([key, value], fieldIndex) => (
+                                        <div key={fieldIndex} className="grid grid-cols-[1fr_1fr_auto] gap-2">
+                                          <input aria-label="Field name" value={key} onChange={event => {
+                                            const entries = Object.entries(test.post ?? {});
+                                            entries[fieldIndex] = [event.target.value, value];
+                                            updateRuntimeTest(i, testIndex, { post: Object.fromEntries(entries) });
+                                          }} placeholder="field_name" className="min-w-0 min-h-11 rounded-lg border border-[#CBD5E1] px-3 text-xs" />
+                                          <input aria-label="Field value" value={value} onChange={event => updateRuntimeTest(i, testIndex, { post: { ...test.post, [key]: event.target.value } })}
+                                            className="min-w-0 min-h-11 rounded-lg border border-[#CBD5E1] px-3 text-xs" />
+                                          <button type="button" aria-label={`Remove field ${key}`} onClick={() => updateRuntimeTest(i, testIndex, { post: Object.fromEntries(Object.entries(test.post ?? {}).filter((_, index) => index !== fieldIndex)) })}
+                                            className="min-h-11 min-w-11 rounded-lg text-[#D92D20] hover:bg-[#FEE2E2]"><Trash2 size={14} className="mx-auto" /></button>
+                                        </div>
+                                      ))}
+                                      <button type="button" onClick={() => updateRuntimeTest(i, testIndex, { post: { ...test.post, [`field${Object.keys(test.post ?? {}).length + 1}`]: "" } })}
+                                        className="min-h-11 text-xs font-semibold text-[#0A6B0A]">Add POST field</button>
+                                    </div>
+                                  )}
+                                  {r.rule_config?.check === "database_integration" && (
+                                    <div className="grid grid-cols-1 gap-3 border-t border-[#E4E7EE] pt-3 lg:grid-cols-3">
+                                      <label className="space-y-1 text-xs font-semibold text-[#1D2433]">SQLite schema file
+                                        <input value={test.schema_file ?? ""} onChange={event => updateRuntimeTest(i, testIndex, { schema_file: event.target.value })}
+                                          placeholder="schema.sql" className="block min-h-11 w-full rounded-lg border border-[#CBD5E1] px-3 font-normal" />
+                                      </label>
+                                      <label className="space-y-1 text-xs font-semibold text-[#1D2433]">Expected SELECT query
+                                        <input value={test.expected_sql_scalar?.query ?? ""} onChange={event => updateRuntimeTest(i, testIndex, { expected_sql_scalar: { query: event.target.value, value: test.expected_sql_scalar?.value ?? "" } })}
+                                          placeholder="SELECT COUNT(*) FROM tasks" className="block min-h-11 w-full rounded-lg border border-[#CBD5E1] px-3 font-normal" />
+                                      </label>
+                                      <label className="space-y-1 text-xs font-semibold text-[#1D2433]">Expected value
+                                        <input value={test.expected_sql_scalar?.value ?? ""} onChange={event => updateRuntimeTest(i, testIndex, { expected_sql_scalar: { query: test.expected_sql_scalar?.query ?? "", value: event.target.value } })}
+                                          placeholder="1" className="block min-h-11 w-full rounded-lg border border-[#CBD5E1] px-3 font-normal" />
+                                      </label>
+                                    </div>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          )}
 
                           {/* 1. Programming Test Suites Config */}
                           {activeSkill === "programming" && (
@@ -772,7 +975,8 @@ export default function RubricConfig() {
               ))}
 
               <button
-                onClick={() =>
+                onClick={() => {
+                  setDirty(true);
                   setRows(rs => [
                     ...rs,
                     {
@@ -785,8 +989,8 @@ export default function RubricConfig() {
                       rule_config: {},
                       test_cases: [],
                     },
-                  ])
-                }
+                  ]);
+                }}
                 className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#CBD5E1] bg-white/70 py-4 text-xs font-bold text-[#64748B] hover:border-[#2A4AA8] hover:text-[#2A4AA8] transition-colors"
               >
                 <Plus size={16} />

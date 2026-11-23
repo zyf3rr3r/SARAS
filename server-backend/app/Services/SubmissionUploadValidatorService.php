@@ -12,6 +12,7 @@ class SubmissionUploadValidatorService
         'spreadsheet' => ['xlsx'],
         'database'    => ['sql'],
         'programming' => ['py', 'java', 'c'],
+        'web_development' => ['html', 'htm', 'css', 'js', 'php', 'sql'],
     ];
 
     public const MAX_DOCX_BYTES = 10_000_000;
@@ -19,6 +20,8 @@ class SubmissionUploadValidatorService
     public const MAX_TEXT_BYTES = 2_000_000;
     public const MAX_ARCHIVE_EXPANDED_BYTES = 20_000_000;
     public const MAX_ARCHIVE_ENTRIES = 500;
+    public const MAX_WEB_FILES = 30;
+    public const MAX_WEB_TOTAL_BYTES = 50_000_000;
 
     /**
      * Validate uploaded files for a new SARAS assessment submission.
@@ -38,7 +41,7 @@ class SubmissionUploadValidatorService
         if (!array_key_exists($skill, self::OFFICIAL_COMPETENCY_EXTENSIONS)) {
             return [
                 'valid'   => false,
-                'message' => "Unsupported competency '{$skillArea}'. Official SARAS competencies are word (.docx), spreadsheet (.xlsx), database (.sql), and programming (.py, .java, .c).",
+                'message' => "Unsupported competency '{$skillArea}'. Allowed competencies are word, spreadsheet, database, programming, and web development.",
             ];
         }
 
@@ -49,80 +52,97 @@ class SubmissionUploadValidatorService
             ];
         }
 
-        if (count($files) > 1) {
+        if ($skill !== 'web_development' && count($files) > 1) {
             return [
                 'valid'   => false,
                 'message' => "Exactly one file is allowed for {$skill} submissions.",
             ];
         }
 
-        $file = $files[0];
-        if (!$file instanceof UploadedFile || !$file->isValid()) {
-            return [
-                'valid'   => false,
-                'message' => 'The uploaded file is invalid or could not be read.',
-            ];
+        if ($skill === 'web_development' && count($files) > self::MAX_WEB_FILES) {
+            return ['valid' => false, 'message' => 'Web Development submissions may contain at most 30 files.'];
         }
 
-        $ext = strtolower($file->getClientOriginalExtension());
-        $allowedExtensions = self::OFFICIAL_COMPETENCY_EXTENSIONS[$skill];
-
-        if (!in_array($ext, $allowedExtensions, true)) {
-            return [
-                'valid'   => false,
-                'message' => "Invalid file format .{$ext} for " . strtoupper($skill) . ". Allowed format(s): ." . implode(', .', $allowedExtensions),
-            ];
-        }
-
-        if ($skill === 'programming' && $expectedProgrammingLanguage !== null && trim($expectedProgrammingLanguage) !== '') {
-            $langMap = [
-                'python' => 'py',
-                'py'     => 'py',
-                'java'   => 'java',
-                'c'      => 'c',
-            ];
-            $normalizedLang = strtolower(trim($expectedProgrammingLanguage));
-            if (isset($langMap[$normalizedLang]) && $ext !== $langMap[$normalizedLang]) {
+        $hashes = [];
+        $totalBytes = 0;
+        $seenNames = [];
+        foreach ($files as $file) {
+            if (!$file instanceof UploadedFile || !$file->isValid()) {
                 return [
                     'valid'   => false,
-                    'message' => "This programming task requires a .{$langMap[$normalizedLang]} submission file, but .{$ext} was uploaded.",
+                    'message' => 'The uploaded file is invalid or could not be read.',
                 ];
             }
+
+            $ext = strtolower($file->getClientOriginalExtension());
+            $name = strtolower($file->getClientOriginalName());
+            if (isset($seenNames[$name])) {
+                return ['valid' => false, 'message' => 'Duplicate file names are not allowed in one submission.'];
+            }
+            $seenNames[$name] = true;
+            $allowedExtensions = self::OFFICIAL_COMPETENCY_EXTENSIONS[$skill];
+
+            if (!in_array($ext, $allowedExtensions, true)) {
+                return [
+                    'valid'   => false,
+                    'message' => "Invalid file format .{$ext} for " . strtoupper($skill) . ". Allowed format(s): ." . implode(', .', $allowedExtensions),
+                ];
+            }
+
+            if ($skill === 'programming' && $expectedProgrammingLanguage !== null && trim($expectedProgrammingLanguage) !== '') {
+                $langMap = [
+                    'python' => 'py',
+                    'py'     => 'py',
+                    'java'   => 'java',
+                    'c'      => 'c',
+                ];
+                $normalizedLang = strtolower(trim($expectedProgrammingLanguage));
+                if (isset($langMap[$normalizedLang]) && $ext !== $langMap[$normalizedLang]) {
+                    return [
+                        'valid'   => false,
+                        'message' => "This programming task requires a .{$langMap[$normalizedLang]} submission file, but .{$ext} was uploaded.",
+                    ];
+                }
+            }
+
+            $realPath = $file->getRealPath();
+            if (!$realPath || !is_file($realPath)) {
+                return [
+                    'valid'   => false,
+                    'message' => 'Temporary upload file could not be located on the server.',
+                ];
+            }
+
+            $diskSize = (int) @filesize($realPath);
+            $size = $diskSize > 0 ? $diskSize : (int) $file->getSize();
+            if ($size <= 0) {
+                return [
+                    'valid'   => false,
+                    'message' => 'Uploaded submission file cannot be empty (0 bytes).',
+                ];
+            }
+            $totalBytes += $size;
+            if ($skill === 'web_development' && $totalBytes > self::MAX_WEB_TOTAL_BYTES) {
+                return ['valid' => false, 'message' => 'Web Development project files exceed the 50 MB total limit.'];
+            }
+
+            $structureCheck = match ($ext) {
+                'docx' => $this->validateDocxContainer($realPath, $size),
+                'xlsx' => $this->validateXlsxContainer($realPath, $size),
+                'sql', 'py', 'java', 'c', 'html', 'htm', 'css', 'js', 'php' => $this->validateSourceTextFile($realPath, $size, $ext),
+                default => ['valid' => false, 'message' => "Unsupported extension .{$ext}."],
+            };
+
+            if (!$structureCheck['valid']) {
+                return $structureCheck;
+            }
+
+            $hashes[] = hash_file('sha256', $realPath) ?: '';
         }
-
-        $realPath = $file->getRealPath();
-        if (!$realPath || !is_file($realPath)) {
-            return [
-                'valid'   => false,
-                'message' => 'Temporary upload file could not be located on the server.',
-            ];
-        }
-
-        $diskSize = (int) @filesize($realPath);
-        $size = $diskSize > 0 ? $diskSize : (int) $file->getSize();
-        if ($size <= 0) {
-            return [
-                'valid'   => false,
-                'message' => 'Uploaded submission file cannot be empty (0 bytes).',
-            ];
-        }
-
-        $structureCheck = match ($ext) {
-            'docx' => $this->validateDocxContainer($realPath, $size),
-            'xlsx' => $this->validateXlsxContainer($realPath, $size),
-            'sql', 'py', 'java', 'c' => $this->validateSourceTextFile($realPath, $size, $ext),
-            default => ['valid' => false, 'message' => "Unsupported extension .{$ext}."],
-        };
-
-        if (!$structureCheck['valid']) {
-            return $structureCheck;
-        }
-
-        $sha256 = hash_file('sha256', $realPath) ?: '';
 
         return [
             'valid'  => true,
-            'hashes' => [$sha256],
+            'hashes' => $hashes,
         ];
     }
 

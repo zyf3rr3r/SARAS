@@ -206,7 +206,7 @@ export default function SubmissionPortal() {
   };
 
   const isWebDev = tab.key === "web_development";
-  const maxBytes = isWebDev ? 52428800 : tab.key === "programming" || tab.key === "database" ? 31457280 : 20971520;
+  const maxBytes = isWebDev ? 50_000_000 : tab.key === "programming" || tab.key === "database" ? 31457280 : 20971520;
 
   // Sync tab with URL search parameter if provided (e.g. ?skill=programming)
   useEffect(() => {
@@ -335,6 +335,15 @@ export default function SubmissionPortal() {
       if (!incoming || incoming.length === 0) return;
 
       if (isWebDev) {
+        const allowed = new Set(["html", "htm", "css", "js", "php", "sql"]);
+        if (incoming.some((f) => !allowed.has(f.name.split(".").pop()?.toLowerCase() ?? ""))) {
+          toast.error("Upload HTML, CSS, JavaScript, PHP, or SQL files only.");
+          return;
+        }
+        if (incoming.some((f) => f.size === 0 || f.size > 2_000_000)) {
+          toast.error("Each project file must be between 1 byte and 2 MB.");
+          return;
+        }
         const currentTotal = files.reduce((acc, f) => acc + f.size, 0);
         const incomingTotal = incoming.reduce((acc, f) => acc + f.size, 0);
         if (currentTotal + incomingTotal > maxBytes) {
@@ -343,7 +352,16 @@ export default function SubmissionPortal() {
         }
         setFiles((prev) => {
           const existing = new Set(prev.map((f) => f.name.toLowerCase()));
-          const added = incoming.filter((f) => !existing.has(f.name.toLowerCase()));
+          const added = incoming.filter((f) => {
+            const name = f.name.toLowerCase();
+            if (existing.has(name)) return false;
+            existing.add(name);
+            return true;
+          });
+          if (prev.length + added.length > 30) {
+            toast.error("Upload at most 30 project files.");
+            return prev;
+          }
           if (added.length < incoming.length) {
             toast.info("Duplicate file names were ignored.");
           }

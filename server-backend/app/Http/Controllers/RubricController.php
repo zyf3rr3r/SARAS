@@ -4,9 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Models\Rubric;
 use App\Models\RubricCriterion;
+use App\Models\Submission;
+use App\Models\SubmissionCriterionScore;
 use App\Models\TestCase;
+use App\Services\WebProjectRuntimeService;
 use App\Support\ProctorAccess;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 
 class RubricController extends Controller
@@ -14,7 +18,7 @@ class RubricController extends Controller
     public function index()
     {
         $query = Rubric::with(['criteria.testCases', 'exam']);
-        if (auth('api')->user()?->role !== 'admin') {
+        if (!ProctorAccess::isAdministrator(auth('api')->user())) {
             $query->whereIn('exam_id', ProctorAccess::examsFor(auth('api')->user())->select('id'));
         }
         return response()->json($query->latest()->get());
@@ -35,6 +39,7 @@ class RubricController extends Controller
             'name'       => $request->name ?? 'Standard Assessment Rubric',
             'created_by' => auth('api')->id() ?? 1,
             'version'    => 1,
+            'status'     => 'draft',
         ]);
 
         if ($request->has('criteria')) {
@@ -73,7 +78,11 @@ class RubricController extends Controller
     {
         $rubric = Rubric::findOrFail($id);
         ProctorAccess::requireExam(auth('api')->user(), $rubric->exam);
-        $rubric->update($request->only(['name']));
+        $rubric->update(array_merge($request->only(['name']), [
+            'status' => 'draft',
+            'approved_by' => null,
+            'approved_at' => null,
+        ]));
         return response()->json($rubric->load('criteria.testCases'));
     }
 
@@ -230,29 +239,113 @@ class RubricController extends Controller
         ProctorAccess::requireExam(auth('api')->user(), $rubric->exam);
         $criteria = $request->input('criteria', []);
 
-        // Delete existing criteria and their test cases
-        $rubric->criteria()->delete();
+        return DB::transaction(function () use ($rubric, $criteria) {
+            $isReferencedBySubmissions = Submission::where('rubric_id', $rubric->id)->exists()
+                || SubmissionCriterionScore::where('rubric_id', $rubric->id)->exists();
 
-        foreach ($criteria as $criterionData) {
-            $testCases = $criterionData['test_cases'] ?? ($criterionData['testCases'] ?? []);
-            unset($criterionData['test_cases'], $criterionData['testCases'], $criterionData['id']);
+            if ($isReferencedBySubmissions) {
+                $nextVersion = ((int) Rubric::where('exam_id', $rubric->exam_id)->max('version')) + 1;
+                $targetRubric = Rubric::create([
+                    'exam_id'    => $rubric->exam_id,
+                    'name'       => $rubric->name ?? $rubric->title ?? 'Standard Assessment Rubric',
+                    'title'      => $rubric->title ?? $rubric->name ?? 'Standard Assessment Rubric',
+                    'created_by' => auth('api')->id() ?? $rubric->created_by ?? 1,
+                    'version'    => max(2, $nextVersion),
+                    'status'     => 'draft',
+                ]);
+            } else {
+                $nextVersion = $rubric->status === 'approved'
+                    ? ((int) ($rubric->version ?? 1)) + 1
+                    : ((int) ($rubric->version ?? 1));
+                $rubric->update([
+                    'version'     => $nextVersion,
+                    'status'      => 'draft',
+                    'approved_by' => null,
+                    'approved_at' => null,
+                ]);
+                $rubric->criteria()->delete();
+                $targetRubric = $rubric;
+            }
 
-            $criterion = RubricCriterion::create(array_merge($criterionData, ['rubric_id' => $rubric->id]));
+            foreach ($criteria as $criterionData) {
+                $testCases = $criterionData['test_cases'] ?? ($criterionData['testCases'] ?? []);
+                unset($criterionData['test_cases'], $criterionData['testCases'], $criterionData['id']);
 
-            if (!empty($testCases) && is_array($testCases)) {
-                foreach ($testCases as $tc) {
-                    TestCase::create([
-                        'rubric_criterion_id' => $criterion->id,
-                        'input'               => $tc['input'] ?? '',
-                        'expected_output'     => $tc['expected_output'] ?? '',
-                        'is_hidden'           => (bool)($tc['is_hidden'] ?? false),
-                        'points'              => (float)($tc['points'] ?? 10.0),
-                        'description'         => $tc['description'] ?? null,
-                    ]);
+                $criterion = RubricCriterion::create(array_merge($criterionData, ['rubric_id' => $targetRubric->id]));
+
+                if (!empty($testCases) && is_array($testCases)) {
+                    foreach ($testCases as $tc) {
+                        TestCase::create([
+                            'rubric_criterion_id' => $criterion->id,
+                            'input'               => $tc['input'] ?? '',
+                            'expected_output'     => $tc['expected_output'] ?? '',
+                            'is_hidden'           => (bool)($tc['is_hidden'] ?? false),
+                            'points'              => (float)($tc['points'] ?? 10.0),
+                            'description'         => $tc['description'] ?? null,
+                        ]);
+                    }
                 }
             }
-        }
 
-        return response()->json($rubric->load('criteria.testCases'));
+            return response()->json($targetRubric->load('criteria.testCases'));
+        });
+    }
+
+    public function approve($id)
+    {
+        return DB::transaction(function () use ($id) {
+            $rubric = Rubric::whereKey($id)->lockForUpdate()->firstOrFail();
+            $rubric->load(['criteria', 'exam.skills']);
+            $enabledSkills = $rubric->exam->skills->where('enabled', true)->pluck('skill_type')->unique();
+            $groups = $rubric->criteria->groupBy('skill_type');
+            if ($groups->isEmpty()) {
+                return response()->json(['message' => 'Add criteria before approving this rubric.'], 422);
+            }
+
+            foreach ($groups as $skill => $criteria) {
+                if (!$enabledSkills->contains($skill)) {
+                    return response()->json(['message' => "{$skill} is not an enabled skill on this exam."], 422);
+                }
+                if (abs($criteria->sum('weight') - 100) > 0.01) {
+                    return response()->json(['message' => "Criteria weights for {$skill} must total 100%."], 422);
+                }
+                foreach ($criteria as $criterion) {
+                    if (trim((string) $criterion->criteria) === '' || $criterion->weight <= 0 || $criterion->max_points <= 0) {
+                        return response()->json(['message' => "Complete each {$skill} criterion before approval."], 422);
+                    }
+                    if ($skill === 'web_development' && array_key_exists('expected_status', $criterion->rule_config ?? [])) {
+                        return response()->json(['message' => 'Web Development scores must come from source evidence, request tests, or proctor review.'], 422);
+                    }
+                    if ($skill === 'web_development' && $criterion->eval_type === 'deterministic'
+                        && !in_array($criterion->rule_config['check'] ?? null, [
+                            'frontend_structure', 'styling_and_layout', 'client_interactivity',
+                            'backend_processing', 'database_integration',
+                        ], true)) {
+                        return response()->json(['message' => 'Every deterministic Web Development criterion needs a supported check rule.'], 422);
+                    }
+                    if ($skill === 'web_development' && isset($criterion->rule_config['runtime_tests'])) {
+                        $check = $criterion->rule_config['check'] ?? null;
+                        if (!in_array($check, ['backend_processing', 'database_integration'], true)) {
+                            return response()->json(['message' => 'PHP request tests belong only to backend or database criteria.'], 422);
+                        }
+                        $tests = $criterion->rule_config['runtime_tests'];
+                        $error = is_array($tests)
+                            ? WebProjectRuntimeService::validateTests($tests)
+                            : 'PHP request tests must be a list.';
+                        if ($error !== null) {
+                            return response()->json(['message' => $error], 422);
+                        }
+                    }
+                }
+            }
+
+            $rubric->update([
+                'status' => 'approved',
+                'approved_by' => auth('api')->id(),
+                'approved_at' => now(),
+            ]);
+
+            return response()->json($rubric->load('criteria.testCases'));
+        });
     }
 }

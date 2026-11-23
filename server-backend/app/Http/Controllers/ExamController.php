@@ -3,12 +3,18 @@
 namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
+use App\Models\Course;
+use App\Models\Department;
 use App\Models\Exam;
 use App\Models\ExamSkill;
+use App\Models\Program;
 use App\Models\User;
+use App\Models\UserAccessScope;
+use App\Services\ExamRubricDraftService;
 use App\Support\ProctorAccess;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
@@ -16,15 +22,25 @@ class ExamController extends Controller
 {
     public function index(Request $request)
     {
-        $query = ProctorAccess::examsFor(auth('api')->user())->with('skills', 'creator', 'revalidaCycle');
+        $query = ProctorAccess::examsFor(auth('api')->user())
+            ->with('skills', 'creator', 'revalidaCycle', 'department', 'program', 'course');
         if ($request->filled('school_year_id')) {
             $query->where('revalida_cycle_id', $request->school_year_id);
+        }
+        if ($request->filled('department_id')) {
+            $query->where('department_id', $request->department_id);
+        }
+        if ($request->filled('program_id')) {
+            $query->where('program_id', $request->program_id);
+        }
+        if ($request->filled('course_id')) {
+            $query->where('course_id', $request->course_id);
         }
         $exams = $query->latest()->get();
         return response()->json($exams);
     }
 
-    public function store(Request $request)
+    public function store(Request $request, ExamRubricDraftService $rubricDrafts)
     {
         // Auto-generate a unique code if not provided by client
         if (!$request->filled('code')) {
@@ -43,7 +59,11 @@ class ExamController extends Controller
         $validator = Validator::make($request->all(), [
             'name'                  => 'required|string|max:255',
             'code'                  => 'required|string|unique:exams,code',
+            'department_id'         => 'nullable|exists:departments,id',
+            'program_id'            => 'nullable|exists:programs,id',
+            'course_id'             => 'nullable|exists:courses,id',
             'year_level'            => 'nullable|string',
+            'semester'              => 'nullable|string',
             'track'                 => 'nullable|string',
             'required_skills_count' => 'nullable|integer',
             'date'                  => 'nullable|date',
@@ -74,149 +94,159 @@ class ExamController extends Controller
 
         $cycleId = $request->revalida_cycle_id ?? \App\Models\RevalidaCycle::activeCycle()?->id;
 
-        $exam = Exam::create([
-            'revalida_cycle_id'     => $cycleId,
-            'name'                  => $request->name,
-            'code'                  => $request->code,
-            'year_level'            => $request->year_level ?? '4th Year BSIT',
-            'track'                 => $request->track ?? null,
-            'required_skills_count' => $request->required_skills_count ?? null,
-            'date'                  => $request->date,
-            'deadline'              => $deadline,
-            'status'                => $request->status ?? 'active',
-            'created_by'            => $userId,
-        ]);
+        return DB::transaction(function () use ($request, $deadline, $userId, $cycleId, $rubricDrafts) {
+            $course = $request->filled('course_id') ? Course::with('program.department')->find($request->course_id) : null;
+            $program = $request->filled('program_id')
+                ? Program::with('department')->find($request->program_id)
+                : $course?->program;
+            $departmentId = $request->department_id ?? $program?->department_id ?? $course?->program?->department_id;
+            $programId = $request->program_id ?? $course?->program_id;
 
-        if ($request->has('skills') && is_array($request->skills) && count($request->skills) > 0) {
-            foreach ($request->skills as $skill) {
-                ExamSkill::create([
-                    'exam_id'              => $exam->id,
-                    'skill_type'           => $skill['skill_type'],
-                    'programming_language' => $skill['programming_language'] ?? null,
-                    'task_description'     => $skill['task_description'] ?? null,
-                    'enabled'              => $skill['enabled'] ?? true,
-                ]);
-            }
-        } else {
-            // Automatically initialize skills tailored to the institutional Year Level & Track
-            $yl = strtolower($exam->year_level ?? '');
-            $track = strtolower($exam->track ?? 'word_track');
-            $defaultSkills = [];
-            $targetCount = 3;
-
-            if (str_contains($yl, '1') || str_contains($yl, 'first') || str_contains($yl, '1st')) {
-                $targetCount = 3;
-                $defaultSkills = [
-                    [
-                        'skill_type'           => ($track === 'excel_track') ? 'spreadsheet' : 'word',
-                        'task_description'     => ($track === 'excel_track')
-                            ? 'Spreadsheet Modeling & Dynamic Formulas'
-                            : 'Document Formatting & Institutional Layout',
-                        'programming_language' => null,
-                        'enabled'              => true,
-                    ],
-                    [
-                        'skill_type'           => 'database',
-                        'task_description'     => 'Relational Database Schema Design & SQL Queries',
-                        'programming_language' => null,
-                        'enabled'              => true,
-                    ],
-                    [
-                        'skill_type'           => 'programming',
-                        'task_description'     => 'Algorithmic Problem Solving in C Language',
-                        'programming_language' => 'c',
-                        'enabled'              => true,
-                    ],
-                ];
-            } elseif (str_contains($yl, '2') || str_contains($yl, 'second') || str_contains($yl, '2nd')) {
-                $targetCount = 3;
-                $defaultSkills = [
-                    [
-                        'skill_type'           => ($track === 'excel_track') ? 'spreadsheet' : 'word',
-                        'task_description'     => ($track === 'excel_track')
-                            ? 'Spreadsheet Modeling & Dynamic Formulas'
-                            : 'Document Formatting & Institutional Layout',
-                        'programming_language' => null,
-                        'enabled'              => true,
-                    ],
-                    [
-                        'skill_type'           => 'database',
-                        'task_description'     => 'Relational Database Schema Design & SQL Queries',
-                        'programming_language' => null,
-                        'enabled'              => true,
-                    ],
-                    [
-                        'skill_type'           => 'programming',
-                        'task_description'     => 'Object-Oriented Programming in Java',
-                        'programming_language' => 'java',
-                        'enabled'              => true,
-                    ],
-                ];
-            } elseif (str_contains($yl, '3') || str_contains($yl, 'third') || str_contains($yl, '3rd') ||
-                      str_contains($yl, '4') || str_contains($yl, 'fourth') || str_contains($yl, '4th')) {
-                $targetCount = 3;
-                $defaultSkills = [
-                    [
-                        'skill_type'           => ($track === 'word_track') ? 'word' : 'spreadsheet',
-                        'task_description'     => ($track === 'word_track')
-                            ? 'Document Formatting & Institutional Layout'
-                            : 'Spreadsheet Modeling, Data Analytics & Dynamic Formulas',
-                        'programming_language' => null,
-                        'enabled'              => true,
-                    ],
-                    [
-                        'skill_type'           => 'database',
-                        'task_description'     => 'Relational Database Schema Design & SQL Queries',
-                        'programming_language' => null,
-                        'enabled'              => true,
-                    ],
-                    [
-                        'skill_type'           => 'programming',
-                        'task_description'     => 'Algorithmic Problem Solving in Python',
-                        'programming_language' => 'python',
-                        'enabled'              => true,
-                    ],
-                ];
-            } else {
-                $targetCount = 4;
-                $defaultSkills = [
-                    ['skill_type' => 'word', 'task_description' => 'Document Formatting', 'programming_language' => null, 'enabled' => true],
-                    ['skill_type' => 'spreadsheet', 'task_description' => 'Spreadsheet Modeling', 'programming_language' => null, 'enabled' => true],
-                    ['skill_type' => 'programming', 'task_description' => 'Programming & Logic', 'programming_language' => 'python', 'enabled' => true],
-                    ['skill_type' => 'database', 'task_description' => 'Database Design & SQL', 'programming_language' => null, 'enabled' => true],
-                ];
-            }
-
-            if (!$exam->required_skills_count) {
-                $exam->update(['required_skills_count' => $targetCount]);
-            }
-
-            foreach ($defaultSkills as $skill) {
-                ExamSkill::create([
-                    'exam_id'              => $exam->id,
-                    'skill_type'           => $skill['skill_type'],
-                    'programming_language' => $skill['programming_language'] ?? null,
-                    'task_description'     => $skill['task_description'],
-                    'enabled'              => $skill['enabled'],
-                ]);
-            }
-        }
-
-        if ($userId) {
-            AuditLog::create([
-                'user_id'       => $userId,
-                'action'        => 'create_exam',
-                'resource_type' => 'Exam',
-                'resource_id'   => $exam->id
+            $exam = Exam::create([
+                'revalida_cycle_id'     => $cycleId,
+                'department_id'         => $departmentId,
+                'program_id'            => $programId,
+                'course_id'             => $request->course_id ?? null,
+                'name'                  => $request->name,
+                'code'                  => $request->code,
+                'year_level'            => $request->year_level ?? $course?->year_level ?? '4th Year',
+                'semester'              => $request->semester ?? $course?->semester ?? null,
+                'track'                 => $request->track ?? null,
+                'required_skills_count' => $request->required_skills_count ?? null,
+                'date'                  => $request->date,
+                'deadline'              => $deadline,
+                'status'                => 'draft',
+                'created_by'            => $userId,
             ]);
-        }
 
-        return response()->json($exam->load('skills'), 201);
+            if ($request->has('skills') && is_array($request->skills) && count($request->skills) > 0) {
+                foreach ($request->skills as $skill) {
+                    ExamSkill::create([
+                        'exam_id'              => $exam->id,
+                        'skill_type'           => $skill['skill_type'],
+                        'programming_language' => $skill['programming_language'] ?? null,
+                        'task_description'     => $skill['task_description'] ?? null,
+                        'enabled'              => $skill['enabled'] ?? true,
+                    ]);
+                }
+            } else {
+                // Automatically initialize skills tailored to the institutional Year Level & Track
+                $yl = strtolower($exam->year_level ?? '');
+                $track = strtolower($exam->track ?? 'word_track');
+                $defaultSkills = [];
+                $targetCount = 3;
+
+                if (str_contains($yl, '1') || str_contains($yl, 'first') || str_contains($yl, '1st')) {
+                    $targetCount = 3;
+                    $defaultSkills = [
+                        [
+                            'skill_type'           => ($track === 'excel_track') ? 'spreadsheet' : 'word',
+                            'task_description'     => ($track === 'excel_track')
+                                ? 'Spreadsheet Modeling & Dynamic Formulas'
+                                : 'Document Formatting & Institutional Layout',
+                            'programming_language' => null,
+                            'enabled'              => true,
+                        ],
+                        [
+                            'skill_type'           => 'database',
+                            'task_description'     => 'Relational Database Schema Design & SQL Queries',
+                            'programming_language' => null,
+                            'enabled'              => true,
+                        ],
+                        [
+                            'skill_type'           => 'programming',
+                            'task_description'     => 'Algorithmic Problem Solving in C Language',
+                            'programming_language' => 'c',
+                            'enabled'              => true,
+                        ],
+                    ];
+                } elseif (str_contains($yl, '2') || str_contains($yl, 'second') || str_contains($yl, '2nd')) {
+                    $targetCount = 3;
+                    $defaultSkills = [
+                        [
+                            'skill_type'           => ($track === 'excel_track') ? 'spreadsheet' : 'word',
+                            'task_description'     => ($track === 'excel_track')
+                                ? 'Spreadsheet Modeling & Dynamic Formulas'
+                                : 'Document Formatting & Institutional Layout',
+                            'programming_language' => null,
+                            'enabled'              => true,
+                        ],
+                        [
+                            'skill_type'           => 'database',
+                            'task_description'     => 'Relational Database Schema Design & SQL Queries',
+                            'programming_language' => null,
+                            'enabled'              => true,
+                        ],
+                        [
+                            'skill_type'           => 'programming',
+                            'task_description'     => 'Object-Oriented Programming in Java',
+                            'programming_language' => 'java',
+                            'enabled'              => true,
+                        ],
+                    ];
+                } elseif (str_contains($yl, '3') || str_contains($yl, 'third') || str_contains($yl, '3rd') ||
+                          str_contains($yl, '4') || str_contains($yl, 'fourth') || str_contains($yl, '4th')) {
+                    $targetCount = 2;
+                    $defaultSkills = [
+                        [
+                            'skill_type'           => 'spreadsheet',
+                            'task_description'     => 'Spreadsheet Modeling, Data Analytics & Dynamic Formulas',
+                            'programming_language' => null,
+                            'enabled'              => true,
+                        ],
+                        [
+                            'skill_type'           => 'web_development',
+                            'task_description'     => 'Full-Stack Web Development with HTML, CSS, JavaScript, PHP, and SQL',
+                            'programming_language' => null,
+                            'enabled'              => true,
+                        ],
+                    ];
+                } else {
+                    $targetCount = 5;
+                    $defaultSkills = [
+                        ['skill_type' => 'word', 'task_description' => 'Document Formatting', 'programming_language' => null, 'enabled' => true],
+                        ['skill_type' => 'spreadsheet', 'task_description' => 'Spreadsheet Modeling', 'programming_language' => null, 'enabled' => true],
+                        ['skill_type' => 'programming', 'task_description' => 'Programming & Logic', 'programming_language' => 'python', 'enabled' => true],
+                        ['skill_type' => 'database', 'task_description' => 'Database Design & SQL', 'programming_language' => null, 'enabled' => true],
+                        ['skill_type' => 'web_development', 'task_description' => 'Full-Stack Web Development', 'programming_language' => null, 'enabled' => true],
+                    ];
+                }
+
+                if (!$exam->required_skills_count) {
+                    $exam->update(['required_skills_count' => $targetCount]);
+                }
+
+                foreach ($defaultSkills as $skill) {
+                    ExamSkill::create([
+                        'exam_id'              => $exam->id,
+                        'skill_type'           => $skill['skill_type'],
+                        'programming_language' => $skill['programming_language'] ?? null,
+                        'task_description'     => $skill['task_description'],
+                        'enabled'              => $skill['enabled'],
+                    ]);
+                }
+            }
+
+            if ($userId) {
+                $rubricDrafts->createForExam($exam, $userId);
+            }
+
+            if ($userId) {
+                AuditLog::create([
+                    'user_id'       => $userId,
+                    'action'        => 'create_exam',
+                    'resource_type' => 'Exam',
+                    'resource_id'   => $exam->id
+                ]);
+            }
+
+            return response()->json($exam->load('skills', 'rubrics.criteria', 'department', 'program', 'course'), 201);
+        });
     }
 
     public function show($id)
     {
-        $exam = Exam::with('skills', 'creator')->findOrFail($id);
+        $exam = Exam::with('skills', 'creator', 'department', 'program', 'course')->findOrFail($id);
         ProctorAccess::requireExam(auth('api')->user(), $exam);
         return response()->json($exam);
     }
@@ -225,8 +255,94 @@ class ExamController extends Controller
     {
         $exam = Exam::findOrFail($id);
         ProctorAccess::requireExam(auth('api')->user(), $exam);
-        $exam->update($request->only(['name', 'code', 'year_level', 'date', 'deadline']));
-        return response()->json($exam->load('skills'));
+        $exam->update($request->only([
+            'name',
+            'code',
+            'department_id',
+            'program_id',
+            'course_id',
+            'year_level',
+            'semester',
+            'track',
+            'date',
+            'deadline',
+        ]));
+        return response()->json($exam->load('skills', 'department', 'program', 'course'));
+    }
+
+    public function academicStructure()
+    {
+        $departments = Department::with(['programs.courses'])->orderBy('name')->get();
+        $programs = Program::with(['department', 'courses'])->orderBy('name')->get();
+        $courses = Course::with(['program.department'])->orderBy('code')->get();
+
+        return response()->json([
+            'departments' => $departments,
+            'programs'    => $programs,
+            'courses'     => $courses,
+        ]);
+    }
+
+    public function storeAcademicStructure(Request $request)
+    {
+        abort_unless(ProctorAccess::isAdministrator(auth('api')->user()), 403, 'Only EDP Administrators can configure academic departments, programs, and courses.');
+
+        $validated = $request->validate([
+            'department_code'        => 'required|string|max:32',
+            'department_name'        => 'required|string|max:255',
+            'department_description' => 'nullable|string',
+            'program_code'           => 'nullable|string|max:32',
+            'program_name'           => 'nullable|string|max:255',
+            'course_code'            => 'nullable|string|max:32',
+            'course_name'            => 'nullable|string|max:255',
+            'year_level'             => 'nullable|string|max:64',
+            'semester'               => 'nullable|string|max:64',
+        ]);
+
+        return DB::transaction(function () use ($validated) {
+            $department = Department::updateOrCreate(
+                ['code' => strtoupper(trim($validated['department_code']))],
+                [
+                    'name'        => trim($validated['department_name']),
+                    'description' => $validated['department_description'] ?? null,
+                    'is_active'   => true,
+                ]
+            );
+
+            $program = null;
+            if (!empty($validated['program_code']) && !empty($validated['program_name'])) {
+                $program = Program::updateOrCreate(
+                    ['code' => strtoupper(trim($validated['program_code']))],
+                    [
+                        'department_id' => $department->id,
+                        'name'          => trim($validated['program_name']),
+                        'is_active'     => true,
+                    ]
+                );
+            }
+
+            $course = null;
+            if ($program && !empty($validated['course_code']) && !empty($validated['course_name'])) {
+                $course = Course::updateOrCreate(
+                    [
+                        'program_id' => $program->id,
+                        'code'       => strtoupper(trim($validated['course_code'])),
+                    ],
+                    [
+                        'name'       => trim($validated['course_name']),
+                        'year_level' => $validated['year_level'] ?? null,
+                        'semester'   => $validated['semester'] ?? null,
+                        'is_active'  => true,
+                    ]
+                );
+            }
+
+            return response()->json([
+                'department' => $department->load('programs.courses'),
+                'program'    => $program?->load('courses'),
+                'course'     => $course,
+            ], 201);
+        });
     }
 
     public function destroy($id)
@@ -241,6 +357,23 @@ class ExamController extends Controller
     {
         $exam = Exam::findOrFail($id);
         ProctorAccess::requireExam(auth('api')->user(), $exam);
+        $requiredSkills = $exam->skills()->where('enabled', true)->pluck('skill_type')->unique();
+        if ($requiredSkills->isEmpty()) {
+            return response()->json(['message' => 'Add at least one enabled skill before activating this exam.'], 422);
+        }
+        $approvedSkills = $exam->rubrics()
+            ->where('status', 'approved')
+            ->with('criteria')
+            ->get()
+            ->flatMap(fn ($rubric) => $rubric->criteria->pluck('skill_type'))
+            ->unique();
+        $missing = $requiredSkills->diff($approvedSkills)->values();
+        if ($missing->isNotEmpty()) {
+            return response()->json([
+                'message' => 'Approve rubric criteria for every enabled skill before activating this exam.',
+                'missing_skills' => $missing,
+            ], 422);
+        }
         $exam->update(['status' => 'active']);
         return response()->json(['message' => 'Exam activated', 'exam' => $exam]);
     }

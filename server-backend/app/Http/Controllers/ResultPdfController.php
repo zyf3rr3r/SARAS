@@ -8,6 +8,7 @@ use App\Models\RevalidaCycle;
 use App\Models\RoomAssignment;
 use App\Models\User;
 use App\Services\OfficialResultService;
+use App\Support\ProctorAccess;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,16 +31,30 @@ class ResultPdfController extends Controller
         $state = $this->officialResults->evaluate($student, $cycle, $exam);
         $canSeeReleasedContent = $authUser->role !== 'student' || $state['is_released'];
 
-        $competencies = $state['competencies']->map(function (array $competency) use ($canSeeReleasedContent, $state) {
+        $competencies = $state['competencies']->map(function (array $competency) use ($canSeeReleasedContent, $state, $cycle) {
             $meta = $this->competencyMetadata($competency['key']);
+            $rawCriteria = $competency['criteria'] ?? [];
+            $criteria = collect($rawCriteria)->map(function (array $criterion) use ($canSeeReleasedContent) {
+                return [
+                    ...$criterion,
+                    'awarded_points' => $canSeeReleasedContent ? $criterion['awarded_points'] : null,
+                    'points' => $canSeeReleasedContent ? $criterion['points'] : null,
+                    'criterion_feedback' => $canSeeReleasedContent ? $criterion['criterion_feedback'] : null,
+                ];
+            })->values()->all();
 
             return [
                 'key' => $competency['key'],
+                'assessment_cycle' => $cycle->school_year_label,
+                'category' => $meta['name'],
                 'name' => $meta['name'],
                 'desc' => $meta['desc'],
                 'score' => $canSeeReleasedContent ? $competency['score'] : null,
+                'calculated_total' => $canSeeReleasedContent ? ($competency['calculated_total'] ?? $competency['score']) : null,
                 'max_score' => $competency['max_score'],
                 'percentage' => $canSeeReleasedContent ? $competency['percentage'] : null,
+                'criteria' => $criteria,
+                'itemized_scoring' => $canSeeReleasedContent ? ($competency['itemized_scoring'] ?? null) : null,
                 'is_verified' => $competency['is_confirmed'],
                 'is_released' => $state['is_released'] && $competency['is_released'],
                 'status' => $competency['status'],
@@ -53,6 +68,22 @@ class ResultPdfController extends Controller
             'cycle_id' => $cycle->id,
             'exam_id' => $exam->id,
             'school_year' => $cycle->school_year_label,
+            'assessment_cycle' => $cycle->school_year_label,
+            'department' => $exam->department ? [
+                'id' => $exam->department->id,
+                'code' => $exam->department->code,
+                'name' => $exam->department->name,
+            ] : null,
+            'program' => $exam->program ? [
+                'id' => $exam->program->id,
+                'code' => $exam->program->code,
+                'name' => $exam->program->name,
+            ] : null,
+            'course' => $exam->course ? [
+                'id' => $exam->course->id,
+                'code' => $exam->course->code,
+                'name' => $exam->course->name,
+            ] : null,
             'result_status' => $state['status'],
             'is_complete' => $state['ready_for_release'],
             'is_released' => $state['is_released'],
@@ -83,16 +114,21 @@ class ResultPdfController extends Controller
             ], 403);
         }
 
-        $competencies = $state['competencies']->map(function (array $competency) {
+        $competencies = $state['competencies']->map(function (array $competency) use ($cycle) {
             $meta = $this->competencyMetadata($competency['key']);
 
             return [
+                'key' => $competency['key'],
+                'assessment_cycle' => $cycle->school_year_label,
+                'category' => $meta['name'],
                 'name' => $meta['name'],
                 'desc' => $meta['desc'],
                 'score' => $competency['score'],
+                'calculated_total' => $competency['calculated_total'] ?? $competency['score'],
                 'max_score' => $competency['max_score'],
                 'percentage' => $competency['percentage'],
                 'feedback' => $competency['feedback'],
+                'criteria' => $competency['criteria'] ?? [],
             ];
         })->values()->all();
 
@@ -106,6 +142,9 @@ class ResultPdfController extends Controller
         $viewData = [
             'student' => $student,
             'exam' => $exam,
+            'departmentName' => $exam->department?->name ?? 'Academic Assessment Department',
+            'programName' => $exam->program?->name ?? $exam->track ?? 'Not recorded',
+            'courseName' => $exam->course?->name ?? $exam->name ?? 'Not recorded',
             'roomAssignment' => $roomAssignment,
             'room' => $roomAssignment?->room,
             'schoolYearLabel' => $cycle->school_year_label,
@@ -178,12 +217,14 @@ class ResultPdfController extends Controller
     public function releaseResults(Request $request, $studentId)
     {
         $authUser = auth('api')->user();
-        abort_unless(in_array($authUser?->role, ['proctor', 'admin'], true), 403, 'Only an authorized Proctor Evaluator or Administrator can release academic results.');
+        abort_unless(
+            ProctorAccess::canAwardGrades($authUser),
+            403,
+            'Only an authorized Proctor Evaluator can release academic results. EDP personnel and Deans/Chairs do not independently award or release grades.'
+        );
 
         [$student, $cycle, $exam] = $this->resolveScope($request, $studentId);
-        if ($authUser->role === 'proctor') {
-            $this->authorizeProctor($authUser, $student, $exam);
-        }
+        $this->authorizeProctor($authUser, $student, $exam);
 
         $outcome = DB::transaction(function () use ($request, $authUser, $student, $cycle, $exam) {
             $state = $this->officialResults->evaluate($student, $cycle, $exam, true);
@@ -267,7 +308,7 @@ class ResultPdfController extends Controller
 
         $student = User::whereKey($studentId)->where('role', 'student')->firstOrFail();
         $cycle = RevalidaCycle::findOrFail($validated['cycle_id']);
-        $exam = Exam::with('revalidaCycle')->findOrFail($validated['exam_id']);
+        $exam = Exam::with(['revalidaCycle', 'department', 'program', 'course'])->findOrFail($validated['exam_id']);
 
         if ((int) $exam->revalida_cycle_id !== (int) $cycle->id) {
             throw ValidationException::withMessages([
@@ -285,12 +326,17 @@ class ResultPdfController extends Controller
             return;
         }
 
-        if ($authUser->role === 'proctor') {
+        if (ProctorAccess::isProctor($authUser)) {
             $this->authorizeProctor($authUser, $student, $exam);
             return;
         }
 
-        abort_unless($authUser->role === 'admin', 403, 'Unauthorized.');
+        if (ProctorAccess::isOversightRole($authUser)) {
+            abort_unless(ProctorAccess::canAccessExamByOversight($authUser, $exam), 403, 'You do not have program or department oversight access for this assessment.');
+            return;
+        }
+
+        abort_unless(ProctorAccess::isAdministrator($authUser), 403, 'Unauthorized.');
     }
 
     private function authorizeProctor(User $proctor, User $student, Exam $exam): void

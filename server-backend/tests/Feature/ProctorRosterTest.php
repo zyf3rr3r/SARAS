@@ -208,6 +208,13 @@ class ProctorRosterTest extends TestCase
         $proctor = $this->user('proctor');
         $room = Room::create(['name' => 'Lab C', 'capacity' => 20]);
         $exam = Exam::create(['name' => 'Integrated Practical', 'code' => 'FLOW-1', 'status' => 'active']);
+        \App\Models\ExamSkill::create([
+            'exam_id' => $exam->id,
+            'skill_type' => 'programming',
+            'task_description' => 'Write Python solution',
+            'programming_language' => 'python',
+            'enabled' => true,
+        ]);
         $rubric = Rubric::create(['exam_id' => $exam->id, 'created_by' => $admin->id, 'name' => 'Rubric FLOW-1']);
         RubricCriterion::create([
             'rubric_id' => $rubric->id,

@@ -6,7 +6,8 @@ import AppShell from "@/components/saras/AppShell";
 import StatusChip from "@/components/saras/StatusChip";
 import SkillIcon from "@/components/saras/SkillIcon";
 import { proctorApi, gradingApi, submissionsApi, resultsApi } from "@/api/services";
-import type { ScoreHistoryEntry } from "@/api/services";
+import type { ScoreHistoryEntry, ItemizedCriterionScore } from "@/api/services";
+import { useAuth } from "@/contexts/AuthContext";
 import { Link, useLocation, useSearchParams } from "wouter";
 import {
   ChevronRight,
@@ -22,6 +23,8 @@ import {
   Check,
   X,
   Clock,
+  History,
+  ArrowDown,
   User,
   Users,
   ShieldCheck,
@@ -34,11 +37,19 @@ import {
   Send,
   Eye,
   Search,
+  Layers,
 } from "lucide-react";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { toast } from "sonner";
 import { downloadBlob } from "@/lib/utils";
 import FilePreviewModal from "@/components/saras/FilePreviewModal";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 
 const DOMAIN_FILTER_OPTIONS = [
   { key: "all", label: "All" },
@@ -60,6 +71,8 @@ function formatDomainName(domain?: string | null): string {
 }
 
 export default function FacultyReview() {
+  const { user } = useAuth();
+  const canAwardGrades = user?.role === "proctor";
   const [searchParams, setSearchParams] = useSearchParams();
   const queryId = searchParams.get("id") || (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("id") : null);
   const [submissionId, setSubmissionId] = useState<string | null>(queryId);
@@ -71,6 +84,8 @@ export default function FacultyReview() {
   const [score, setScore] = useState("");
   const [feedback, setFeedback] = useState("");
   const [remark, setRemark] = useState("");
+  const [supportingEvidence, setSupportingEvidence] = useState("");
+  const [criterionDrafts, setCriterionDrafts] = useState<ItemizedCriterionScore[]>([]);
   const [scoreHistory, setScoreHistory] = useState<ScoreHistoryEntry[]>([]);
   const [historyPage, setHistoryPage] = useState(1);
   const [historyLastPage, setHistoryLastPage] = useState(1);
@@ -86,9 +101,70 @@ export default function FacultyReview() {
   const [activeQueueFilter, setActiveQueueFilter] = useState<string>("all");
   const [evaluationFilter, setEvaluationFilter] = useState<"all" | "pending" | "evaluated">("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [expandedCandidateIds, setExpandedCandidateIds] = useState<Set<string | number>>(new Set());
+  const [selectedCandidateForModal, setSelectedCandidateForModal] = useState<any | null>(null);
   const [previewFile, setPreviewFile] = useState<any | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
+
+  // Score adjustments modal states
+  const [domainHistoryModalSub, setDomainHistoryModalSub] = useState<any | null>(null);
+  const [domainHistoryEntries, setDomainHistoryEntries] = useState<ScoreHistoryEntry[]>([]);
+  const [domainHistoryLoading, setDomainHistoryLoading] = useState(false);
+  const [domainHistoryError, setDomainHistoryError] = useState<string | null>(null);
+
+  const [allAdjustmentsModalOpen, setAllAdjustmentsModalOpen] = useState(false);
+  const [allAdjustmentsList, setAllAdjustmentsList] = useState<ScoreHistoryEntry[]>([]);
+  const [allAdjustmentsLoading, setAllAdjustmentsLoading] = useState(false);
+  const [allAdjustmentsError, setAllAdjustmentsError] = useState<string | null>(null);
+  const [allAdjustmentsPage, setAllAdjustmentsPage] = useState(1);
+  const [allAdjustmentsLastPage, setAllAdjustmentsLastPage] = useState(1);
+  const [allAdjustmentsTotal, setAllAdjustmentsTotal] = useState(0);
+
+  const [workstationHistoryModalOpen, setWorkstationHistoryModalOpen] = useState(false);
+
+  const openDomainHistoryModal = useCallback(async (sub: any) => {
+    setDomainHistoryModalSub(sub);
+    setDomainHistoryEntries([]);
+    setDomainHistoryLoading(true);
+    setDomainHistoryError(null);
+    try {
+      const { data } = await proctorApi.getScoreHistory(sub.id, 1);
+      setDomainHistoryEntries(data.data || []);
+    } catch {
+      setDomainHistoryError("Failed to load adjustment history for this domain.");
+    } finally {
+      setDomainHistoryLoading(false);
+    }
+  }, []);
+
+  const closeDomainHistoryModal = useCallback(() => {
+    setDomainHistoryModalSub(null);
+    setDomainHistoryEntries([]);
+  }, []);
+
+  const loadAllAdjustments = useCallback(async (page = 1) => {
+    setAllAdjustmentsLoading(true);
+    setAllAdjustmentsError(null);
+    try {
+      const { data } = await proctorApi.getAllScoreAdjustments({ page, per_page: 15 });
+      setAllAdjustmentsList(data.data || []);
+      setAllAdjustmentsPage(data.current_page || 1);
+      setAllAdjustmentsLastPage(data.last_page || 1);
+      setAllAdjustmentsTotal(data.total || 0);
+    } catch {
+      setAllAdjustmentsError("Could not load score adjustments log.");
+    } finally {
+      setAllAdjustmentsLoading(false);
+    }
+  }, []);
+
+  const openAllAdjustmentsModal = useCallback(() => {
+    setAllAdjustmentsModalOpen(true);
+    loadAllAdjustments(1);
+  }, [loadAllAdjustments]);
+
+  const closeAllAdjustmentsModal = useCallback(() => {
+    setAllAdjustmentsModalOpen(false);
+  }, []);
 
   const loadScoreHistory = useCallback(async (id: number, page: number) => {
     setHistoryLoading(true);
@@ -167,6 +243,13 @@ export default function FacultyReview() {
 
       const pendingCount = total - evaluatedCount;
 
+      let totalAdjustments = 0;
+      for (const sub of subs) {
+        if (sub.score_adjustments_count) {
+          totalAdjustments += Number(sub.score_adjustments_count);
+        }
+      }
+
       groups.push({
         studentId,
         student: data.student,
@@ -174,6 +257,8 @@ export default function FacultyReview() {
         totalDomains: total,
         evaluatedDomains: evaluatedCount,
         pendingDomains: pendingCount,
+        totalAdjustments,
+        hasAdjustments: totalAdjustments > 0,
         officialAvgScore: officialScoresCount > 0 ? Math.round((officialScoresTotal / officialScoresCount) * 10) / 10 : null,
         provisionalAvgScore: provisionalScoresCount > 0 ? Math.round((provisionalScoresTotal / provisionalScoresCount) * 10) / 10 : null,
       });
@@ -216,6 +301,10 @@ export default function FacultyReview() {
     return counts;
   }, [candidateGroups, evaluationFilter]);
 
+  const totalQueueAdjustmentsCount = useMemo(() => {
+    return queue.reduce((sum, item: any) => sum + (Number(item?.score_adjustments_count) || 0), 0);
+  }, [queue]);
+
   const filteredCandidates = useMemo(() => {
     return candidateGroups.filter((c) => {
       if (evaluationFilter === "pending" && c.pendingDomains === 0) return false;
@@ -237,24 +326,12 @@ export default function FacultyReview() {
     });
   }, [candidateGroups, evaluationFilter, activeQueueFilter, searchQuery]);
 
-  const toggleCandidateExpand = useCallback((studentId: string | number) => {
-    setExpandedCandidateIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(studentId)) {
-        next.delete(studentId);
-      } else {
-        next.add(studentId);
-      }
-      return next;
-    });
+  const openCandidateModal = useCallback((candidate: any) => {
+    setSelectedCandidateForModal(candidate);
   }, []);
 
-  const expandAll = useCallback(() => {
-    setExpandedCandidateIds(new Set(filteredCandidates.map((c) => c.studentId)));
-  }, [filteredCandidates]);
-
-  const collapseAll = useCallback(() => {
-    setExpandedCandidateIds(new Set());
+  const closeCandidateModal = useCallback(() => {
+    setSelectedCandidateForModal(null);
   }, []);
 
   useEffect(() => {
@@ -273,14 +350,10 @@ export default function FacultyReview() {
 
   const handleSelectSubmission = useCallback((id: string | number) => {
     const strId = String(id);
-    const foundSub = queue.find((q) => String(q.id) === strId);
-    if (foundSub) {
-      const studentKey = foundSub.student?.id ?? foundSub.student_id ?? `sub-${foundSub.id}`;
-      setExpandedCandidateIds((prev) => new Set(prev).add(studentKey));
-    }
+    setSelectedCandidateForModal(null);
     setSubmissionId(strId);
     setSearchParams({ id: strId });
-  }, [queue, setSearchParams]);
+  }, [setSearchParams]);
 
   const handleBackToQueue = useCallback(() => {
     setSubmissionId(null);
@@ -310,8 +383,24 @@ export default function FacultyReview() {
         .getSubmission(Number(submissionId))
         .then(({ data }) => {
           setSubmission(data);
-          setScore(String(data.final_score?.faculty_score ?? data.ai_assessment?.score ?? ""));
-          setFeedback(data.final_score?.faculty_feedback ?? data.ai_assessment?.feedback ?? "");
+          const criteriaList: ItemizedCriterionScore[] =
+            data.criterion_scores || data.itemized_scoring?.criteria || [];
+          setCriterionDrafts(
+            criteriaList.map((c: ItemizedCriterionScore) => ({
+              ...c,
+              awarded_points: c.awarded_points ?? 0,
+              criterion_feedback: c.criterion_feedback ?? "",
+            }))
+          );
+          const derived =
+            data.itemized_scoring?.calculated_total ??
+            data.final_score?.faculty_score ??
+            data.final_score?.final_score ??
+            data.ai_assessment?.score ??
+            "";
+          setScore(String(derived));
+          setFeedback(data.final_score?.proctor_feedback ?? data.final_score?.faculty_feedback ?? data.ai_assessment?.feedback ?? "");
+          setSupportingEvidence("");
         })
         .catch((error: any) => {
           setSubmission(null);
@@ -340,35 +429,111 @@ export default function FacultyReview() {
     }
   }, [submissionId]);
 
+  const derivedTotalScore = useMemo(() => {
+    if (criterionDrafts.length > 0) {
+      const sum = criterionDrafts.reduce((acc, item) => acc + (Number(item.awarded_points) || 0), 0);
+      return Math.round(sum * 100) / 100;
+    }
+    return Number(score) || 0;
+  }, [criterionDrafts, score]);
+
+  const derivedMaxPoints = useMemo(() => {
+    if (criterionDrafts.length > 0) {
+      const sum = criterionDrafts.reduce((acc, item) => acc + (Number(item.max_points) || 0), 0);
+      return sum > 0 ? Math.round(sum * 100) / 100 : 100;
+    }
+    return Number(submission?.final_score?.max_points || 100);
+  }, [criterionDrafts, submission?.final_score?.max_points]);
+
   const handleConfirm = async (override: boolean) => {
     if (!submissionId) return;
-    const chosenScore = override ? Number(score) : Number(submission?.ai_assessment?.score ?? score);
-    const baseline = submission?.final_score?.final_score ?? submission?.final_score?.ai_score ?? submission?.ai_assessment?.score;
-    const scoreChanged = baseline == null || Math.round(chosenScore * 100) !== Math.round(Number(baseline) * 100);
-    if (scoreChanged && !remark.trim()) {
-      toast.error("Add an internal remark explaining the score change.");
+    if (!canAwardGrades) {
+      toast.error("Only the assigned Proctor Evaluator can confirm or adjust academic scores.");
       return;
     }
+
+    const originalCriteria: ItemizedCriterionScore[] =
+      submission?.criterion_scores || submission?.itemized_scoring?.criteria || [];
+
+    const criteriaPayload =
+      criterionDrafts.length > 0
+        ? criterionDrafts.map((draft, idx) => {
+            const orig = originalCriteria[idx];
+            const pts = override
+              ? Number(draft.awarded_points ?? 0)
+              : Number(orig?.awarded_points ?? draft.awarded_points ?? 0);
+            return {
+              criterion_id: draft.criterion_id,
+              rubric_criterion_id: draft.rubric_criterion_id,
+              criterion_code: draft.criterion_code,
+              awarded_points: pts,
+              criterion_feedback: draft.criterion_feedback ?? null,
+            };
+          })
+        : undefined;
+
+    const anyCriterionChanged =
+      criteriaPayload &&
+      criteriaPayload.some((item, idx) => {
+        const origPts = originalCriteria[idx]?.awarded_points;
+        return origPts == null || Math.round(Number(origPts) * 100) !== Math.round(Number(item.awarded_points) * 100);
+      });
+
+    const chosenScore = criteriaPayload
+      ? criteriaPayload.reduce((acc, item) => acc + Number(item.awarded_points), 0)
+      : override
+      ? Number(score)
+      : Number(submission?.ai_assessment?.score ?? score);
+
+    const baseline =
+      submission?.final_score?.final_score ??
+      submission?.final_score?.ai_score ??
+      submission?.ai_assessment?.score;
+    const scoreChanged =
+      Boolean(anyCriterionChanged) ||
+      baseline == null ||
+      Math.round(chosenScore * 100) !== Math.round(Number(baseline) * 100);
+
+    if (scoreChanged && !remark.trim()) {
+      toast.error("Provide a mandatory justification explaining the criterion score adjustment.");
+      return;
+    }
+
     setSaving(true);
     try {
-      await gradingApi.confirmScore(Number(submissionId), {
-        faculty_score: chosenScore,
+      const { data: resData } = await gradingApi.confirmScore(Number(submissionId), {
+        ...(criteriaPayload ? { criteria_scores: criteriaPayload } : { faculty_score: chosenScore }),
         feedback,
         remark: remark.trim(),
+        justification: remark.trim(),
+        supporting_evidence: supportingEvidence.trim() || null,
       });
-      toast.success(override ? "Proctor override saved. Result release is still required." : "Score confirmed. Result release is still required.");
+      toast.success(
+        override
+          ? "Itemized criterion scores saved. Result release is still required."
+          : "Criterion scores confirmed. Result release is still required."
+      );
+      const updatedItemized = resData?.itemized_scoring;
+      if (updatedItemized?.criteria) {
+        setCriterionDrafts(updatedItemized.criteria);
+      }
       setSubmission((prev: any) => ({
         ...prev,
         status: "graded",
+        itemized_scoring: updatedItemized ?? prev?.itemized_scoring,
+        criterion_scores: updatedItemized?.criteria ?? prev?.criterion_scores,
         final_score: {
           ...prev?.final_score,
+          ...(resData?.final_score || {}),
           faculty_score: chosenScore,
           final_score: chosenScore,
           status: override ? "overridden" : "confirmed",
           is_released: false,
         },
       }));
+      setScore(String(chosenScore));
       setRemark("");
+      setSupportingEvidence("");
       loadScoreHistory(Number(submissionId), 1);
     } catch (error: any) {
       toast.error(error?.response?.data?.message || "Failed to confirm score.");
@@ -622,7 +787,7 @@ export default function FacultyReview() {
             </div>
           </div>
 
-          {/* Search & Bulk Expand Controls */}
+          {/* Search & Roster Count Toolbar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="relative flex-1 max-w-md">
               <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#94A3B8]" />
@@ -644,30 +809,25 @@ export default function FacultyReview() {
               )}
             </div>
 
-            <div className="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={() => {
-                  if (expandedCandidateIds.size > 0) {
-                    collapseAll();
-                  } else {
-                    expandAll();
-                  }
-                }}
-                className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-[#E4E7EE] bg-white px-3.5 py-2 text-xs font-semibold text-[#475569] hover:bg-[#F8FAFC] shadow-2xs transition-colors cursor-pointer"
+                onClick={openAllAdjustmentsModal}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#1D2433] shadow-xs hover:bg-[#F8FAFC] hover:border-[#2A4AA8] transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8]"
+                title="View all recent score adjustments made by proctors across examinees"
               >
-                {expandedCandidateIds.size > 0 ? (
-                  <>
-                    <ChevronUp size={14} className="text-[#2A4AA8]" />
-                    <span>Collapse All</span>
-                  </>
-                ) : (
-                  <>
-                    <ChevronDown size={14} className="text-[#2A4AA8]" />
-                    <span>Expand All</span>
-                  </>
+                <History size={15} className="text-[#2A4AA8]" />
+                <span>Score Adjustments Log</span>
+                {totalQueueAdjustmentsCount > 0 && (
+                  <span className="rounded-full bg-[#FEF3C7] border border-[#B45309]/30 text-[#B45309] px-2 py-0.5 text-[10px] font-mono font-bold tabular-nums">
+                    {totalQueueAdjustmentsCount}
+                  </span>
                 )}
               </button>
+
+              <div className="text-xs text-[#64748B] tabular-nums font-medium shrink-0">
+                Showing <span className="font-bold text-[#1D2433]">{filteredCandidates.length}</span> candidates
+              </div>
             </div>
           </div>
 
@@ -710,52 +870,48 @@ export default function FacultyReview() {
                   </thead>
                   <tbody className="divide-y divide-[#E4E7EE]">
                     {filteredCandidates.map((c) => {
-                      const isExpanded = expandedCandidateIds.has(c.studentId);
-
                       return (
-                        <Fragment key={c.studentId}>
-                          {/* Main Candidate Row */}
-                          <tr
-                            onClick={() => toggleCandidateExpand(c.studentId)}
-                            className={`transition-colors cursor-pointer ${
-                              isExpanded ? "bg-[#F8FAFC]/90" : "hover:bg-[#F8FAFC]/60"
-                            }`}
-                          >
-                            {/* Col 1: Student */}
-                            <td className="px-5 py-4 whitespace-nowrap">
-                              <div className="flex items-center gap-3">
-                                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2A4AA8]/10 text-sm font-bold text-[#2A4AA8] shrink-0">
-                                  {c.student?.name?.charAt(0) ?? "S"}
+                        <tr
+                          key={c.studentId}
+                          onClick={() => openCandidateModal(c)}
+                          className="hover:bg-[#F8FAFC]/80 transition-colors cursor-pointer"
+                        >
+                          {/* Col 1: Student */}
+                          <td className="px-5 py-4 whitespace-nowrap">
+                            <div className="flex items-center gap-3">
+                              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2A4AA8]/10 text-sm font-bold text-[#2A4AA8] shrink-0">
+                                {c.student?.name?.charAt(0) ?? "S"}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-bold text-[#1D2433] text-sm truncate">
+                                  {c.student?.name ?? "Student"}
                                 </div>
-                                <div className="min-w-0">
-                                  <div className="font-bold text-[#1D2433] text-sm truncate">
-                                    {c.student?.name ?? "Student"}
-                                  </div>
-                                  <div className="text-xs text-[#64748B] whitespace-nowrap">
-                                    {c.student?.email || `ID: ${c.studentId}`}
-                                  </div>
+                                <div className="text-xs text-[#64748B] whitespace-nowrap">
+                                  {c.student?.email || `ID: ${c.studentId}`}
                                 </div>
                               </div>
-                            </td>
+                            </div>
+                          </td>
 
-                            {/* Col 2: Submitted Domains */}
-                            <td className="px-4 py-4">
-                              <div className="flex flex-wrap items-center gap-1.5 max-w-sm">
-                                {c.submissions.map((sub: any) => (
-                                  <span
-                                    key={sub.id}
-                                    title={formatDomainName(sub.skill_area)}
-                                    className="inline-flex items-center gap-1 rounded-md border border-[#E4E7EE] bg-white px-2 py-0.5 text-[11px] font-medium text-[#475569] shadow-2xs whitespace-nowrap"
-                                  >
-                                    <SkillIcon skill={sub.skill_area} className="h-3 w-3 object-contain shrink-0" />
-                                    <span className="capitalize">{sub.skill_area?.replace(/_/g, " ")}</span>
-                                  </span>
-                                ))}
-                              </div>
-                            </td>
+                          {/* Col 2: Submitted Domains */}
+                          <td className="px-4 py-4">
+                            <div className="flex flex-wrap items-center gap-1.5 max-w-sm">
+                              {c.submissions.map((sub: any) => (
+                                <span
+                                  key={sub.id}
+                                  title={formatDomainName(sub.skill_area)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-[#E4E7EE] bg-white px-2 py-0.5 text-[11px] font-medium text-[#475569] shadow-2xs whitespace-nowrap"
+                                >
+                                  <SkillIcon skill={sub.skill_area} className="h-3 w-3 object-contain shrink-0" />
+                                  <span className="capitalize">{sub.skill_area?.replace(/_/g, " ")}</span>
+                                </span>
+                              ))}
+                            </div>
+                          </td>
 
-                            {/* Col 3: Evaluation Progress */}
-                            <td className="px-4 py-4 whitespace-nowrap">
+                          {/* Col 3: Evaluation Progress */}
+                          <td className="px-4 py-4 whitespace-nowrap">
+                            <div className="flex items-center gap-2">
                               {c.pendingDomains === 0 ? (
                                 <div className="flex items-center gap-1.5 text-xs font-bold text-[#0A6B0A] tabular-nums">
                                   <CheckCheck size={15} className="text-[#0A6B0A] shrink-0" />
@@ -775,195 +931,69 @@ export default function FacultyReview() {
                                   </div>
                                 </div>
                               )}
-                            </td>
-
-                            {/* Col 4: Grade */}
-                            <td className="px-4 py-4 whitespace-nowrap">
-                              {c.officialAvgScore != null ? (
-                                <div>
-                                  <div className="font-mono font-bold text-sm text-[#0A6B0A] tabular-nums">
-                                    {c.officialAvgScore} <span className="text-xs font-normal text-[#64748B]">/ 100</span>
-                                  </div>
-                                  <span className="text-[10px] font-semibold text-[#0A6B0A]">
-                                    Official Avg
-                                  </span>
-                                </div>
-                              ) : c.provisionalAvgScore != null ? (
-                                <div>
-                                  <div className="font-mono font-bold text-sm text-[#1D2433] tabular-nums">
-                                    {c.provisionalAvgScore} <span className="text-xs font-normal text-[#94A3B8]">/ 100</span>
-                                  </div>
-                                  <span className="text-[10px] text-[#64748B]">
-                                    AI Provisional
-                                  </span>
-                                </div>
-                              ) : (
-                                <span className="text-xs text-[#94A3B8]">-</span>
+                              {c.hasAdjustments && (
+                                <span
+                                  title={`${c.totalAdjustments} score adjustment event${c.totalAdjustments > 1 ? "s" : ""} recorded`}
+                                  className="inline-flex items-center gap-1 rounded bg-[#FEF3C7] border border-[#B45309]/30 px-1.5 py-0.5 text-[10px] font-semibold text-[#B45309]"
+                                >
+                                  <Clock size={10} />
+                                  Adjusted
+                                </span>
                               )}
-                            </td>
+                            </div>
+                          </td>
 
-                            {/* Col 5: Status */}
-                            <td className="px-4 py-4 whitespace-nowrap">
-                              {c.pendingDomains === 0 ? (
-                                <StatusChip status="graded" label="Graded" />
-                              ) : c.evaluatedDomains > 0 ? (
-                                <StatusChip status="provisional" label="In Progress" />
-                              ) : (
-                                <StatusChip status="pending" label="Pending" />
-                              )}
-                            </td>
-
-                            {/* Col 6: Actions */}
-                            <td className="px-5 py-4 text-right whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  toggleCandidateExpand(c.studentId);
-                                }}
-                                className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                                  isExpanded
-                                    ? "bg-[#1E3576] text-white shadow-xs"
-                                    : "border border-[#2A4AA8] bg-white text-[#2A4AA8] shadow-xs hover:bg-[#2A4AA8]/5"
-                                }`}
-                              >
-                                <span>{isExpanded ? "Hide Domains" : "View Domains"}</span>
-                                {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                              </button>
-                            </td>
-                          </tr>
-
-                          {/* In-Place Expanded Sub-Table */}
-                          {isExpanded && (
-                            <tr className="bg-[#F8FAFC]">
-                              <td colSpan={6} className="px-4 sm:px-6 py-4 border-b border-[#E4E7EE]">
-                                <div className="rounded-2xl border border-[#CBD5E1] bg-white p-4 sm:p-5 shadow-2xs space-y-4">
-                                  {/* Expanded Header */}
-                                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#E4E7EE] pb-3">
-                                    <div className="flex items-center gap-2.5">
-                                      <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#2A4AA8]/10 text-[#2A4AA8]">
-                                        <Sparkles size={15} />
-                                      </div>
-                                      <div>
-                                        <h4 className="font-bold text-sm text-[#1D2433]">
-                                          Submissions for {c.student?.name}
-                                        </h4>
-                                        <p className="text-xs text-[#64748B] tabular-nums">
-                                          {c.evaluatedDomains} of {c.totalDomains} domains graded.
-                                        </p>
-                                      </div>
-                                    </div>
-
-                                    <div className="flex items-center gap-2">
-                                      <span className="text-xs font-semibold text-[#64748B]">
-                                        Student ID: <span className="font-mono text-[#1D2433] tabular-nums">{c.studentId}</span>
-                                      </span>
-                                    </div>
-                                  </div>
-
-                                  {/* Domains Table */}
-                                  <div className="overflow-x-auto">
-                                    <table className="w-full min-w-[580px] text-left text-xs">
-                                      <thead>
-                                        <tr className="border-b border-[#E4E7EE] bg-[#F8FAFC] text-[11px] font-bold text-[#64748B] uppercase tracking-wider">
-                                          <th className="py-2.5 px-3.5">Domain</th>
-                                          <th className="py-2.5 px-3">AI Score</th>
-                                          <th className="py-2.5 px-3">Confidence</th>
-                                          <th className="py-2.5 px-3">Final Score</th>
-                                          <th className="py-2.5 px-3">Status</th>
-                                          <th className="py-2.5 px-3.5 text-right">Actions</th>
-                                        </tr>
-                                      </thead>
-                                      <tbody className="divide-y divide-[#E4E7EE]">
-                                        {c.submissions.map((sub: any) => {
-                                          const isSubEval = isSubmissionEvaluated(sub);
-                                          const officialScore = sub.final_score?.final_score ?? sub.final_score?.faculty_score ?? sub.final_score?.proctor_score;
-
-                                          return (
-                                            <tr key={sub.id} className="hover:bg-[#F8FAFC]/70 transition-colors">
-                                              <td className="py-3 px-3.5">
-                                                <div className="flex items-center gap-2.5">
-                                                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-white border border-[#E4E7EE] p-1 shrink-0 shadow-2xs">
-                                                    <SkillIcon skill={sub.skill_area} className="h-4.5 w-4.5 object-contain" />
-                                                  </div>
-                                                  <div>
-                                                    <div className="font-bold text-[#1D2433]">
-                                                      {formatDomainName(sub.skill_area)}
-                                                    </div>
-                                                    <div className="text-[11px] text-[#64748B] tabular-nums">
-                                                      #{sub.id}
-                                                    </div>
-                                                  </div>
-                                                </div>
-                                              </td>
-
-                                              <td className="py-3 px-3">
-                                                <div className="font-mono font-bold text-xs text-[#1D2433] tabular-nums">
-                                                  {sub.ai_assessment?.score ?? "-"} <span className="text-[10px] font-normal text-[#94A3B8]">/ {sub.final_score?.max_score ?? 20}</span>
-                                                </div>
-                                              </td>
-
-                                              <td className="py-3 px-3 font-mono text-xs text-[#64748B] tabular-nums">
-                                                {sub.ai_assessment?.confidence ? `${sub.ai_assessment.confidence}%` : "-"}
-                                              </td>
-
-                                              <td className="py-3 px-3">
-                                                {isSubEval ? (
-                                                  <div>
-                                                    <div className="font-mono font-bold text-xs text-[#0A6B0A] tabular-nums">
-                                                      {officialScore != null ? officialScore : (sub.ai_assessment?.score ?? "-")}{" "}
-                                                      <span className="text-[10px] font-normal text-[#64748B]">/ {sub.final_score?.max_score ?? 20}</span>
-                                                    </div>
-                                                    <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-[#0A6B0A] bg-[#BFF5D9]/50 border border-[#0A6B0A]/20 rounded px-1.5 py-0.2 mt-0.5">
-                                                      <CheckCheck size={9} />
-                                                      Confirmed
-                                                    </span>
-                                                  </div>
-                                                ) : (
-                                                  <div>
-                                                    <span className="text-[11px] text-[#B45309] font-medium bg-[#FEF3C7] px-2 py-0.5 rounded border border-[#B45309]/20">
-                                                      Pending
-                                                    </span>
-                                                  </div>
-                                                )}
-                                              </td>
-
-                                              <td className="py-3 px-3">
-                                                <StatusChip status={sub.status} />
-                                              </td>
-
-                                              <td className="py-3 px-3.5 text-right">
-                                                {isSubEval ? (
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => handleSelectSubmission(sub.id)}
-                                                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#2A4AA8] bg-white px-3 py-1.5 text-xs font-semibold text-[#2A4AA8] shadow-xs hover:bg-[#2A4AA8]/10 transition-colors cursor-pointer"
-                                                  >
-                                                    <span>Review / Edit</span>
-                                                    <ArrowRight size={12} />
-                                                  </button>
-                                                ) : (
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => handleSelectSubmission(sub.id)}
-                                                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#2A4AA8] px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-[#1E3576] transition-colors cursor-pointer"
-                                                  >
-                                                    <span>Evaluate</span>
-                                                    <ArrowRight size={12} />
-                                                  </button>
-                                                )}
-                                              </td>
-                                            </tr>
-                                          );
-                                        })}
-                                      </tbody>
-                                    </table>
-                                  </div>
+                          {/* Col 4: Grade */}
+                          <td className="px-4 py-4 whitespace-nowrap">
+                            {c.officialAvgScore != null ? (
+                              <div>
+                                <div className="font-mono font-bold text-sm text-[#0A6B0A] tabular-nums">
+                                  {c.officialAvgScore} <span className="text-xs font-normal text-[#64748B]">/ 100</span>
                                 </div>
-                              </td>
-                            </tr>
-                          )}
-                        </Fragment>
+                                <span className="text-[10px] font-semibold text-[#0A6B0A]">
+                                  Official Avg
+                                </span>
+                              </div>
+                            ) : c.provisionalAvgScore != null ? (
+                              <div>
+                                <div className="font-mono font-bold text-sm text-[#1D2433] tabular-nums">
+                                  {c.provisionalAvgScore} <span className="text-xs font-normal text-[#94A3B8]">/ 100</span>
+                                </div>
+                                <span className="text-[10px] text-[#64748B]">
+                                  AI Provisional
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="text-xs text-[#94A3B8]">-</span>
+                            )}
+                          </td>
+
+                          {/* Col 5: Status */}
+                          <td className="px-4 py-4 whitespace-nowrap">
+                            {c.pendingDomains === 0 ? (
+                              <StatusChip status="graded" label="Graded" />
+                            ) : c.evaluatedDomains > 0 ? (
+                              <StatusChip status="provisional" label="In Progress" />
+                            ) : (
+                              <StatusChip status="pending" label="Pending" />
+                            )}
+                          </td>
+
+                          {/* Col 6: Actions */}
+                          <td className="px-5 py-4 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openCandidateModal(c);
+                              }}
+                              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#2A4AA8] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#2A4AA8] shadow-xs hover:bg-[#2A4AA8]/5 transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8]"
+                            >
+                              <span>View Domains</span>
+                              <Layers size={13} />
+                            </button>
+                          </td>
+                        </tr>
                       );
                     })}
                   </tbody>
@@ -971,6 +1001,498 @@ export default function FacultyReview() {
               </div>
             )}
           </div>
+
+          {/* Candidate Domains Modal */}
+          <Dialog
+            open={Boolean(selectedCandidateForModal)}
+            onOpenChange={(open) => {
+              if (!open) closeCandidateModal();
+            }}
+          >
+            <DialogContent className="w-[calc(100vw-2rem)] max-w-4xl max-h-[85vh] flex flex-col p-0 gap-0 overflow-hidden rounded-2xl border border-[#CBD5E1] bg-white shadow-2xl">
+              {/* Modal Header */}
+              <DialogHeader className="p-5 sm:p-6 border-b border-[#E4E7EE] bg-[#F8FAFC] flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div className="flex items-start sm:items-center gap-3 min-w-0">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#2A4AA8]/10 text-sm font-bold text-[#2A4AA8] shrink-0 border border-[#2A4AA8]/20">
+                    {selectedCandidateForModal?.student?.name?.charAt(0) ?? "S"}
+                  </div>
+                  <div className="min-w-0">
+                    <DialogTitle className="font-bold text-base sm:text-lg text-[#1D2433] truncate">
+                      Submissions for {selectedCandidateForModal?.student?.name}
+                    </DialogTitle>
+                    <DialogDescription className="text-xs text-[#64748B] tabular-nums mt-0.5">
+                      {selectedCandidateForModal?.evaluatedDomains} of {selectedCandidateForModal?.totalDomains} domains graded · Student ID: <span className="font-mono font-semibold text-[#1D2433]">{selectedCandidateForModal?.studentId}</span>
+                    </DialogDescription>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {selectedCandidateForModal?.officialAvgScore != null ? (
+                    <div className="rounded-xl border border-[#0A6B0A]/20 bg-[#BFF5D9]/30 px-3 py-1.5 text-right">
+                      <div className="font-mono font-bold text-sm text-[#0A6B0A] tabular-nums leading-none">
+                        {selectedCandidateForModal.officialAvgScore} <span className="text-[11px] font-normal text-[#64748B]">/ 100</span>
+                      </div>
+                      <span className="text-[10px] font-semibold text-[#0A6B0A]">Official Avg</span>
+                    </div>
+                  ) : selectedCandidateForModal?.provisionalAvgScore != null ? (
+                    <div className="rounded-xl border border-[#CBD5E1] bg-white px-3 py-1.5 text-right">
+                      <div className="font-mono font-bold text-sm text-[#1D2433] tabular-nums leading-none">
+                        {selectedCandidateForModal.provisionalAvgScore} <span className="text-[11px] font-normal text-[#64748B]">/ 100</span>
+                      </div>
+                      <span className="text-[10px] text-[#64748B]">AI Provisional</span>
+                    </div>
+                  ) : null}
+
+                  {selectedCandidateForModal && (
+                    <StatusChip
+                      status={
+                        selectedCandidateForModal.pendingDomains === 0
+                          ? "graded"
+                          : selectedCandidateForModal.evaluatedDomains > 0
+                          ? "provisional"
+                          : "pending"
+                      }
+                      label={
+                        selectedCandidateForModal.pendingDomains === 0
+                          ? "Graded"
+                          : selectedCandidateForModal.evaluatedDomains > 0
+                          ? "In Progress"
+                          : "Pending"
+                      }
+                    />
+                  )}
+                </div>
+              </DialogHeader>
+
+              {/* Modal Body: Domains Table */}
+              <div className="p-5 sm:p-6 overflow-y-auto overflow-x-auto flex-1">
+                <table className="w-full min-w-[620px] text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E4E7EE] bg-[#F8FAFC] text-[11px] font-bold text-[#64748B] uppercase tracking-wider">
+                      <th className="py-2.5 px-3.5">Domain</th>
+                      <th className="py-2.5 px-3">AI Score</th>
+                      <th className="py-2.5 px-3">Confidence</th>
+                      <th className="py-2.5 px-3">Final Score</th>
+                      <th className="py-2.5 px-3">Status</th>
+                      <th className="py-2.5 px-3.5 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E4E7EE]">
+                    {selectedCandidateForModal?.submissions?.map((sub: any) => {
+                      const isSubEval = isSubmissionEvaluated(sub);
+                      const officialScore = sub.final_score?.final_score ?? sub.final_score?.faculty_score ?? sub.final_score?.proctor_score;
+
+                      return (
+                        <tr key={sub.id} className="hover:bg-[#F8FAFC]/80 transition-colors">
+                          <td className="py-3.5 px-3.5">
+                            <div className="flex items-center gap-2.5">
+                              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white border border-[#E4E7EE] p-1.5 shrink-0 shadow-2xs">
+                                <SkillIcon skill={sub.skill_area} className="h-4.5 w-4.5 object-contain" />
+                              </div>
+                              <div>
+                                <div className="font-bold text-[#1D2433]">
+                                  {formatDomainName(sub.skill_area)}
+                                </div>
+                                <div className="text-[11px] font-mono text-[#64748B] tabular-nums">
+                                  #{sub.id}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+
+                          <td className="py-3.5 px-3">
+                            <div className="font-mono font-bold text-xs text-[#1D2433] tabular-nums">
+                              {sub.ai_assessment?.score ?? "-"} <span className="text-[10px] font-normal text-[#94A3B8]">/ {sub.final_score?.max_score ?? 20}</span>
+                            </div>
+                          </td>
+
+                          <td className="py-3.5 px-3 font-mono text-xs text-[#64748B] tabular-nums">
+                            {sub.ai_assessment?.confidence ? `${sub.ai_assessment.confidence}%` : "-"}
+                          </td>
+
+                          <td className="py-3.5 px-3">
+                            {isSubEval ? (
+                              <div>
+                                <div className="font-mono font-bold text-xs text-[#0A6B0A] tabular-nums">
+                                  {officialScore != null ? officialScore : (sub.ai_assessment?.score ?? "-")}{" "}
+                                  <span className="text-[10px] font-normal text-[#64748B]">/ {sub.final_score?.max_score ?? 20}</span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                  <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-[#0A6B0A] bg-[#BFF5D9]/50 border border-[#0A6B0A]/20 rounded px-1.5 py-0.5">
+                                    <CheckCheck size={9} />
+                                    Confirmed
+                                  </span>
+                                  {Boolean(sub.score_adjustments_count && sub.score_adjustments_count > 0) && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        openDomainHistoryModal(sub);
+                                      }}
+                                      className="inline-flex items-center gap-1 text-[9px] font-bold text-[#B45309] bg-[#FEF3C7] hover:bg-[#FDE68A] border border-[#B45309]/30 rounded px-1.5 py-0.5 transition-colors cursor-pointer"
+                                      title="Click to view score adjustments log for this deliverable"
+                                    >
+                                      <Clock size={9} />
+                                      <span>{sub.score_adjustments_count} Adjustment{sub.score_adjustments_count > 1 ? "s" : ""}</span>
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <div>
+                                <span className="text-[11px] text-[#B45309] font-medium bg-[#FEF3C7] px-2 py-0.5 rounded border border-[#B45309]/20">
+                                  Pending
+                                </span>
+                              </div>
+                            )}
+                          </td>
+
+                          <td className="py-3.5 px-3">
+                            <StatusChip status={sub.status} />
+                          </td>
+
+                          <td className="py-3.5 px-3.5 text-right whitespace-nowrap">
+                            {isSubEval ? (
+                              <button
+                                type="button"
+                                onClick={() => handleSelectSubmission(sub.id)}
+                                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#2A4AA8] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#2A4AA8] shadow-xs hover:bg-[#2A4AA8]/10 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8]"
+                              >
+                                <span>Review / Edit</span>
+                                <ArrowRight size={13} />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleSelectSubmission(sub.id)}
+                                className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-[#2A4AA8] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-[#1E3576] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8]"
+                              >
+                                <span>Evaluate</span>
+                                <ArrowRight size={13} />
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Modal Footer */}
+              <div className="p-4 sm:p-5 border-t border-[#E4E7EE] bg-[#F8FAFC] flex justify-end">
+                <button
+                  type="button"
+                  onClick={closeCandidateModal}
+                  className="min-h-[44px] px-4 rounded-xl border border-[#CBD5E1] bg-white text-xs font-semibold text-[#475569] hover:bg-[#F1F5F9] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8]"
+                >
+                  Close
+                </button>
+              </div>
+            </DialogContent>
+          </Dialog>
+
+          {/* Domain Score Adjustment History Modal */}
+          <Dialog
+            open={Boolean(domainHistoryModalSub)}
+            onOpenChange={(open) => {
+              if (!open) closeDomainHistoryModal();
+            }}
+          >
+            <DialogContent className="w-[calc(100vw-2rem)] max-w-2xl max-h-[85vh] flex flex-col p-0 gap-0 overflow-hidden rounded-2xl border border-[#CBD5E1] bg-white shadow-2xl z-[60]">
+              <DialogHeader className="p-5 border-b border-[#E4E7EE] bg-[#F8FAFC]">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 border border-amber-200 text-amber-700 shrink-0">
+                      <Clock size={16} />
+                    </div>
+                    <div>
+                      <DialogTitle className="font-bold text-base text-[#1D2433]">
+                        Score Adjustment History
+                      </DialogTitle>
+                      <DialogDescription className="text-xs text-[#64748B] mt-0.5">
+                        {selectedCandidateForModal?.student?.name} · {formatDomainName(domainHistoryModalSub?.skill_area)} (Submission #{domainHistoryModalSub?.id})
+                      </DialogDescription>
+                    </div>
+                  </div>
+                  {domainHistoryEntries.length > 0 && (
+                    <span className="rounded-full bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-0.5 text-xs font-semibold tabular-nums">
+                      {domainHistoryEntries.length} event{domainHistoryEntries.length > 1 ? "s" : ""}
+                    </span>
+                  )}
+                </div>
+              </DialogHeader>
+
+              <div className="p-5 overflow-y-auto flex-1 space-y-3.5">
+                {domainHistoryLoading && (
+                  <div className="flex items-center justify-center py-8 text-xs text-[#64748B] gap-2">
+                    <Loader2 size={16} className="animate-spin text-[#2A4AA8]" />
+                    <span>Loading score adjustment audit log...</span>
+                  </div>
+                )}
+
+                {domainHistoryError && (
+                  <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-700">
+                    {domainHistoryError}
+                  </div>
+                )}
+
+                {!domainHistoryLoading && !domainHistoryError && domainHistoryEntries.length === 0 && (
+                  <div className="py-8 text-center text-xs text-[#64748B]">
+                    No score adjustments recorded for this domain deliverable.
+                  </div>
+                )}
+
+                {!domainHistoryLoading && domainHistoryEntries.map((entry, idx) => {
+                  const prevVal = entry.previous_score ?? entry.old_score;
+                  const evaluatorName = entry.evaluator?.name ?? entry.actor?.name ?? "Authorized Proctor";
+                  const timeStr = entry.timestamp ?? entry.created_at;
+
+                  return (
+                    <div
+                      key={entry.id || idx}
+                      className="rounded-xl border border-[#E4E7EE] bg-white p-4 shadow-2xs space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F1F5F9] pb-2">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-[#1E3576] bg-[#2A4AA8]/10 px-2 py-0.5 rounded">
+                            {entry.criterion_code || "Criterion"}
+                          </span>
+                          <span className="font-bold text-xs text-[#1D2433]">
+                            {entry.criterion_name || "General Score Override"}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1.5 font-mono text-xs tabular-nums">
+                          <span className="text-[#64748B] line-through">{prevVal != null ? prevVal : "–"}</span>
+                          <span className="text-[#64748B]">→</span>
+                          <span className="font-bold text-[#0A6B0A] bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
+                            {entry.new_score}
+                          </span>
+                          {entry.max_points != null && (
+                            <span className="text-[10px] text-[#64748B]">/ {entry.max_points} pts</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="text-xs space-y-1">
+                        <div className="text-[#1D2433] bg-[#F8FAFC] rounded-lg p-2.5 border border-[#E4E7EE]/80">
+                          <span className="font-semibold text-[#475569] block text-[11px] mb-0.5">Evaluator Justification:</span>
+                          <p className="italic text-[#334155]">"{entry.justification ?? entry.remark ?? "Score confirmed by proctor."}"</p>
+                        </div>
+                        {entry.supporting_evidence && (
+                          <div className="text-[11px] text-[#64748B] pt-1">
+                            <span className="font-semibold text-[#475569]">Evidence: </span>
+                            {entry.supporting_evidence}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between pt-1 text-[11px] text-[#64748B] border-t border-[#F8FAFC]">
+                        <div className="flex items-center gap-1.5">
+                          <User size={12} className="text-[#2A4AA8]" />
+                          <span className="font-semibold text-[#1D2433]">{evaluatorName}</span>
+                          <span className="text-[10px] bg-[#E4E7EE] px-1.5 py-0.2 rounded text-[#475569]">Proctor</span>
+                        </div>
+                        <div className="font-mono tabular-nums text-[10px] text-[#64748B]">
+                          {timeStr ? new Date(timeStr).toLocaleString() : "Recent"}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="p-4 sm:p-5 border-t border-[#E4E7EE] bg-[#F8FAFC] flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={closeDomainHistoryModal}
+                  className="min-h-[44px] px-4 rounded-xl border border-[#CBD5E1] bg-white text-xs font-semibold text-[#475569] hover:bg-[#F1F5F9] transition-colors cursor-pointer"
+                >
+                  Close
+                </button>
+                {domainHistoryModalSub && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const sId = domainHistoryModalSub.id;
+                      closeDomainHistoryModal();
+                      handleSelectSubmission(sId);
+                    }}
+                    className="min-h-[44px] px-4 rounded-xl bg-[#2A4AA8] text-xs font-semibold text-white hover:bg-[#1E3576] transition-colors cursor-pointer inline-flex items-center gap-1.5 shadow-xs"
+                  >
+                    <span>Open in Workstation</span>
+                    <ArrowRight size={13} />
+                  </button>
+                )}
+              </div>
+            </DialogContent>
+          </Dialog>
+
+          {/* Centralized Roster Score Adjustments Log Modal */}
+          <Dialog
+            open={allAdjustmentsModalOpen}
+            onOpenChange={(open) => {
+              if (!open) closeAllAdjustmentsModal();
+            }}
+          >
+            <DialogContent className="w-[calc(100vw-2rem)] max-w-4xl max-h-[85vh] flex flex-col p-0 gap-0 overflow-hidden rounded-2xl border border-[#CBD5E1] bg-white shadow-2xl">
+              <DialogHeader className="p-5 sm:p-6 border-b border-[#E4E7EE] bg-[#F8FAFC]">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#2A4AA8]/10 border border-[#2A4AA8]/20 text-[#2A4AA8] shrink-0">
+                      <History size={18} />
+                    </div>
+                    <div>
+                      <DialogTitle className="font-bold text-base sm:text-lg text-[#1D2433]">
+                        Score Adjustments Log
+                      </DialogTitle>
+                      <DialogDescription className="text-xs text-[#64748B] mt-0.5">
+                        Chronological append-only ledger of proctor score modifications across all assigned examinees.
+                      </DialogDescription>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 tabular-nums">
+                      {allAdjustmentsTotal} Total Adjustment{allAdjustmentsTotal !== 1 ? "s" : ""}
+                    </span>
+                  </div>
+                </div>
+              </DialogHeader>
+
+              <div className="p-5 sm:p-6 overflow-y-auto flex-1 space-y-3">
+                {allAdjustmentsLoading && (
+                  <div className="flex items-center justify-center py-12 text-xs text-[#64748B] gap-2">
+                    <Loader2 size={16} className="animate-spin text-[#2A4AA8]" />
+                    <span>Loading centralized adjustment log...</span>
+                  </div>
+                )}
+
+                {allAdjustmentsError && (
+                  <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-700">
+                    {allAdjustmentsError}
+                  </div>
+                )}
+
+                {!allAdjustmentsLoading && !allAdjustmentsError && allAdjustmentsList.length === 0 && (
+                  <div className="py-12 text-center text-xs text-[#64748B]">
+                    No score adjustments recorded yet across your assigned examinees.
+                  </div>
+                )}
+
+                {!allAdjustmentsLoading && allAdjustmentsList.length > 0 && (
+                  <div className="divide-y divide-[#E4E7EE] border border-[#E4E7EE] rounded-xl overflow-hidden bg-white">
+                    {allAdjustmentsList.map((entry) => {
+                      const prevVal = entry.previous_score ?? entry.old_score;
+                      const evaluatorName = entry.evaluator?.name ?? entry.actor?.name ?? "Authorized Proctor";
+                      const timeStr = entry.timestamp ?? entry.created_at;
+
+                      return (
+                        <div key={entry.id} className="p-4 hover:bg-[#F8FAFC] transition-colors flex flex-col md:flex-row md:items-center justify-between gap-4">
+                          <div className="space-y-1.5 min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-bold text-xs text-[#1D2433]">
+                                {entry.student?.name || "Student Examinee"}
+                              </span>
+                              <span className="text-[11px] font-mono text-[#64748B] tabular-nums">
+                                ({entry.student?.student_id || entry.student?.email || "ID"})
+                              </span>
+                              <span className="inline-flex items-center gap-1 rounded bg-[#F1F5F9] px-2 py-0.5 text-[10px] font-semibold text-[#475569] capitalize">
+                                {entry.skill_area?.replace(/_/g, " ") || "Assessment Domain"}
+                              </span>
+                              <span className="text-[11px] font-mono text-[#94A3B8]">
+                                Sub #{entry.submission_id}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                              <span className="font-mono font-bold text-[#1E3576] bg-[#2A4AA8]/10 px-1.5 py-0.2 rounded text-[11px]">
+                                {entry.criterion_code || "Criterion"}
+                              </span>
+                              <span className="text-[#334155] font-medium text-xs">
+                                {entry.criterion_name || "General Score Override"}
+                              </span>
+                              <span className="text-[#64748B]">·</span>
+                              <div className="flex items-center gap-1 font-mono text-xs tabular-nums">
+                                <span className="text-[#64748B] line-through">{prevVal != null ? prevVal : "–"}</span>
+                                <span className="text-[#64748B]">→</span>
+                                <span className="font-bold text-[#0A6B0A] bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
+                                  {entry.new_score}
+                                </span>
+                                {entry.max_points != null && (
+                                  <span className="text-[10px] text-[#64748B]">/ {entry.max_points} pts</span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="text-xs text-[#475569] bg-[#F8FAFC] rounded-md px-2.5 py-1.5 border border-[#E4E7EE]/60 italic">
+                              "{entry.justification ?? entry.remark ?? "Score confirmed by proctor."}"
+                            </div>
+
+                            <div className="flex items-center gap-3 text-[11px] text-[#64748B] pt-0.5">
+                              <span>Evaluator: <strong className="text-[#1D2433]">{evaluatorName}</strong></span>
+                              <span>·</span>
+                              <span className="font-mono tabular-nums">{timeStr ? new Date(timeStr).toLocaleString() : "Recent"}</span>
+                            </div>
+                          </div>
+
+                          <div className="shrink-0 flex items-center md:self-center">
+                            {entry.submission_id && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  closeAllAdjustmentsModal();
+                                  handleSelectSubmission(entry.submission_id!);
+                                }}
+                                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#2A4AA8] bg-white px-3 py-1.5 text-xs font-semibold text-[#2A4AA8] hover:bg-[#2A4AA8]/10 transition-colors cursor-pointer"
+                              >
+                                <span>Inspect Deliverable</span>
+                                <ArrowRight size={13} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Pagination Controls */}
+                {allAdjustmentsLastPage > 1 && (
+                  <div className="flex items-center justify-between pt-3 text-xs text-[#64748B]">
+                    <span>Page {allAdjustmentsPage} of {allAdjustmentsLastPage}</span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={allAdjustmentsPage <= 1}
+                        onClick={() => loadAllAdjustments(allAdjustmentsPage - 1)}
+                        className="px-3 py-1.5 rounded-lg border border-[#CBD5E1] bg-white disabled:opacity-40 hover:bg-[#F8FAFC] cursor-pointer"
+                      >
+                        Previous
+                      </button>
+                      <button
+                        type="button"
+                        disabled={allAdjustmentsPage >= allAdjustmentsLastPage}
+                        onClick={() => loadAllAdjustments(allAdjustmentsPage + 1)}
+                        className="px-3 py-1.5 rounded-lg border border-[#CBD5E1] bg-white disabled:opacity-40 hover:bg-[#F8FAFC] cursor-pointer"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="p-4 sm:p-5 border-t border-[#E4E7EE] bg-[#F8FAFC] flex justify-end">
+                <button
+                  type="button"
+                  onClick={closeAllAdjustmentsModal}
+                  className="min-h-[44px] px-4 rounded-xl border border-[#CBD5E1] bg-white text-xs font-semibold text-[#475569] hover:bg-[#F1F5F9] transition-colors cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </DialogContent>
+          </Dialog>
         </div>
       </AppShell>
     );
@@ -1003,6 +1525,23 @@ export default function FacultyReview() {
 
           <div className="flex flex-wrap items-center gap-2.5">
             <StatusChip status={submission?.status} />
+            <button
+              type="button"
+              onClick={() => setWorkstationHistoryModalOpen(true)}
+              className={`inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold shadow-xs transition-colors cursor-pointer ${
+                scoreHistory.length > 0
+                  ? "border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100"
+                  : "border-[#CBD5E1] bg-white text-[#475569] hover:bg-[#F8FAFC]"
+              }`}
+              title="View Score Adjustment History Modal"
+            >
+              <History size={14} className={scoreHistory.length > 0 ? "text-amber-700" : "text-[#2A4AA8]"} />
+              <span>
+                {scoreHistory.length > 0
+                  ? `Score Adjusted (${scoreHistory.length} event${scoreHistory.length > 1 ? "s" : ""})`
+                  : "Score History"}
+              </span>
+            </button>
             {['submitted', 'grading_failed'].includes(submission?.status) && (
               <button
                 onClick={handleStartGrading}
@@ -1295,91 +1834,201 @@ export default function FacultyReview() {
           <div className="space-y-6 lg:col-span-4">
             <div className="sticky top-20 rounded-2xl border border-[#E4E7EE] bg-white p-5 sm:p-6 shadow-xs space-y-5">
               <div className="border-b border-[#E4E7EE] pb-3">
-                <h3 className="text-sm font-bold text-[#1D2433]">Final Scoring</h3>
-                <p className="text-xs text-[#64748B]">
-                  Confirm the AI score or enter a custom score.
-                </p>
-              </div>
-
-              {/* Score Input */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between text-xs">
-                  <label className="font-bold text-[#1D2433]">
-                    Official Score (0 - {submission?.final_score?.max_points ?? 100})
-                  </label>
-                  {aiScore != null && (
-                    <span className="font-mono text-xs text-[#64748B] tabular-nums">
-                      AI: {aiScore}
-                      {scoreDiff !== 0 && (
-                        <span className={`ml-1 font-bold ${scoreDiff > 0 ? "text-[#0A6B0A]" : "text-[#D92D20]"}`}>
-                          ({scoreDiff > 0 ? `+${scoreDiff}` : scoreDiff})
-                        </span>
-                      )}
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-bold text-[#1D2433]">Itemized Rubric Scoring</h3>
+                  {submission?.itemized_scoring?.rubric_version && (
+                    <span className="rounded-md border border-[#E4E7EE] bg-[#F8FAFC] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#475569] tabular-nums">
+                      Rubric v{submission.itemized_scoring.rubric_version}
                     </span>
                   )}
                 </div>
-                <input
-                  type="number"
-                  min={0}
-                  max={Number(submission?.final_score?.max_points || 100)}
-                  step={0.5}
-                  value={score}
-                  onChange={e => setScore(e.target.value)}
-                  placeholder={`0 - ${submission?.final_score?.max_points ?? 100}`}
-                  className="h-11 w-full rounded-xl border border-[#E4E7EE] px-3.5 font-mono text-lg font-bold text-[#1D2433] tabular-nums transition-colors focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20"
-                />
+                <p className="mt-1 text-xs text-[#64748B]">
+                  Total score is calculated from each criterion record below and cannot be edited independently.
+                </p>
+              </div>
+
+              {!canAwardGrades && (
+                <div className="rounded-xl border border-[#2A4AA8]/25 bg-[#F8FAFC] p-3 text-xs text-[#1E3576]">
+                  <strong>Oversight &amp; Technical View:</strong> Only the assigned Proctor Evaluator can award, adjust, or release academic grades.
+                </div>
+              )}
+
+              {/* Itemized Criterion Score Inputs */}
+              {criterionDrafts.length > 0 ? (
+                <div className="space-y-3">
+                  {criterionDrafts.map((crit, idx) => (
+                    <div
+                      key={crit.criterion_id ?? crit.criterion_code ?? idx}
+                      className="rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="rounded bg-[#2A4AA8]/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#2A4AA8] tabular-nums">
+                              {crit.criterion_code || `ID #${crit.criterion_id}`}
+                            </span>
+                            <span className="text-xs font-bold text-[#1D2433]">{crit.criterion}</span>
+                          </div>
+                          {crit.description && (
+                            <p className="mt-0.5 text-[11px] text-[#64748B] leading-relaxed">
+                              {crit.description}
+                            </p>
+                          )}
+                        </div>
+                        <span className="shrink-0 font-mono text-xs font-bold text-[#475569] tabular-nums">
+                          Max {Number(crit.max_points).toFixed(1)}
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[11px] font-semibold text-[#475569]">
+                            Awarded points (0 to {crit.max_points})
+                          </label>
+                          <input
+                            type="number"
+                            min={0}
+                            max={Number(crit.max_points)}
+                            step={0.5}
+                            disabled={!canAwardGrades}
+                            value={crit.awarded_points ?? ""}
+                            onChange={(e) => {
+                              const val = e.target.value === "" ? 0 : Number(e.target.value);
+                              setCriterionDrafts((prev) =>
+                                prev.map((row, rIdx) =>
+                                  rIdx === idx ? { ...row, awarded_points: val } : row
+                                )
+                              );
+                            }}
+                            className="h-9 w-24 rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-right font-mono text-xs font-bold text-[#1D2433] tabular-nums focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 disabled:opacity-60"
+                          />
+                        </div>
+                        <input
+                          type="text"
+                          disabled={!canAwardGrades}
+                          value={crit.criterion_feedback ?? ""}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setCriterionDrafts((prev) =>
+                              prev.map((row, rIdx) =>
+                                rIdx === idx ? { ...row, criterion_feedback: val } : row
+                              )
+                            );
+                          }}
+                          placeholder="Criterion feedback for examinee..."
+                          className="h-9 w-full rounded-lg border border-[#CBD5E1] bg-white px-2.5 text-xs text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 disabled:opacity-60"
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <label className="font-bold text-[#1D2433]">
+                      Criterion Score (0 to {submission?.final_score?.max_points ?? 100})
+                    </label>
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    max={Number(submission?.final_score?.max_points || 100)}
+                    step={0.5}
+                    disabled={!canAwardGrades}
+                    value={score}
+                    onChange={(e) => setScore(e.target.value)}
+                    placeholder={`0 to ${submission?.final_score?.max_points ?? 100}`}
+                    className="h-11 w-full rounded-xl border border-[#E4E7EE] px-3.5 font-mono text-lg font-bold text-[#1D2433] tabular-nums transition-colors focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 disabled:opacity-60"
+                  />
+                </div>
+              )}
+
+              {/* Derived Total Summary */}
+              <div className="flex items-center justify-between rounded-xl border border-[#2A4AA8]/25 bg-[#2A4AA8]/5 px-4 py-3">
+                <div>
+                  <div className="text-xs font-bold text-[#1E3576]">Calculated Total</div>
+                  <div className="text-[11px] text-[#64748B]">Derived from criterion records</div>
+                </div>
+                <div className="text-right font-mono text-lg font-extrabold text-[#1E3576] tabular-nums">
+                  {derivedTotalScore.toFixed(1)}{" "}
+                  <span className="text-xs font-normal text-[#64748B]">/ {derivedMaxPoints.toFixed(1)} pts</span>
+                  {aiScore != null && scoreDiff !== 0 && (
+                    <div className={`text-[11px] font-bold ${scoreDiff > 0 ? "text-[#0A6B0A]" : "text-[#D92D20]"}`}>
+                      AI: {aiScore} ({scoreDiff > 0 ? `+${scoreDiff.toFixed(1)}` : scoreDiff.toFixed(1)})
+                    </div>
+                  )}
+                </div>
               </div>
 
               {/* Proctor Feedback */}
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-[#1D2433]">
-                  Proctor Remarks
+                  Overall Proctor Remarks
                 </label>
                 <textarea
-                  rows={4}
+                  rows={3}
+                  disabled={!canAwardGrades}
                   value={feedback}
-                  onChange={e => setFeedback(e.target.value)}
-                  placeholder="Add feedback for the student..."
-                  className="w-full rounded-xl border border-[#E4E7EE] p-3 text-xs leading-relaxed text-[#1D2433] transition-colors focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 resize-none"
+                  onChange={(e) => setFeedback(e.target.value)}
+                  placeholder="Add summary feedback for the student..."
+                  className="w-full rounded-xl border border-[#E4E7EE] p-3 text-xs leading-relaxed text-[#1D2433] transition-colors focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 resize-none disabled:opacity-60"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <label htmlFor="score-change-remark" className="text-xs font-bold text-[#1D2433]">
-                  Internal change remark
+                  Mandatory justification for score adjustment
                 </label>
                 <textarea
                   id="score-change-remark"
-                  rows={3}
+                  rows={2}
                   maxLength={2000}
+                  disabled={!canAwardGrades}
                   value={remark}
                   onChange={(event) => setRemark(event.target.value)}
-                  placeholder="Why was the score changed?"
-                  className="w-full resize-y rounded-xl border border-[#E4E7EE] p-3 text-sm leading-relaxed text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20"
+                  placeholder="Explain why the criterion score was adjusted..."
+                  className="w-full resize-y rounded-xl border border-[#E4E7EE] p-3 text-xs leading-relaxed text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 disabled:opacity-60"
                 />
-                <p className="text-xs text-[#667085]">Required for score changes. Staff only; not shown to students.</p>
+                <p className="text-[11px] text-[#667085]">Required whenever any criterion score is adjusted. Preserved in append-only audit history.</p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label htmlFor="supporting-evidence-input" className="text-xs font-bold text-[#1D2433]">
+                  Supporting evidence (optional)
+                </label>
+                <input
+                  id="supporting-evidence-input"
+                  type="text"
+                  disabled={!canAwardGrades}
+                  value={supportingEvidence}
+                  onChange={(event) => setSupportingEvidence(event.target.value)}
+                  placeholder="e.g., Worksheet cell range D12:D20, SQL query #3, or test case output"
+                  className="h-10 w-full rounded-xl border border-[#E4E7EE] px-3 text-xs text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 disabled:opacity-60"
+                />
               </div>
 
               {/* Action Buttons */}
-              <div className="space-y-2.5 pt-2">
-                <button
-                  onClick={() => handleConfirm(false)}
-                  disabled={saving}
-                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#0A6B0A] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#085508] disabled:opacity-50 transition-colors cursor-pointer"
-                >
-                  {saving ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
-                  <span>Confirm AI Score</span>
-                </button>
+              {canAwardGrades && (
+                <div className="space-y-2.5 pt-2">
+                  <button
+                    onClick={() => handleConfirm(false)}
+                    disabled={saving}
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#0A6B0A] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#085508] disabled:opacity-50 transition-colors cursor-pointer"
+                  >
+                    {saving ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
+                    <span>Confirm Baseline Criterion Scores</span>
+                  </button>
 
-                <button
-                  onClick={() => handleConfirm(true)}
-                  disabled={saving}
-                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#2A4AA8] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors cursor-pointer"
-                >
-                  {saving ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
-                  <span>Save Custom Score</span>
-                </button>
-              </div>
+                  <button
+                    onClick={() => handleConfirm(true)}
+                    disabled={saving}
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#2A4AA8] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors cursor-pointer"
+                  >
+                    {saving ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
+                    <span>Save Adjusted Criterion Scores</span>
+                  </button>
+                </div>
+              )}
 
               {submission?.final_score && (
                 <div className="rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-3 text-xs text-[#64748B] space-y-3">
@@ -1395,19 +2044,25 @@ export default function FacultyReview() {
                     )}
                   </div>
                   <div className="text-xs">
-                    Recorded grade: <span className="font-mono font-bold text-[#1D2433] tabular-nums">{submission.final_score.faculty_score ?? submission.final_score.final_score}</span> / {submission.final_score.max_score ?? 20}
+                    Calculated total:{" "}
+                    <span className="font-mono font-bold text-[#1D2433] tabular-nums">
+                      {submission.final_score.faculty_score ?? submission.final_score.final_score}
+                    </span>{" "}
+                    / {derivedMaxPoints}
                   </div>
 
                   <div className="pt-2 border-t border-[#E4E7EE] space-y-2">
-                    <button
-                      type="button"
-                      onClick={handleReleaseStudentResults}
-                      disabled={releasingResults}
-                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#0A6B0A]/30 bg-[#0A6B0A]/10 py-2 text-xs font-bold text-[#0A6B0A] hover:bg-[#0A6B0A]/20 disabled:opacity-50 transition-colors"
-                    >
-                      {releasingResults ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
-                      <span>{submission.final_score.is_released ? "Re-Release Results" : "Release Results"}</span>
-                    </button>
+                    {canAwardGrades && (
+                      <button
+                        type="button"
+                        onClick={handleReleaseStudentResults}
+                        disabled={releasingResults}
+                        className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#0A6B0A]/30 bg-[#0A6B0A]/10 py-2 text-xs font-bold text-[#0A6B0A] hover:bg-[#0A6B0A]/20 disabled:opacity-50 transition-colors"
+                      >
+                        {releasingResults ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
+                        <span>{submission.final_score.is_released ? "Re-Release Results" : "Release Results"}</span>
+                      </button>
+                    )}
 
                     <button
                       type="button"
@@ -1423,46 +2078,223 @@ export default function FacultyReview() {
               )}
             </div>
 
-            <section className="rounded-2xl border border-[#E4E7EE] bg-white p-5 shadow-xs sm:p-6" aria-labelledby="score-history-heading">
-              <div className="flex items-center justify-between gap-3">
-                <h3 id="score-history-heading" className="text-sm font-bold text-[#1D2433]">Score history</h3>
-                <span className="text-xs text-[#667085]">Staff only</span>
+            {/* Score Adjustment History Card & Modal Trigger */}
+            <div className={`rounded-2xl border p-4 sm:p-5 shadow-xs transition-all ${
+              scoreHistory.length > 0 ? "border-amber-200 bg-amber-50/20" : "border-[#E4E7EE] bg-white"
+            }`}>
+              <div className="flex items-center justify-between gap-3 mb-2">
+                <div className="flex items-center gap-2">
+                  <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${
+                    scoreHistory.length > 0 ? "bg-amber-100 text-amber-800" : "bg-[#2A4AA8]/10 text-[#2A4AA8]"
+                  }`}>
+                    <History size={16} />
+                  </div>
+                  <div>
+                    <h3 className="text-xs font-bold text-[#1D2433]">Score Adjustment History</h3>
+                    <p className="text-[10px] text-[#64748B]">Immutable append-only audit trail</p>
+                  </div>
+                </div>
+                <span className="font-mono text-xs font-bold text-[#2A4AA8] tabular-nums">
+                  {scoreHistory.length} {scoreHistory.length === 1 ? "event" : "events"}
+                </span>
               </div>
-              {historyError && (
-                <div className="mt-4 space-y-2 text-sm text-[#B42318]">
-                  <p role="alert">{historyError}</p>
-                  <button type="button" onClick={() => loadScoreHistory(Number(submissionId), historyPage)} className="min-h-11 font-semibold underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2A4AA8]">Retry</button>
+
+              {scoreHistory.length > 0 ? (
+                <div className="space-y-2 mt-3">
+                  <div className="rounded-lg bg-white p-2.5 border border-[#E4E7EE] text-[11px] space-y-1">
+                    <div className="flex items-center justify-between font-medium text-[#1D2433]">
+                      <span className="truncate max-w-[170px]">Latest: {scoreHistory[scoreHistory.length - 1]?.criterion_name || "Score Edit"}</span>
+                      <span className="font-mono font-bold text-[#0A6B0A] tabular-nums">
+                        {scoreHistory[scoreHistory.length - 1]?.new_score} pts
+                      </span>
+                    </div>
+                    <p className="text-[#64748B] italic truncate">
+                      "{scoreHistory[scoreHistory.length - 1]?.justification || "Score verified."}"
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setWorkstationHistoryModalOpen(true)}
+                    className="w-full inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+                  >
+                    <History size={14} />
+                    <span>View Score Adjustment History Modal</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="mt-2 text-center py-2">
+                  <p className="text-[11px] text-[#64748B] mb-2.5">
+                    No score adjustments recorded for this deliverable yet.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setWorkstationHistoryModalOpen(true)}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#475569] hover:bg-[#F8FAFC] transition-colors cursor-pointer"
+                  >
+                    <History size={13} />
+                    <span>Open Score History Modal</span>
+                  </button>
                 </div>
               )}
-              {historyLoading && scoreHistory.length === 0 && <p className="mt-4 text-sm text-[#667085]" role="status">Loading score history...</p>}
-              {!historyLoading && !historyError && scoreHistory.length === 0 && (
-                <p className="mt-4 text-sm text-[#667085]">No score changes have been recorded for this submission.</p>
-              )}
-              {scoreHistory.length > 0 && (
-                <ol className="mt-4 divide-y divide-[#E4E7EE] border-t border-[#E4E7EE]">
-                  {scoreHistory.map((entry) => (
-                    <li key={entry.id} className="space-y-1.5 py-4 text-sm">
-                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                        <span className="font-mono font-bold tabular-nums text-[#1D2433]">
-                          {entry.old_score == null ? "Not set" : Number(entry.old_score).toFixed(1)} to {Number(entry.new_score).toFixed(1)} / {submission.final_score?.max_score ?? 20}
-                        </span>
-                        <time dateTime={entry.created_at} className="text-xs tabular-nums text-[#667085]">{new Date(entry.created_at).toLocaleString()}</time>
-                      </div>
-                      <p className="text-xs text-[#667085]">{entry.actor?.name ?? "Former staff member"}</p>
-                      <p className="break-words text-sm text-[#344054]">{entry.remark?.trim() || "No remark recorded."}</p>
-                    </li>
-                  ))}
-                </ol>
-              )}
-              {scoreHistory.length > 0 && historyPage < historyLastPage && (
-                <button type="button" onClick={() => loadScoreHistory(Number(submissionId), historyPage + 1)} disabled={historyLoading} className="mt-3 min-h-11 w-full rounded-lg border border-[#E4E7EE] px-3 text-sm font-semibold text-[#2A4AA8] hover:bg-[#F6F7FB] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2A4AA8] disabled:opacity-50">
-                  {historyLoading ? "Loading..." : "Load more changes"}
-                </button>
-              )}
-            </section>
+            </div>
           </div>
         </div>
       </div>
+
+      {/* Workstation Score Adjustment History Modal */}
+      <Dialog
+        open={workstationHistoryModalOpen}
+        onOpenChange={setWorkstationHistoryModalOpen}
+      >
+        <DialogContent className="w-[calc(100vw-2rem)] max-w-3xl max-h-[85vh] flex flex-col p-0 gap-0 overflow-hidden rounded-2xl border border-[#CBD5E1] bg-white shadow-2xl">
+          <DialogHeader className="p-5 sm:p-6 border-b border-[#E4E7EE] bg-[#F8FAFC]">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 border border-amber-200 text-amber-700 shrink-0 shadow-2xs">
+                  <History size={20} />
+                </div>
+                <div className="min-w-0">
+                  <DialogTitle className="font-bold text-base sm:text-lg text-[#1D2433] truncate">
+                    Score Adjustment History
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-[#64748B] mt-0.5 truncate">
+                    {submission?.student?.name} · {formatDomainName(submission?.skill_area)} · Submission #{submissionId}
+                  </DialogDescription>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 tabular-nums">
+                  {scoreHistory.length} Recorded Event{scoreHistory.length !== 1 ? "s" : ""}
+                </span>
+              </div>
+            </div>
+          </DialogHeader>
+
+          {/* Modal Body: Historical Edits Ledger */}
+          <div className="p-5 sm:p-6 overflow-y-auto flex-1 space-y-3.5">
+            {historyLoading && scoreHistory.length === 0 && (
+              <div className="flex items-center justify-center py-12 text-xs text-[#64748B] gap-2">
+                <Loader2 size={16} className="animate-spin text-[#2A4AA8]" />
+                <span>Loading score adjustment audit history...</span>
+              </div>
+            )}
+
+            {historyError && (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-700 flex items-center justify-between">
+                <span>{historyError}</span>
+                <button
+                  type="button"
+                  onClick={() => loadScoreHistory(Number(submissionId), historyPage)}
+                  className="font-bold underline cursor-pointer"
+                >
+                  Retry
+                </button>
+              </div>
+            )}
+
+            {!historyLoading && !historyError && scoreHistory.length === 0 && (
+              <div className="py-12 text-center text-xs text-[#64748B] space-y-1">
+                <Clock size={28} className="mx-auto text-[#94A3B8] mb-2" />
+                <p className="font-bold text-[#1D2433]">No Score Adjustments Recorded</p>
+                <p className="text-[#64748B]">All scores for this deliverable currently match the initial evaluated grades.</p>
+              </div>
+            )}
+
+            {!historyLoading && scoreHistory.map((entry, idx) => {
+              const prevVal = entry.previous_score ?? entry.old_score;
+              const maxVal = entry.max_points ?? derivedMaxPoints;
+              const evaluatorName = entry.evaluator?.name ?? entry.actor?.name ?? "Authorized Proctor";
+              const timeStr = entry.timestamp ?? entry.created_at;
+              const justificationText = entry.justification ?? entry.remark;
+
+              return (
+                <div
+                  key={entry.id || idx}
+                  className="rounded-xl border border-[#E4E7EE] bg-white p-4 shadow-2xs space-y-3 hover:border-amber-200 transition-colors"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#F1F5F9] pb-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-[#1E3576] bg-[#2A4AA8]/10 px-2 py-0.5 rounded">
+                        {entry.criterion_code || "Criterion"}
+                      </span>
+                      <span className="font-bold text-xs text-[#1D2433]">
+                        {entry.criterion_name || "General Score Override"}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 font-mono text-xs tabular-nums">
+                      <span className="text-[#64748B] line-through">
+                        {prevVal != null ? Number(prevVal).toFixed(1) : "–"}
+                      </span>
+                      <span className="text-[#64748B]">→</span>
+                      <span className="font-bold text-[#0A6B0A] bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">
+                        {Number(entry.new_score).toFixed(1)}
+                      </span>
+                      <span className="text-[11px] text-[#64748B]">
+                        / {Number(maxVal).toFixed(1)} pts
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="text-xs space-y-1">
+                    <div className="text-[#1D2433] bg-[#F8FAFC] rounded-lg p-3 border border-[#E4E7EE]/80">
+                      <span className="font-semibold text-[#475569] block text-[11px] mb-1">
+                        Mandatory Proctor Justification:
+                      </span>
+                      <p className="italic text-[#334155] leading-relaxed">
+                        "{justificationText?.trim() || "Proctor verified criterion requirements."}"
+                      </p>
+                    </div>
+                    {entry.supporting_evidence && (
+                      <div className="text-[11px] text-[#64748B] pt-1">
+                        <span className="font-semibold text-[#475569]">Supporting Evidence: </span>
+                        {entry.supporting_evidence}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1 text-[11px] text-[#64748B] border-t border-[#F8FAFC]">
+                    <div className="flex items-center gap-1.5">
+                      <User size={13} className="text-[#2A4AA8]" />
+                      <span className="font-semibold text-[#1D2433]">{evaluatorName}</span>
+                      <span className="text-[10px] bg-[#E4E7EE] px-1.5 py-0.2 rounded text-[#475569]">
+                        Proctor
+                      </span>
+                    </div>
+                    <div className="font-mono tabular-nums text-[11px] text-[#64748B]">
+                      {timeStr ? new Date(timeStr).toLocaleString() : "Recent"}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+
+            {scoreHistory.length > 0 && historyPage < historyLastPage && (
+              <div className="pt-2 text-center">
+                <button
+                  type="button"
+                  onClick={() => loadScoreHistory(Number(submissionId), historyPage + 1)}
+                  disabled={historyLoading}
+                  className="min-h-[40px] px-4 rounded-xl border border-[#CBD5E1] bg-white text-xs font-semibold text-[#2A4AA8] hover:bg-[#F8FAFC] disabled:opacity-50 transition-colors cursor-pointer"
+                >
+                  {historyLoading ? "Loading more changes..." : "Load Older Adjustment Events"}
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div className="p-4 sm:p-5 border-t border-[#E4E7EE] bg-[#F8FAFC] flex justify-end">
+            <button
+              type="button"
+              onClick={() => setWorkstationHistoryModalOpen(false)}
+              className="min-h-[44px] px-5 rounded-xl border border-[#CBD5E1] bg-white text-xs font-semibold text-[#475569] hover:bg-[#F1F5F9] transition-colors cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <FilePreviewModal
         open={previewOpen}

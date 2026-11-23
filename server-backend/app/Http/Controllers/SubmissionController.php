@@ -23,8 +23,10 @@ class SubmissionController extends Controller
     {
         $user = auth('api')->user();
         $submissions = ProctorAccess::submissionsFor($user)
-            ->with('files', 'exam', 'student', 'finalScore', 'aiAssessment')
-            ->latest()->get();
+            ->with('files', 'exam.revalidaCycle', 'exam.department', 'exam.program', 'exam.course', 'student', 'finalScore', 'aiAssessment')
+            ->latest()
+            ->get()
+            ->map(fn (Submission $submission) => $this->appendItemizedScoring($submission, $user));
         return response()->json($submissions);
     }
 
@@ -56,9 +58,9 @@ class SubmissionController extends Controller
 
         // 2. Check if ExamSkill is enabled
         $skill = ExamSkill::where('exam_id', $exam->id)->where('skill_type', $request->skill_area)->first();
-        if ($skill && !$skill->enabled) {
+        if (!$skill || !$skill->enabled) {
             return response()->json([
-                'message' => 'Submissions for the ' . strtoupper($request->skill_area) . ' skill area are currently disabled for this exam.',
+                'message' => 'This competency is not enabled for the selected exam.',
             ], 422);
         }
 
@@ -154,16 +156,40 @@ class SubmissionController extends Controller
 
     public function show($id)
     {
-        $submission = Submission::with('files', 'exam', 'student', 'deterministicChecks', 'aiAssessment', 'finalScore')->findOrFail($id);
-        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
-        return response()->json($submission);
+        $user = auth('api')->user();
+        $submission = Submission::with('files', 'exam.revalidaCycle', 'exam.department', 'exam.program', 'exam.course', 'student', 'deterministicChecks', 'aiAssessment', 'finalScore')->findOrFail($id);
+        ProctorAccess::requireSubmission($user, $submission);
+        return response()->json($this->appendItemizedScoring($submission, $user));
+    }
+
+    private function appendItemizedScoring(Submission $submission, ?\App\Models\User $viewer): Submission
+    {
+        $canViewScores = $viewer?->role !== 'student' || (bool) ($submission->finalScore?->is_released ?? false);
+        $itemized = ItemizedScores::formatForSubmission($submission);
+
+        if (!$canViewScores) {
+            $itemized['calculated_total'] = null;
+            $itemized['awarded_points'] = null;
+            $itemized['percentage_score'] = null;
+            $itemized['criteria'] = array_map(fn (array $row) => [
+                ...$row,
+                'awarded_points'     => null,
+                'points'             => null,
+                'criterion_feedback' => null,
+            ], $itemized['criteria'] ?? []);
+        }
+
+        $submission->setAttribute('itemized_scoring', $itemized);
+        $submission->setAttribute('criterion_scores', $itemized['criteria'] ?? []);
+
+        return $submission;
     }
 
     public function update(Request $request, $id)
     {
         $submission = Submission::findOrFail($id);
         ProctorAccess::requireSubmission(auth('api')->user(), $submission);
-        abort_unless(auth('api')->user()?->role === 'admin', 403, 'Submission status is managed by the assessment workflow.');
+        abort_unless(ProctorAccess::isAdministrator(auth('api')->user()), 403, 'Submission status is managed by the assessment workflow.');
         $request->validate(['status' => 'required|in:submitted,queued,checking,checked,ai_grading,provisional,flagged,graded,confirmed,grading_failed']);
         $submission->update($request->only(['status']));
         return response()->json($submission);
@@ -173,7 +199,7 @@ class SubmissionController extends Controller
     {
         $submission = Submission::findOrFail($id);
         ProctorAccess::requireSubmission(auth('api')->user(), $submission);
-        abort_unless(auth('api')->user()?->role === 'admin', 403, 'Only administrators can delete submissions.');
+        abort_unless(ProctorAccess::isAdministrator(auth('api')->user()), 403, 'Only administrators can delete submissions.');
         if ($submission->status !== 'submitted') {
             return response()->json(['error' => 'Cannot delete a graded submission'], 403);
         }

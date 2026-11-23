@@ -7,24 +7,24 @@ use App\Jobs\ProcessGradingJob;
 use App\Models\AiAssessment;
 use App\Models\AuditLog;
 use App\Models\DeterministicCheck;
-use App\Models\FinalScore;
 use App\Models\Submission;
+use App\Services\CriterionScoringService;
 use App\Services\EvaluationOrchestratorService;
+use App\Support\ItemizedScores;
 use App\Support\ProctorAccess;
-use App\Support\ScoreEditRemark;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class GradingController extends Controller
 {
     public function __construct(
         protected EvaluationOrchestratorService $orchestrator,
+        protected CriterionScoringService $criterionScoring,
     ) {}
 
     public function runChecks($id)
     {
-        $this->requireProctorScoringAccess();
+        $this->requirePipelineExecutionAccess();
         $submission = Submission::with('files', 'exam')->findOrFail($id);
         ProctorAccess::requireSubmission(auth('api')->user(), $submission);
 
@@ -45,7 +45,7 @@ class GradingController extends Controller
 
     public function runAiAssessment($id)
     {
-        $this->requireProctorScoringAccess();
+        $this->requirePipelineExecutionAccess();
         $submission = Submission::with('files', 'deterministicChecks', 'exam')->findOrFail($id);
         ProctorAccess::requireSubmission(auth('api')->user(), $submission);
 
@@ -61,12 +61,9 @@ class GradingController extends Controller
         return response()->json(AiAssessment::where('submission_id', $id)->firstOrFail());
     }
 
-    /**
-     * Dispatch the full grading pipeline to the asynchronous queue worker.
-     */
     public function startGrading($id)
     {
-        $this->requireProctorScoringAccess();
+        $this->requirePipelineExecutionAccess();
         $submission = Submission::findOrFail($id);
         ProctorAccess::requireSubmission(auth('api')->user(), $submission);
 
@@ -101,13 +98,17 @@ class GradingController extends Controller
 
     public function gradingStatus($id)
     {
-        $submission = Submission::with('deterministicChecks', 'aiAssessment', 'finalScore')->findOrFail($id);
+        $submission = Submission::with('exam.revalidaCycle', 'deterministicChecks', 'aiAssessment', 'finalScore')->findOrFail($id);
         ProctorAccess::requireSubmission(auth('api')->user(), $submission);
+        $itemized = ItemizedScores::formatForSubmission($submission);
+
         return response()->json([
-            'status'      => $submission->status,
-            'checks'      => $submission->deterministicChecks,
-            'ai'          => $submission->aiAssessment,
-            'final_score' => $submission->finalScore,
+            'status'           => $submission->status,
+            'checks'           => $submission->deterministicChecks,
+            'ai'               => $submission->aiAssessment,
+            'final_score'      => $submission->finalScore,
+            'itemized_scoring' => $itemized,
+            'criterion_scores' => $itemized['criteria'],
         ]);
     }
 
@@ -118,94 +119,22 @@ class GradingController extends Controller
         $submission = Submission::findOrFail($id);
         ProctorAccess::requireSubmission(auth('api')->user(), $submission);
         $request->validate([
-            'faculty_score' => 'sometimes|numeric|min:0|max:100',
-            'feedback'      => 'nullable|string|max:10000',
-            'remark'        => 'nullable|string|max:2000',
+            'faculty_score'       => 'sometimes|numeric|min:0|max:100',
+            'proctor_score'       => 'sometimes|numeric|min:0|max:100',
+            'criteria_scores'     => 'nullable|array',
+            'feedback'            => 'nullable|string|max:10000',
+            'remark'              => 'nullable|string|max:2000',
+            'justification'       => 'nullable|string|max:2000',
+            'supporting_evidence' => 'nullable',
         ]);
 
-        $hasMissingRubricCheck = $submission->deterministicChecks()->where('criterion_code', 'RUBRIC-MISSING')->exists();
-        abort_if($hasMissingRubricCheck, 422, 'Cannot confirm evaluation: this submission was evaluated without approved rubric criteria and must be re-evaluated against a valid rubric.');
-
-        if (!$submission->files()->exists()) {
-            abort(422, 'Cannot confirm evaluation: this competency has no submitted assessment file.');
-        }
-
-        $hasRubricCriteria = \App\Models\RubricCriterion::whereHas('rubric', fn($q) => $q->where('exam_id', $submission->exam_id))
-            ->where('skill_type', $submission->skill_area)
-            ->exists();
-        if (!$hasRubricCriteria) {
-            abort(422, 'Cannot confirm evaluation: mandatory rubric criteria are not configured for this examination competency.');
-        }
-
-        $finalScore = DB::transaction(function () use ($request, $submission, $id) {
-            $finalScore = FinalScore::where('submission_id', $id)->lockForUpdate()->firstOrFail();
-            $hasUnresolved = (float) ($finalScore->unresolved_points ?? 0.0) > 0.0;
-
-            if ($hasUnresolved && !$request->has('faculty_score')) {
-                abort(422, 'Unresolved evaluation criteria require an explicit Proctor score and remark before confirmation.');
-            }
-
-            $confirmedScore = $request->faculty_score ?? $finalScore->final_score ?? $finalScore->ai_score;
-            abort_if($confirmedScore === null, 422, 'A score must exist before a Proctor can confirm it.');
-
-            if ($hasUnresolved && trim((string) $request->input('remark', '')) === '') {
-                abort(422, 'A remark is required when adjudicating unresolved evaluation criteria.');
-            }
-
-            $remark = ScoreEditRemark::validate($finalScore, (float) $confirmedScore, $request->input('remark'));
-
-            $oldValues = $finalScore->only([
-                'awarded_points', 'max_points', 'unresolved_points',
-                'faculty_score', 'proctor_score', 'final_score', 'percentage_score',
-                'faculty_feedback', 'proctor_feedback', 'reviewed_by', 'status',
-                'confirmed_at', 'is_released', 'released_at', 'released_by',
-            ]);
-
-            $maxPts = (float) ($finalScore->max_points ?? 0.0);
-            $awardedPts = ($maxPts > 0.0 && (float) $confirmedScore <= $maxPts)
-                ? (float) $confirmedScore
-                : $finalScore->awarded_points;
-            $percentage = ($maxPts > 0.0 && $awardedPts !== null)
-                ? round(((float) $awardedPts / $maxPts) * 100.0, 2)
-                : (float) $confirmedScore;
-
-            $finalScore->update([
-                'awarded_points'    => $awardedPts,
-                'unresolved_points' => 0.0,
-                'faculty_score'     => $confirmedScore,
-                'proctor_score'     => $confirmedScore,
-                'final_score'       => $confirmedScore,
-                'percentage_score'  => $percentage,
-                'faculty_feedback'  => $request->feedback,
-                'proctor_feedback'  => $request->feedback,
-                'reviewed_by'       => auth('api')->id(),
-                'status'            => $request->has('faculty_score') ? 'overridden' : 'confirmed',
-                'confirmed_at'      => now(),
-                'is_released'       => false,
-                'released_at'       => null,
-                'released_by'       => null,
-            ]);
-            $submission->update(['status' => 'graded']);
-
-            AuditLog::create([
-                'user_id'       => auth('api')->id(),
-                'action'        => 'confirm_score',
-                'resource_type' => 'Submission',
-                'resource_id'   => $submission->id,
-                'old_values'    => $oldValues,
-                'new_values'    => $finalScore->fresh()->only([
-                    'awarded_points', 'max_points', 'unresolved_points',
-                    'faculty_score', 'proctor_score', 'final_score', 'percentage_score',
-                    'faculty_feedback', 'proctor_feedback', 'reviewed_by', 'status',
-                    'confirmed_at', 'is_released', 'released_at', 'released_by',
-                ]),
-                'remark'        => $remark,
-                'ip_address'    => $request->ip(),
-                'user_agent'    => $request->userAgent(),
-            ]);
-
-            return $finalScore->fresh();
-        });
+        $finalScore = $this->criterionScoring->adjudicateSubmission(
+            $submission,
+            $request,
+            (int) auth('api')->id(),
+            'confirm_score',
+            false
+        );
 
         try {
             event(new GradingStatusUpdated($submission));
@@ -214,42 +143,29 @@ class GradingController extends Controller
         }
 
         return response()->json([
-            'message'     => 'Score confirmed. The result has not been released.',
-            'final_score' => $finalScore,
+            'message'          => 'Score confirmed. The result has not been released.',
+            'final_score'      => $finalScore,
+            'itemized_scoring' => ItemizedScores::formatForSubmission($submission->fresh()),
         ]);
     }
 
     private function requireProctorScoringAccess(): void
     {
+        $user = auth('api')->user();
         abort_unless(
-            in_array(auth('api')->user()?->role, ['proctor', 'admin'], true),
+            $user && ProctorAccess::canAwardGrades($user),
             403,
-            'Only authorized Proctor Evaluators or Administrators can perform academic scoring actions.'
+            'Only authorized Proctor Evaluators can perform academic scoring actions. EDP personnel and oversight roles cannot independently award grades.'
         );
     }
 
-    private function runWordChecks(string $filePath, int $subId, $criteria): array
+    private function requirePipelineExecutionAccess(): void
     {
-        return $this->orchestrator->runWordChecks($filePath, $subId, $criteria);
-    }
-
-    private function runSpreadsheetChecks(string $filePath, int $subId, $criteria): array
-    {
-        return $this->orchestrator->runSpreadsheetChecks($filePath, $subId, $criteria);
-    }
-
-    private function runProgrammingChecks(string $filePath, int $subId, $criteria, ?Submission $submission = null): array
-    {
-        return $this->orchestrator->runProgrammingChecks($filePath, $subId, $criteria, $submission);
-    }
-
-    private function runWebDevelopmentChecks(array $filePaths, int $subId, $criteria): array
-    {
-        return $this->orchestrator->runWebDevelopmentChecks($filePaths, $subId, $criteria);
-    }
-
-    private function runDatabaseChecks(string $filePath, int $subId, $criteria): array
-    {
-        return $this->orchestrator->runDatabaseChecks($filePath, $subId, $criteria);
+        $user = auth('api')->user();
+        abort_unless(
+            $user && (ProctorAccess::isProctor($user) || ProctorAccess::isAdministrator($user)),
+            403,
+            'Only authorized Proctor Evaluators or technical platform operators can run evaluation checks.'
+        );
     }
 }

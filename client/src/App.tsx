@@ -96,48 +96,48 @@ function Router() {
         <ProtectedRoute component={ResultsDatabase} roles={["student"]} />
       </Route>
       <Route path={"/proctor"}>
-        <ProtectedRoute component={FacultyOverview} roles={["proctor", "admin"]} />
+        <ProtectedRoute component={FacultyOverview} roles={["proctor", "dean", "program_chair"]} />
       </Route>
       <Route path={"/proctor/roster"}>
-        <ProtectedRoute component={ProctorRoster} roles={["proctor", "admin"]} />
+        <ProtectedRoute component={ProctorRoster} roles={["proctor", "edp", "admin"]} />
       </Route>
       <Route path={"/proctor/review"}>
-        <ProtectedRoute component={ReviewScreen} roles={["proctor", "admin"]} />
+        <ProtectedRoute component={ReviewScreen} roles={["proctor", "dean", "program_chair"]} />
       </Route>
       <Route path={"/proctor/rubrics"}>
-        <ProtectedRoute component={RubricConfig} roles={["proctor", "admin"]} />
+        <ProtectedRoute component={RubricConfig} roles={["proctor", "dean", "program_chair"]} />
       </Route>
       <Route path={"/proctor/analytics"}>
-        <ProtectedRoute component={Analytics} roles={["proctor", "admin"]} />
+        <ProtectedRoute component={Analytics} roles={["proctor", "dean", "program_chair"]} />
       </Route>
       <Route path="/faculty">
-        <ProtectedRoute component={FacultyOverview} roles={["proctor", "admin"]} />
+        <ProtectedRoute component={FacultyOverview} roles={["proctor", "dean", "program_chair"]} />
       </Route>
       <Route path="/faculty/review">
-        <ProtectedRoute component={ReviewScreen} roles={["proctor", "admin"]} />
+        <ProtectedRoute component={ReviewScreen} roles={["proctor", "dean", "program_chair"]} />
       </Route>
       <Route path="/faculty/rubrics">
-        <ProtectedRoute component={RubricConfig} roles={["proctor", "admin"]} />
+        <ProtectedRoute component={RubricConfig} roles={["proctor", "dean", "program_chair"]} />
       </Route>
       <Route path="/faculty/analytics">
-        <ProtectedRoute component={Analytics} roles={["proctor", "admin"]} />
+        <ProtectedRoute component={Analytics} roles={["proctor", "dean", "program_chair"]} />
       </Route>
       <Route path={"/admin"}>
-        <ProtectedRoute component={ExamManagement} roles={["admin"]} />
+        <ProtectedRoute component={ExamManagement} roles={["edp", "admin"]} />
       </Route>
       <Route path={"/admin/analytics"}>
-        <ProtectedRoute component={Analytics} roles={["admin"]} />
+        <ProtectedRoute component={Analytics} roles={["edp", "admin", "dean", "program_chair"]} />
       </Route>
       <Route path={"/admin/audit"}>
-        <ProtectedRoute component={AuditLog} roles={["admin"]} />
+        <ProtectedRoute component={AuditLog} roles={["edp", "admin", "dean", "program_chair"]} />
       </Route>
       <Route path={"/admin/users"}>
-        <ProtectedRoute component={AdminUsers} roles={["admin"]} />
+        <ProtectedRoute component={AdminUsers} roles={["edp", "admin"]} />
       </Route>
       <Route path={"/admin/room-assignments"}>
         <ProtectedRoute
           component={RoomAssignments}
-          roles={["admin"]}
+          roles={["edp", "admin"]}
         />
       </Route>
       <Route path={"/404"} component={NotFound} />

@@ -210,7 +210,7 @@
         <tr>
             <td style="text-align: center;">
                 <div class="school-name">Saint Michael College of Caraga</div>
-                <div class="dept-name">College of Computing and Information Sciences</div>
+                <div class="dept-name">{{ $departmentName ?? $exam?->department?->name ?? 'Academic Assessment Department' }}</div>
                 <div class="doc-title">Individual Revalida Result</div>
                 <div class="sub-header">Skill-Based Automated Revalida Assessment System (SARAS) · Official Assessment Result</div>
             </td>
@@ -235,7 +235,7 @@
             </tr>
             <tr>
                 <td class="info-label">Degree Program:</td>
-                <td class="info-val">{{ $exam?->program ?? 'Not recorded' }}</td>
+                <td class="info-val">{{ $programName ?? $exam?->program?->name ?? $exam?->track ?? 'Not recorded' }}</td>
                 <td class="info-label">Session / Time Slot:</td>
                 <td class="info-val">{{ $roomAssignment?->time_slot ?? 'Official Examination Session' }}</td>
             </tr>
@@ -291,44 +291,61 @@
 
     <!-- Four Practical IT Competency Areas Breakdown -->
     <div class="section-box">
-        <div class="section-title">Practical IT Competency Areas Evaluation</div>
+        <div class="section-title">Practical Competency Areas &amp; Itemized Rubric Breakdown</div>
         <table class="table-competency">
             <thead>
                 <tr>
-                    <th style="width: 25%;">Competency Domain</th>
-                    <th style="width: 20%; text-align: center;">Score / Maximum</th>
-                    <th style="width: 15%; text-align: center;">Status</th>
-                    <th style="width: 40%;">Proctor Feedback &amp; Evidence Summary</th>
+                    <th style="width: 18%;">Category &amp; Cycle</th>
+                    <th style="width: 34%;">Criterion &amp; Description</th>
+                    <th style="width: 18%; text-align: center;">Awarded / Max Points</th>
+                    <th style="width: 30%;">Criterion Feedback</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach ($competencies as $comp)
-                <tr>
-                    <td>
-                        <strong>{{ $comp['name'] }}</strong>
-                        <div style="font-size: 8.5px; color: #64748b;">{{ $comp['desc'] }}</div>
-                    </td>
-                    <td style="text-align: center; font-family: monospace; font-size: 11px;">
-                        @if ($comp['score'] !== null)
-                            <strong>{{ number_format($comp['score'], 1) }}</strong> / {{ number_format($comp['max_score'], 1) }}
-                            <div style="font-size: 9px; color: #475569;">{{ number_format($comp['percentage'], 1) }}%</div>
-                        @else
-                            <span style="color: #64748b;">Pending</span>
-                        @endif
-                    </td>
-                    <td style="text-align: center;">
-                        @if ($comp['score'] !== null)
-                            <span class="score-pill score-passed">
-                                CONFIRMED
-                            </span>
-                        @else
-                            <span style="color: #64748b; font-size: 9px;">Evaluating</span>
-                        @endif
-                    </td>
-                    <td style="font-size: 9.5px; color: #334155;">
-                        {{ $comp['feedback'] ?: 'No additional Proctor feedback recorded.' }}
-                    </td>
-                </tr>
+                    @if (!empty($comp['criteria']))
+                        @foreach ($comp['criteria'] as $crit)
+                        <tr>
+                            <td>
+                                <strong>{{ $crit['category'] ?? $comp['name'] }}</strong>
+                                <div style="font-size: 8.5px; color: #64748b;">Cycle: {{ $crit['assessment_cycle'] ?? $schoolYearLabel }}</div>
+                            </td>
+                            <td>
+                                <strong>{{ $crit['criterion'] }}</strong>
+                                @if (!empty($crit['description']))
+                                    <div style="font-size: 8.5px; color: #475569;">{{ $crit['description'] }}</div>
+                                @endif
+                            </td>
+                            <td style="text-align: center; font-family: monospace; font-size: 10.5px;">
+                                @if ($crit['awarded_points'] !== null)
+                                    <strong>{{ number_format((float) $crit['awarded_points'], 1) }}</strong> / {{ number_format((float) $crit['max_points'], 1) }}
+                                @else
+                                    <span style="color: #64748b;">Pending</span>
+                                @endif
+                            </td>
+                            <td style="font-size: 9px; color: #334155;">
+                                {{ $crit['criterion_feedback'] ?: ($comp['feedback'] ?: 'Verified against rubric criterion.') }}
+                            </td>
+                        </tr>
+                        @endforeach
+                    @endif
+                    <tr style="background-color: #eff6ff;">
+                        <td colspan="2">
+                            <strong>Calculated Total — {{ $comp['name'] }}</strong>
+                            <span style="font-size: 8.5px; color: #475569;">({{ $comp['desc'] }})</span>
+                        </td>
+                        <td style="text-align: center; font-family: monospace; font-size: 11px;">
+                            @if ($comp['score'] !== null)
+                                <strong>{{ number_format((float) ($comp['calculated_total'] ?? $comp['score']), 1) }}</strong> / {{ number_format((float) $comp['max_score'], 1) }}
+                                <div style="font-size: 9px; color: #1e3a8a;">{{ number_format((float) $comp['percentage'], 1) }}%</div>
+                            @else
+                                <span style="color: #64748b;">Pending</span>
+                            @endif
+                        </td>
+                        <td style="font-size: 9.5px; color: #1e293b;">
+                            <strong>Status: CONFIRMED</strong> · {{ $comp['feedback'] ?: 'Derived from criterion records.' }}
+                        </td>
+                    </tr>
                 @endforeach
             </tbody>
         </table>
@@ -364,7 +381,7 @@
 
     <!-- Footer -->
     <div class="footer">
-        SARAS · Developed by Group 8 · College of Computing and Information Sciences · Document ID: {{ $refNumber }} · Generated on {{ now()->format('F d, Y h:i A') }} (UTC)
+        SARAS · {{ $departmentName ?? $exam?->department?->name ?? 'Academic Assessment Department' }} · Document ID: {{ $refNumber }} · Generated on {{ now()->format('F d, Y h:i A') }} (UTC)
         <br/>
         This document reflects finalized, Proctor-confirmed evaluation records released for the assessment scope identified above.
     </div>

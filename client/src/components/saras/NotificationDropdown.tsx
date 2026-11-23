@@ -41,7 +41,8 @@ export default function NotificationDropdown({ role }: { role: Role }) {
     setFeedLoading(true);
     setFeedError(null);
     try {
-      if (role === "admin") {
+      const isTechnicalAdmin = role === "admin" || role === "edp";
+      if (isTechnicalAdmin) {
         const { data } = await adminApi.getAuditLog();
         const rows = Array.isArray(data) ? data : Array.isArray((data as any)?.data) ? (data as any).data : [];
         setItems(rows.slice(0, 12).map((event: any) => {
@@ -151,7 +152,8 @@ export default function NotificationDropdown({ role }: { role: Role }) {
       }
     } catch {
       setItems([]);
-      setFeedError(role === "admin"
+      const isTechnicalAdmin = role === "admin" || role === "edp";
+      setFeedError(isTechnicalAdmin
         ? "Recent audit events could not be loaded. Check your connection and try again."
         : role === "student"
           ? "Your assessment updates could not be loaded. Check your connection and try again."
@@ -170,8 +172,9 @@ export default function NotificationDropdown({ role }: { role: Role }) {
     if (n.actionUrl) navigate(n.actionUrl);
   };
 
-  const feedTitle = role === "proctor" ? "Review queue" : role === "admin" ? "Recent audit events" : "Assessment updates";
-  const countLabel = role === "proctor" ? "awaiting review" : role === "admin" ? "latest events" : "submissions";
+  const isTechnicalAdmin = role === "admin" || role === "edp";
+  const feedTitle = isTechnicalAdmin ? "Recent audit events" : role === "student" ? "Assessment updates" : "Review queue";
+  const countLabel = isTechnicalAdmin ? "latest events" : role === "student" ? "submissions" : "awaiting review";
 
   return (
     <Popover open={open} onOpenChange={nextOpen => {
@@ -219,7 +222,7 @@ export default function NotificationDropdown({ role }: { role: Role }) {
         <div className="max-h-[400px] overflow-y-auto">
           {feedLoading ? (
             <div role="status" className="px-4 py-10 text-center text-sm text-[#667085]">
-              {role === "admin" ? "Loading recent audit events…" : role === "student" ? "Loading your assessment updates…" : "Loading assigned review items…"}
+              {isTechnicalAdmin ? "Loading recent audit events…" : role === "student" ? "Loading your assessment updates…" : "Loading assigned review items…"}
             </div>
           ) : feedError ? (
             <div className="space-y-3 px-4 py-8 text-center">
@@ -228,11 +231,11 @@ export default function NotificationDropdown({ role }: { role: Role }) {
             </div>
           ) : items.length === 0 ? (
             <div className="px-4 py-10 text-center text-sm text-[#667085]">
-              {role === "proctor"
-                ? "No submissions are waiting for review. Provisional and flagged assessments assigned to you will appear here."
-                : role === "admin"
-                  ? "No audit events have been recorded yet. System activity will appear here."
-                  : "You have no assessment submissions yet. Submit an assessment to see its status and score updates here."}
+              {isTechnicalAdmin
+                ? "No audit events have been recorded yet. System activity will appear here."
+                : role === "student"
+                  ? "You have no assessment submissions yet. Submit an assessment to see its status and score updates here."
+                  : "No submissions are waiting for review. Provisional and flagged assessments assigned to you will appear here."}
             </div>
           ) : (
             <ul className="divide-y divide-[#E4E7EE]">
@@ -278,7 +281,7 @@ export default function NotificationDropdown({ role }: { role: Role }) {
 
         {/* Footer */}
         <div className="border-t border-[#E4E7EE] px-4 py-2.5 text-center text-[11px] text-[#98A2B3]">
-          {role === "proctor" ? "Assigned provisional and flagged submissions" : role === "admin" ? "Latest entries from the audit log" : "Your own submission statuses and scores"}
+          {isTechnicalAdmin ? "Latest entries from the audit log" : role === "student" ? "Your own submission statuses and scores" : "Assigned provisional and flagged submissions"}
         </div>
       </PopoverContent>
     </Popover>

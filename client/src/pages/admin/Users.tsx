@@ -1,6 +1,6 @@
 /**
  * Users.tsx - Admin Institutional User Directory & Role Management.
- * Manages students, Proctors, and system administrators with granular RBAC permissions.
+ * Manages students, Proctors, EDP personnel, Deans, and Program Chairs with granular RBAC permissions.
  */
 import AppShell from "@/components/saras/AppShell";
 import { adminApi } from "@/api/services";
@@ -27,23 +27,22 @@ import {
   ShieldCheck,
   GraduationCap,
   BookOpen,
-  User,
-  Users as UsersIcon,
-  CheckCircle2,
   Download,
   Upload,
 } from "lucide-react";
+
+type UserRole = "student" | "proctor" | "edp" | "admin" | "dean" | "program_chair";
 
 interface UserRecord {
   id: number;
   name: string;
   email: string;
   student_id?: string | null;
-  role: "student" | "proctor" | "admin";
+  role: UserRole;
   created_at: string;
 }
 
-const ROLE_CONFIG: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
+const ROLE_CONFIG: Record<UserRole, { label: string; color: string; icon: React.ReactNode }> = {
   student: {
     label: "Student",
     color: "bg-[#2A4AA8]/10 text-[#2A4AA8]",
@@ -54,10 +53,25 @@ const ROLE_CONFIG: Record<string, { label: string; color: string; icon: React.Re
     color: "bg-[#0A6B0A]/10 text-[#0A6B0A]",
     icon: <BookOpen size={13} />,
   },
-  admin: {
-    label: "Administrator",
+  edp: {
+    label: "EDP Personnel",
     color: "bg-amber-100 text-amber-800",
     icon: <ShieldCheck size={13} />,
+  },
+  admin: {
+    label: "EDP Admin",
+    color: "bg-amber-100 text-amber-800",
+    icon: <ShieldCheck size={13} />,
+  },
+  dean: {
+    label: "College Dean",
+    color: "bg-[#1E3576]/10 text-[#1E3576]",
+    icon: <BookOpen size={13} />,
+  },
+  program_chair: {
+    label: "Program Chair",
+    color: "bg-[#1E3576]/10 text-[#1E3576]",
+    icon: <BookOpen size={13} />,
   },
 };
 
@@ -65,7 +79,7 @@ interface FormState {
   name: string;
   email: string;
   student_id?: string;
-  role: "student" | "proctor" | "admin";
+  role: UserRole;
   password: string;
 }
 
@@ -180,7 +194,8 @@ export default function AdminUsers() {
         '2022-01438,"Frenzel RG T. Ferrer",fferrer@smccnasipit.edu.ph,student,student123',
         '2022-01439,"Juan Dela Cruz",jdelacruz@smccnasipit.edu.ph,student,student123',
         ',"Prof. Rowena Dela Cruz",rdelacruz@smccnasipit.edu.ph,proctor,faculty123',
-        ',"SARAS Administrator",admin@smccnasipit.edu.ph,admin,admin123',
+        ',"EDP Operations",edp@smccnasipit.edu.ph,edp,admin123',
+        ',"Program Chair",chair@smccnasipit.edu.ph,program_chair,chair123',
       ].join("\r\n");
       await downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8;" }), "saras_user_accounts_template.csv");
       toast.success("CSV template downloaded.");
@@ -221,7 +236,19 @@ export default function AdminUsers() {
           headers.forEach((h, idx) => { row[h] = values[idx] || ""; });
           const name = row.name || row.fullname || "";
           const email = row.email || "";
-          const role = (row.role === "proctor" || row.role === "faculty") ? "proctor" : row.role === "admin" ? "admin" : "student";
+          const rawRole = (row.role || "").toLowerCase();
+          const role: UserRole =
+            rawRole === "proctor" || rawRole === "faculty"
+              ? "proctor"
+              : rawRole === "edp"
+                ? "edp"
+                : rawRole === "admin"
+                  ? "admin"
+                  : rawRole === "dean"
+                    ? "dean"
+                    : rawRole === "program_chair" || rawRole === "chair"
+                      ? "program_chair"
+                      : "student";
           const studentId = row.student_id || row.studentid || row.student_id_no || null;
           if (name && email) {
             newAccounts.push({
@@ -229,7 +256,7 @@ export default function AdminUsers() {
               name,
               email,
               student_id: role === "student" ? studentId : null,
-              role: role as any,
+              role,
               created_at: new Date().toISOString(),
             });
           }
@@ -270,7 +297,11 @@ export default function AdminUsers() {
       u.name.toLowerCase().includes(search.toLowerCase()) ||
       u.email.toLowerCase().includes(search.toLowerCase()) ||
       (u.student_id ? u.student_id.toLowerCase().includes(search.toLowerCase()) : false);
-    const matchRole = roleFilter === "all" || u.role === roleFilter;
+    const matchRole =
+      roleFilter === "all" ||
+      (roleFilter === "edp" && (u.role === "edp" || u.role === "admin")) ||
+      (roleFilter === "oversight" && (u.role === "dean" || u.role === "program_chair")) ||
+      u.role === roleFilter;
     return matchSearch && matchRole;
   });
 
@@ -278,7 +309,8 @@ export default function AdminUsers() {
     all: users.length,
     student: users.filter(u => u.role === "student").length,
     proctor: users.filter(u => u.role === "proctor").length,
-    admin: users.filter(u => u.role === "admin").length,
+    edp: users.filter(u => u.role === "edp" || u.role === "admin").length,
+    oversight: users.filter(u => u.role === "dean" || u.role === "program_chair").length,
   };
 
   return (
@@ -297,7 +329,7 @@ export default function AdminUsers() {
               </span>
             </div>
             <p className="mt-1 text-xs text-white/75">
-              Manage student, proctor, and administrator accounts.
+              Manage student, Proctor, EDP personnel, and Dean / Program Chair accounts.
             </p>
           </div>
 
@@ -342,20 +374,28 @@ export default function AdminUsers() {
 
         {/* Filter Controls Row */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="grid grid-cols-2 sm:inline-flex rounded-xl border border-[#E4E7EE] bg-white p-1 shadow-xs w-full sm:w-auto">
-            {(["all", "student", "proctor", "admin"] as const).map(r => (
+          <div className="flex flex-wrap rounded-xl border border-[#E4E7EE] bg-white p-1 shadow-xs w-full sm:w-auto gap-1">
+            {(
+              [
+                { id: "all", label: "All" },
+                { id: "student", label: "Students" },
+                { id: "proctor", label: "Proctors" },
+                { id: "edp", label: "EDP" },
+                { id: "oversight", label: "Deans / Chairs" },
+              ] as const
+            ).map(r => (
               <button
-                key={r}
-                onClick={() => setRoleFilter(r)}
-                className={`flex min-h-[40px] items-center justify-center rounded-lg px-3 py-1.5 text-xs font-semibold capitalize transition-colors ${
-                  roleFilter === r
+                key={r.id}
+                onClick={() => setRoleFilter(r.id)}
+                className={`flex min-h-[40px] items-center justify-center rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  roleFilter === r.id
                     ? "bg-[#2A4AA8] text-white shadow-xs"
                     : "text-[#64748B] hover:text-[#1D2433]"
                 }`}
               >
-                <span>{r === "all" ? "All" : r}</span>
+                <span>{r.label}</span>
                 <span className="ml-1.5 font-mono text-xs tabular-nums opacity-80">
-                  ({counts[r]})
+                  ({counts[r.id]})
                 </span>
               </button>
             ))}
@@ -517,7 +557,10 @@ export default function AdminUsers() {
                 >
                   <option value="student">Student</option>
                   <option value="proctor">Proctor</option>
-                  <option value="admin">Administrator</option>
+                  <option value="edp">EDP Personnel</option>
+                  <option value="admin">EDP Administrator</option>
+                  <option value="program_chair">Program Chair</option>
+                  <option value="dean">College Dean</option>
                 </select>
               </div>
               {form.role === "student" && (

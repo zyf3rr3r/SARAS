@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\Storage;
 
 class EvaluationOrchestratorService
 {
-    public const PARSER_VERSION = 'saras-orchestrator-1.0';
+    public const PARSER_VERSION = 'saras-orchestrator-1.1';
 
     protected array $lastTelemetry = [];
 
@@ -80,6 +80,7 @@ class EvaluationOrchestratorService
         $this->broadcastStatus($submission);
 
         $startPersist = microtime(true);
+        $previousChecks = DeterministicCheck::where('submission_id', $submission->id)->orderBy('id')->get()->toArray();
         DeterministicCheck::where('submission_id', $submission->id)->delete();
         $this->lastTelemetry['persistence_ms'] = ($this->lastTelemetry['persistence_ms'] ?? 0.0) + round((microtime(true) - $startPersist) * 1000.0, 2);
 
@@ -133,6 +134,8 @@ class EvaluationOrchestratorService
             'action'        => 'run_checks',
             'resource_type' => 'Submission',
             'resource_id'   => $submission->id,
+            'old_values'    => !empty($previousChecks) ? ['deterministic_checks' => $previousChecks] : null,
+            'new_values'    => ['deterministic_checks_count' => count($results)],
         ]);
 
         $this->lastTelemetry['deterministic_ms'] = round((microtime(true) - $startDetPhase) * 1000.0, 2);
@@ -247,6 +250,7 @@ class EvaluationOrchestratorService
     {
         $checks = DeterministicCheck::where('submission_id', $submission->id)->orderBy('id')->get();
         $totals = $this->computeTotalsFromChecks($checks);
+        \App\Support\ItemizedScores::syncFromDeterministicChecks($submission);
 
         $existingFinal = FinalScore::where('submission_id', $submission->id)->first();
         if ($existingFinal && in_array($existingFinal->status, ['confirmed', 'overridden'], true)) {
@@ -261,6 +265,8 @@ class EvaluationOrchestratorService
         FinalScore::updateOrCreate(
             ['submission_id' => $submission->id],
             [
+                'rubric_id'         => $submission->rubric_id,
+                'rubric_version'    => $submission->rubric_version ?? 1,
                 'awarded_points'    => $totals['awarded_points'],
                 'max_points'        => $totals['max_points'],
                 'unresolved_points' => $totals['unresolved_points'],
@@ -357,6 +363,7 @@ class EvaluationOrchestratorService
                 'spreadsheet' => $this->parser->parseXlsx($primaryFilePath),
                 'programming' => $this->parser->parseCode($primaryFilePath),
                 'database'    => $this->parser->parseSql($primaryFilePath),
+                'web_development' => $this->parser->parseWebProjectFiles($this->resolveSubmissionFilePaths($submission)),
                 default       => [],
             };
             $this->lastTelemetry['extraction_ms'] = ($this->lastTelemetry['extraction_ms'] ?? 0.0) + round((microtime(true) - $startExtract) * 1000.0, 2);
@@ -502,7 +509,7 @@ class EvaluationOrchestratorService
             ];
         }
 
-        if (isset($ruleConfig['expected_status'])) {
+        if ($submission->skill_area !== 'web_development' && isset($ruleConfig['expected_status'])) {
             $status = strtoupper((string) $ruleConfig['expected_status']);
             if ($status === 'MET') {
                 return [
@@ -565,6 +572,20 @@ class EvaluationOrchestratorService
             }
         }
 
+        if ($submission->skill_area === 'web_development') {
+            $webOutcome = $this->evaluateWebCriterionRule(
+                $criterion,
+                $checkKind,
+                $maxPoints,
+                $parsedData,
+                $ruleConfig,
+                $this->resolveSubmissionFilePaths($submission)
+            );
+            if ($webOutcome !== null) {
+                return $webOutcome;
+            }
+        }
+
         if ($checkKind === 'test_cases' || ($submission->skill_area === 'programming' && $criterion->testCases->isNotEmpty())) {
             $sourceCode = (string) ($parsedData['content'] ?? file_get_contents($filePath));
             $language = $submission->exam?->skills?->firstWhere('skill_type', 'programming')?->programming_language
@@ -612,6 +633,103 @@ class EvaluationOrchestratorService
             'details'           => [
                 'criterion' => $criterion->criteria,
                 'message'   => "{$criterion->criteria}: no deterministic rule matcher configured; awaiting faculty review",
+            ],
+        ];
+    }
+
+    protected function evaluateWebCriterionRule(
+        RubricCriterion $criterion,
+        string $checkKind,
+        float $maxPoints,
+        array $parsedData,
+        array $ruleConfig = [],
+        array $filePaths = []
+    ): ?array {
+        $manifest = $parsedData['manifest'] ?? [];
+        $html = $parsedData['html'] ?? [];
+        $css = $parsedData['css'] ?? [];
+        $js = $parsedData['js'] ?? [];
+        $php = $parsedData['php'] ?? [];
+        $sql = $parsedData['sql'] ?? [];
+
+        [$met, $evidence] = match ($checkKind) {
+            'frontend_structure' => [
+                (!empty($manifest['html']) || !empty($manifest['php']))
+                    && !empty($html['has_semantic'])
+                    && (!empty($html['has_form']) || !empty($html['has_inputs'])),
+                'HTML or PHP page with semantic layout and form controls',
+            ],
+            'styling_and_layout' => [
+                !empty($manifest['css']) && !empty($css['has_responsive']),
+                'CSS file with a responsive media query',
+            ],
+            'client_interactivity' => [
+                !empty($manifest['js']) && !empty($js['has_events']),
+                'JavaScript file with an event handler',
+            ],
+            'backend_processing' => [
+                !empty($manifest['php']) && !empty($php['syntax_valid']) && !empty($php['handles_request']),
+                'PHP file with valid syntax and request handling',
+            ],
+            'database_integration' => [
+                !empty($manifest['sql']) && !empty($sql['tables_created']) && !empty($php['db_operations']),
+                'SQL table definition and PHP database operation',
+            ],
+            default => [null, null],
+        };
+
+        if ($met === null) {
+            return null;
+        }
+
+        if ($met && in_array($checkKind, ['backend_processing', 'database_integration'], true)) {
+            $tests = $ruleConfig['runtime_tests'] ?? [];
+            if ($tests === []) {
+                return [
+                    'evaluation_status' => 'NEEDS_REVIEW',
+                    'score' => null,
+                    'details' => [
+                        'criterion' => $criterion->criteria,
+                        'message' => "{$evidence} found in submitted files. Request and database behavior still need review.",
+                        'manifest' => $manifest,
+                    ],
+                ];
+            }
+
+            $runtime = app(WebProjectRuntimeService::class)->run($filePaths, $tests);
+            if (!$runtime['available']) {
+                return [
+                    'evaluation_status' => 'ERROR',
+                    'score' => null,
+                    'details' => [
+                        'criterion' => $criterion->criteria,
+                        'message' => $runtime['error'],
+                        'manifest' => $manifest,
+                    ],
+                ];
+            }
+
+            $passed = count(array_filter($runtime['tests'], fn ($test) => ($test['passed'] ?? false) === true));
+            $total = count($runtime['tests']);
+            return [
+                'evaluation_status' => $passed === $total ? 'MET' : ($passed > 0 ? 'PARTIAL' : 'NOT_MET'),
+                'score' => round($maxPoints * $passed / $total, 2),
+                'details' => [
+                    'criterion' => $criterion->criteria,
+                    'message' => "{$passed}/{$total} isolated PHP request tests passed.",
+                    'tests' => $runtime['tests'],
+                    'manifest' => $manifest,
+                ],
+            ];
+        }
+
+        return [
+            'evaluation_status' => $met ? 'MET' : 'NOT_MET',
+            'score' => $met ? $maxPoints : 0.0,
+            'details' => [
+                'criterion' => $criterion->criteria,
+                'message' => $met ? "{$evidence} found in submitted files (source check only)." : "{$evidence} not found in submitted files.",
+                'manifest' => $manifest,
             ],
         ];
     }
@@ -1896,29 +2014,55 @@ class EvaluationOrchestratorService
 
     public function getRubricCriteria(Submission $submission): Collection
     {
-        $rubric = Rubric::where('exam_id', $submission->exam_id)
-            ->whereHas('criteria', function ($q) use ($submission) {
-                $q->where('skill_type', $submission->skill_area);
-            })
-            ->with(['criteria' => function ($q) use ($submission) {
-                $q->where('skill_type', $submission->skill_area)
-                    ->orderBy('sort_order')
-                    ->orderBy('id')
-                    ->with('testCases');
-            }])
-            ->latest()
-            ->first();
-
-        if (!$rubric) {
-            $rubric = Rubric::where('exam_id', $submission->exam_id)
+        $rubric = null;
+        if ($submission->rubric_id) {
+            $rubric = Rubric::whereKey($submission->rubric_id)
+                ->whereIn('status', ['approved', 'legacy'])
                 ->with(['criteria' => function ($q) use ($submission) {
                     $q->where('skill_type', $submission->skill_area)
                         ->orderBy('sort_order')
                         ->orderBy('id')
                         ->with('testCases');
                 }])
-                ->latest()
                 ->first();
+        }
+
+        if (!$rubric) {
+            $rubric = Rubric::where('exam_id', $submission->exam_id)
+                ->whereIn('status', ['approved', 'legacy'])
+                ->whereHas('criteria', function ($q) use ($submission) {
+                    $q->where('skill_type', $submission->skill_area);
+                })
+                ->with(['criteria' => function ($q) use ($submission) {
+                    $q->where('skill_type', $submission->skill_area)
+                        ->orderBy('sort_order')
+                        ->orderBy('id')
+                        ->with('testCases');
+                }])
+                ->orderByDesc('version')
+                ->latest('id')
+                ->first();
+        }
+
+        if (!$rubric) {
+            $rubric = Rubric::where('exam_id', $submission->exam_id)
+                ->whereIn('status', ['approved', 'legacy'])
+                ->with(['criteria' => function ($q) use ($submission) {
+                    $q->where('skill_type', $submission->skill_area)
+                        ->orderBy('sort_order')
+                        ->orderBy('id')
+                        ->with('testCases');
+                }])
+                ->orderByDesc('version')
+                ->latest('id')
+                ->first();
+        }
+
+        if ($rubric && $submission->exists && (!$submission->rubric_id || !$submission->rubric_version)) {
+            $submission->update([
+                'rubric_id'      => $rubric->id,
+                'rubric_version' => $rubric->version ?? 1,
+            ]);
         }
 
         return $rubric ? $rubric->criteria : collect();

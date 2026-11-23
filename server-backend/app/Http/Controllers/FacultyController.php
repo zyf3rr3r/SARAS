@@ -2,21 +2,22 @@
 namespace App\Http\Controllers;
 
 use App\Events\GradingStatusUpdated;
-use App\Models\Submission;
-use App\Models\FinalScore;
 use App\Models\AuditLog;
-use App\Models\RubricCriterion;
+use App\Models\FinalScore;
+use App\Models\ScoreAdjustmentHistory;
+use App\Models\Submission;
+use App\Services\CriterionScoringService;
+use App\Support\ItemizedScores;
 use App\Support\ProctorAccess;
-use App\Support\ScoreEditRemark;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 class FacultyController extends Controller
 {
     public function reviewQueue(Request $request)
     {
         $query = ProctorAccess::submissionsFor(auth('api')->user())
-            ->with('student', 'exam', 'aiAssessment', 'finalScore')
+            ->with('student', 'exam.revalidaCycle', 'aiAssessment', 'finalScore', 'criterionScores')
+            ->withCount('scoreAdjustments')
             ->whereIn('status', [
                 'submitted',
                 'queued',
@@ -60,23 +61,73 @@ class FacultyController extends Controller
 
     public function getReview($id)
     {
-        $submission = Submission::with('student', 'exam', 'files', 'deterministicChecks', 'aiAssessment', 'finalScore')->findOrFail($id);
+        $submission = Submission::with(
+            'student',
+            'exam.revalidaCycle',
+            'exam.department',
+            'exam.program',
+            'exam.course',
+            'files',
+            'deterministicChecks',
+            'aiAssessment',
+            'finalScore'
+        )->findOrFail($id);
         ProctorAccess::requireSubmission(auth('api')->user(), $submission);
-        return response()->json($submission);
+
+        $itemized = ItemizedScores::formatForSubmission($submission);
+        $payload = $submission->toArray();
+        $payload['itemized_scoring'] = $itemized;
+        $payload['criterion_scores'] = $itemized['criteria'];
+
+        return response()->json($payload);
     }
 
     public function scoreHistory(Request $request, $id)
     {
-        abort_unless(in_array(auth('api')->user()?->role, ['proctor', 'admin'], true), 403);
+        $user = auth('api')->user();
+        abort_unless(
+            $user && (ProctorAccess::isProctor($user) || ProctorAccess::isOversightRole($user) || ProctorAccess::isAdministrator($user)),
+            403
+        );
         $submission = Submission::findOrFail($id);
-        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
+        ProctorAccess::requireSubmission($user, $submission);
         $page = max(1, (int) $request->query('page', 1));
         $perPage = 20;
 
-        $entries = AuditLog::with('user:id,name,role')
+        $adjustments = ScoreAdjustmentHistory::with('evaluator:id,name,role')
+            ->where('submission_id', $submission->id)
+            ->orderBy('created_at')
+            ->orderBy('id')
+            ->get()
+            ->map(function (ScoreAdjustmentHistory $adj) {
+                $actor = $adj->evaluator
+                    ? ['id' => $adj->evaluator->id, 'name' => $adj->evaluator->name, 'role' => $adj->evaluator->role]
+                    : null;
+                return [
+                    'id'                  => $adj->id,
+                    'criterion_id'        => $adj->rubric_criterion_id ?? $adj->submission_criterion_score_id,
+                    'criterion_code'      => $adj->criterion_code,
+                    'criterion_name'      => $adj->criterion_name,
+                    'previous_score'      => $adj->previous_score,
+                    'old_score'           => $adj->previous_score,
+                    'new_score'           => $adj->new_score,
+                    'max_points'          => $adj->max_points,
+                    'justification'       => $adj->justification,
+                    'remark'              => $adj->justification,
+                    'supporting_evidence' => $adj->supporting_evidence,
+                    'evaluator'           => $actor,
+                    'actor'               => $actor,
+                    'timestamp'           => $adj->created_at?->toISOString(),
+                    'created_at'          => $adj->created_at,
+                ];
+            });
+
+        // Include any legacy AuditLog score changes not already backed by ScoreAdjustmentHistory
+        $legacyLogs = AuditLog::with('user:id,name,role')
             ->where('resource_type', 'Submission')
             ->where('resource_id', $submission->id)
             ->whereIn('action', ['proctor_validation', 'proctor_review_update', 'confirm_score'])
+            ->whereNull('criterion_id')
             ->orderBy('created_at')
             ->orderBy('id')
             ->get()
@@ -85,116 +136,167 @@ class FacultyController extends Controller
                 $new = $log->new_values['final_score'] ?? null;
                 return $new !== null && ($old === null || round((float) $old, 2) !== round((float) $new, 2));
             })
-            ->values();
+            ->map(function (AuditLog $log) {
+                $actor = $log->user
+                    ? ['id' => $log->user->id, 'name' => $log->user->name, 'role' => $log->user->role]
+                    : null;
+                return [
+                    'id'                  => $log->id,
+                    'criterion_id'        => $log->criterion_id,
+                    'criterion_code'      => null,
+                    'criterion_name'      => null,
+                    'previous_score'      => $log->old_values['final_score'] ?? null,
+                    'old_score'           => $log->old_values['final_score'] ?? null,
+                    'new_score'           => $log->new_values['final_score'],
+                    'max_points'          => $log->new_values['max_points'] ?? null,
+                    'justification'       => $log->remark,
+                    'remark'              => $log->remark,
+                    'supporting_evidence' => $log->supporting_evidence,
+                    'evaluator'           => $actor,
+                    'actor'               => $actor,
+                    'timestamp'           => $log->created_at?->toISOString(),
+                    'created_at'          => $log->created_at,
+                ];
+            });
 
-        $data = $entries->forPage($page, $perPage)->map(function (AuditLog $log) {
-            return [
-                'id' => $log->id,
-                'old_score' => $log->old_values['final_score'] ?? null,
-                'new_score' => $log->new_values['final_score'],
-                'remark' => $log->remark,
-                'actor' => $log->user ? ['id' => $log->user->id, 'name' => $log->user->name, 'role' => $log->user->role] : null,
-                'created_at' => $log->created_at,
-            ];
-        })->values();
+        $entries = $adjustments->concat($legacyLogs)->values();
+        $data = $entries->forPage($page, $perPage)->values();
 
         return response()->json([
-            'data' => $data,
+            'data'         => $data,
             'current_page' => $page,
-            'per_page' => $perPage,
-            'total' => $entries->count(),
-            'last_page' => max(1, (int) ceil($entries->count() / $perPage)),
+            'per_page'     => $perPage,
+            'total'        => $entries->count(),
+            'last_page'    => max(1, (int) ceil($entries->count() / $perPage)),
         ]);
     }
 
-    public function submitReview(Request $request, $id)
+    public function allScoreAdjustments(Request $request)
     {
-        abort_unless(in_array(auth('api')->user()?->role, ['proctor', 'admin'], true), 403, 'Only Proctor Evaluators or Administrators can confirm academic scores.');
+        $user = auth('api')->user();
+        abort_unless(
+            $user && (ProctorAccess::isProctor($user) || ProctorAccess::isOversightRole($user) || ProctorAccess::isAdministrator($user)),
+            403
+        );
+
+        $allowedSubmissions = ProctorAccess::submissionsFor($user);
+
+        if ($request->filled('school_year_id')) {
+            $allowedSubmissions->whereHas('exam', function ($q) use ($request) {
+                $q->where('revalida_cycle_id', $request->school_year_id);
+            });
+        }
+
+        $submissionIds = $allowedSubmissions->pluck('id');
+
+        $page = max(1, (int) $request->query('page', 1));
+        $perPage = max(1, min(100, (int) $request->query('per_page', 20)));
+
+        $query = ScoreAdjustmentHistory::with([
+            'evaluator:id,name,role,email',
+            'submission.student:id,name,student_id,email',
+            'submission.exam.revalidaCycle:id,school_year_label,status,description'
+        ])
+            ->whereIn('submission_id', $submissionIds)
+            ->latest('created_at')
+            ->latest('id');
+
+        $paginator = $query->paginate($perPage, ['*'], 'page', $page);
+
+        $data = collect($paginator->items())->map(function (ScoreAdjustmentHistory $adj) {
+            $actor = $adj->evaluator
+                ? [
+                    'id'    => $adj->evaluator->id,
+                    'name'  => $adj->evaluator->name,
+                    'role'  => $adj->evaluator->role,
+                    'email' => $adj->evaluator->email,
+                ]
+                : null;
+
+            $student = $adj->submission?->student
+                ? [
+                    'id'         => $adj->submission->student->id,
+                    'name'       => $adj->submission->student->name,
+                    'student_id' => $adj->submission->student->student_id,
+                    'email'      => $adj->submission->student->email,
+                ]
+                : null;
+
+            $exam = $adj->submission?->exam
+                ? [
+                    'id'             => $adj->submission->exam->id,
+                    'title'          => $adj->submission->exam->title,
+                    'revalida_cycle' => $adj->submission->exam->revalidaCycle?->school_year_label,
+                ]
+                : null;
+
+            return [
+                'id'                  => $adj->id,
+                'submission_id'       => $adj->submission_id,
+                'skill_area'          => $adj->submission?->skill_area,
+                'student'             => $student,
+                'exam'                => $exam,
+                'criterion_id'        => $adj->rubric_criterion_id ?? $adj->submission_criterion_score_id,
+                'criterion_code'      => $adj->criterion_code,
+                'criterion_name'      => $adj->criterion_name,
+                'previous_score'      => $adj->previous_score,
+                'old_score'           => $adj->previous_score,
+                'new_score'           => $adj->new_score,
+                'max_points'          => $adj->max_points,
+                'justification'       => $adj->justification,
+                'remark'              => $adj->justification,
+                'supporting_evidence' => $adj->supporting_evidence,
+                'evaluator'           => $actor,
+                'actor'               => $actor,
+                'timestamp'           => $adj->created_at?->toISOString(),
+                'created_at'          => $adj->created_at,
+            ];
+        });
+
+        return response()->json([
+            'data'         => $data,
+            'current_page' => $paginator->currentPage(),
+            'per_page'     => $paginator->perPage(),
+            'total'        => $paginator->total(),
+            'last_page'    => $paginator->lastPage(),
+        ]);
+    }
+
+    public function submitReview(Request $request, $id, CriterionScoringService $criterionScoring)
+    {
+        $user = auth('api')->user();
+        abort_unless(
+            $user && ProctorAccess::canAwardGrades($user),
+            403,
+            'Only authorized Proctor Evaluators can confirm or award academic scores. EDP personnel and oversight roles cannot independently award grades.'
+        );
 
         $submission = Submission::findOrFail($id);
-        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
-        $request->validate(['remark' => 'nullable|string|max:2000']);
+        ProctorAccess::requireSubmission($user, $submission);
+        $request->validate([
+            'remark'              => 'nullable|string|max:2000',
+            'justification'       => 'nullable|string|max:2000',
+            'supporting_evidence' => 'nullable',
+            'criteria_scores'     => 'nullable|array',
+            'criterion_scores'    => 'nullable|array',
+        ]);
 
-        $score = $request->input('proctor_score', $request->input('faculty_score'));
-        $feedback = $request->input('proctor_feedback', $request->input('feedback', $request->input('faculty_feedback')));
-        abort_if(is_null($score) || !is_numeric($score) || $score < 0 || $score > 100, 422, 'A valid proctor score between 0 and 100 is required.');
-
-        $hasMissingRubricCheck = $submission->deterministicChecks()->where('criterion_code', 'RUBRIC-MISSING')->exists();
-        abort_if($hasMissingRubricCheck, 422, 'Cannot confirm evaluation: this submission was evaluated without approved rubric criteria and must be re-evaluated against a valid rubric.');
-
-        if (!$submission->files()->exists()) {
-            abort(422, 'Cannot confirm evaluation: this competency has no submitted assessment file.');
+        if (!$request->has('criteria_scores') && !$request->has('criterion_scores')) {
+            $score = $request->input('proctor_score', $request->input('faculty_score'));
+            abort_if(
+                is_null($score) || !is_numeric($score) || $score < 0 || $score > 100,
+                422,
+                'A valid proctor score or itemized criteria_scores payload is required.'
+            );
         }
 
-        $hasRubricCriteria = RubricCriterion::whereHas('rubric', fn($q) => $q->where('exam_id', $submission->exam_id))
-            ->where('skill_type', $submission->skill_area)
-            ->exists();
-        if (!$hasRubricCriteria) {
-            abort(422, 'Cannot confirm evaluation: mandatory rubric criteria are not configured for this examination competency.');
-        }
-
-        $finalScore = DB::transaction(function () use ($request, $submission, $id, $score, $feedback) {
-            $finalScore = FinalScore::where('submission_id', $id)->lockForUpdate()->firstOrFail();
-            if ((float) ($finalScore->max_points ?? 0.0) > 0.0 && (float) $score > (float) $finalScore->max_points) {
-                abort(422, "The score cannot exceed the rubric maximum of {$finalScore->max_points} points.");
-            }
-            $hasUnresolved = (float) ($finalScore->unresolved_points ?? 0.0) > 0.0;
-            if ($hasUnresolved && trim((string) $request->input('remark', '')) === '') {
-                abort(422, 'A remark is required when adjudicating unresolved evaluation criteria.');
-            }
-            $remark = ScoreEditRemark::validate($finalScore, $score, $request->input('remark'));
-            $oldValues = $finalScore->only([
-                'awarded_points', 'max_points', 'unresolved_points',
-                'proctor_score', 'faculty_score', 'final_score', 'percentage_score',
-                'proctor_feedback', 'faculty_feedback', 'reviewed_by', 'status',
-                'confirmed_at', 'is_released', 'released_at', 'released_by',
-            ]);
-
-            $maxPts = (float) ($finalScore->max_points ?? 0.0);
-            $awardedPts = ($maxPts > 0.0 && (float) $score <= $maxPts)
-                ? (float) $score
-                : $finalScore->awarded_points;
-            $percentage = ($maxPts > 0.0 && $awardedPts !== null)
-                ? round(((float) $awardedPts / $maxPts) * 100.0, 2)
-                : (float) $score;
-
-            $finalScore->update([
-                'awarded_points'    => $awardedPts,
-                'unresolved_points' => 0.0,
-                'proctor_score'     => $score,
-                'faculty_score'     => $score,
-                'final_score'       => $score,
-                'percentage_score'  => $percentage,
-                'proctor_feedback'  => $feedback,
-                'faculty_feedback'  => $feedback,
-                'reviewed_by'       => auth('api')->id(),
-                'status'            => 'confirmed',
-                'confirmed_at'      => now(),
-                'is_released'       => false,
-                'released_at'       => null,
-                'released_by'       => null,
-            ]);
-            $submission->update(['status' => 'graded']);
-
-            AuditLog::create([
-                'user_id' => auth('api')->id(),
-                'action' => 'proctor_validation',
-                'resource_type' => 'Submission',
-                'resource_id' => $submission->id,
-                'old_values' => $oldValues,
-                'new_values' => $finalScore->fresh()->only([
-                    'awarded_points', 'max_points', 'unresolved_points',
-                    'proctor_score', 'faculty_score', 'final_score', 'percentage_score',
-                    'proctor_feedback', 'faculty_feedback', 'reviewed_by', 'status',
-                    'confirmed_at', 'is_released', 'released_at', 'released_by',
-                ]),
-                'remark' => $remark,
-                'ip_address' => $request->ip(),
-                'user_agent' => $request->userAgent(),
-            ]);
-
-            return $finalScore->fresh();
-        });
+        $finalScore = $criterionScoring->adjudicateSubmission(
+            $submission,
+            $request,
+            (int) $user->id,
+            'proctor_validation',
+            false
+        );
 
         try {
             event(new GradingStatusUpdated($submission));
@@ -203,98 +305,45 @@ class FacultyController extends Controller
         }
 
         return response()->json([
-            'message' => 'Proctor score confirmed. The result has not been released.',
-            'final_score' => $finalScore,
+            'message'          => 'Proctor score confirmed. The result has not been released.',
+            'final_score'      => $finalScore,
+            'itemized_scoring' => ItemizedScores::formatForSubmission($submission->fresh()),
         ]);
     }
 
-    public function updateReview(Request $request, $id)
+    public function updateReview(Request $request, $id, CriterionScoringService $criterionScoring)
     {
-        abort_unless(in_array(auth('api')->user()?->role, ['proctor', 'admin'], true), 403, 'Only Proctor Evaluators or Administrators can override academic scores.');
+        $user = auth('api')->user();
+        abort_unless(
+            $user && ProctorAccess::canAwardGrades($user),
+            403,
+            'Only authorized Proctor Evaluators can override academic scores. EDP personnel and oversight roles cannot independently award grades.'
+        );
 
         $submission = Submission::findOrFail($id);
-        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
-        $request->validate(['remark' => 'nullable|string|max:2000']);
+        ProctorAccess::requireSubmission($user, $submission);
+        $request->validate([
+            'remark'              => 'nullable|string|max:2000',
+            'justification'       => 'nullable|string|max:2000',
+            'supporting_evidence' => 'nullable',
+            'criteria_scores'     => 'nullable|array',
+            'criterion_scores'    => 'nullable|array',
+        ]);
 
         $score = $request->input('proctor_score', $request->input('faculty_score'));
-        $feedback = $request->input('proctor_feedback', $request->input('faculty_feedback', $request->input('feedback')));
+        abort_if(
+            !$request->has('criteria_scores') && !$request->has('criterion_scores') && !is_null($score) && (!is_numeric($score) || $score < 0 || $score > 100),
+            422,
+            'A valid proctor score between 0 and 100 is required.'
+        );
 
-        abort_if(!is_null($score) && (!is_numeric($score) || $score < 0 || $score > 100), 422, 'A valid proctor score between 0 and 100 is required.');
-
-        $hasMissingRubricCheck = $submission->deterministicChecks()->where('criterion_code', 'RUBRIC-MISSING')->exists();
-        abort_if($hasMissingRubricCheck, 422, 'Cannot confirm evaluation: this submission was evaluated without approved rubric criteria and must be re-evaluated against a valid rubric.');
-
-        if ($submission->deterministicChecks()->exists() && !$submission->files()->exists()) {
-            abort(422, 'Cannot confirm evaluation: this competency has no submitted assessment file.');
-        }
-
-        $hasRubricCriteria = RubricCriterion::whereHas('rubric', fn($q) => $q->where('exam_id', $submission->exam_id))
-            ->where('skill_type', $submission->skill_area)
-            ->exists();
-        if ($submission->deterministicChecks()->exists() && !$hasRubricCriteria) {
-            abort(422, 'Cannot confirm evaluation: mandatory rubric criteria are not configured for this examination competency.');
-        }
-
-        $finalScore = DB::transaction(function () use ($request, $submission, $id, $score, $feedback) {
-            $finalScore = FinalScore::where('submission_id', $id)->lockForUpdate()->firstOrFail();
-            $hasUnresolved = (float) ($finalScore->unresolved_points ?? 0.0) > 0.0;
-            if ($hasUnresolved && trim((string) $request->input('remark', '')) === '') {
-                abort(422, 'A remark is required when adjudicating unresolved evaluation criteria.');
-            }
-            $remark = ScoreEditRemark::validate($finalScore, $score, $request->input('remark'));
-            $oldValues = $finalScore->only([
-                'awarded_points', 'max_points', 'unresolved_points',
-                'proctor_score', 'faculty_score', 'final_score', 'percentage_score',
-                'proctor_feedback', 'faculty_feedback', 'reviewed_by', 'status',
-                'confirmed_at', 'is_released', 'released_at', 'released_by',
-            ]);
-
-            $data = [
-                'reviewed_by' => auth('api')->id(),
-                'confirmed_at' => now(),
-                'is_released' => false,
-                'released_at' => null,
-                'released_by' => null,
-            ];
-            if (!is_null($score)) {
-                $maxPts = (float) ($finalScore->max_points ?? 0.0);
-                if ($maxPts > 0.0 && (float) $score <= $maxPts) {
-                    $data['awarded_points'] = (float) $score;
-                    $data['percentage_score'] = round(((float) $score / $maxPts) * 100.0, 2);
-                }
-                $data['unresolved_points'] = 0.0;
-                $data['proctor_score'] = $score;
-                $data['faculty_score'] = $score;
-                $data['final_score'] = $score;
-                $data['status'] = 'overridden';
-            }
-            if (!is_null($feedback)) {
-                $data['proctor_feedback'] = $feedback;
-                $data['faculty_feedback'] = $feedback;
-            }
-
-            $finalScore->update($data);
-            $submission->update(['status' => 'graded']);
-
-            AuditLog::create([
-                'user_id' => auth('api')->id(),
-                'action' => 'proctor_review_update',
-                'resource_type' => 'Submission',
-                'resource_id' => $submission->id,
-                'old_values' => $oldValues,
-                'new_values' => $finalScore->fresh()->only([
-                    'awarded_points', 'max_points', 'unresolved_points',
-                    'proctor_score', 'faculty_score', 'final_score', 'percentage_score',
-                    'proctor_feedback', 'faculty_feedback', 'reviewed_by', 'status',
-                    'confirmed_at', 'is_released', 'released_at', 'released_by',
-                ]),
-                'remark' => $remark,
-                'ip_address' => $request->ip(),
-                'user_agent' => $request->userAgent(),
-            ]);
-
-            return $finalScore->fresh();
-        });
+        $finalScore = $criterionScoring->adjudicateSubmission(
+            $submission,
+            $request,
+            (int) $user->id,
+            'proctor_review_update',
+            true
+        );
 
         return response()->json($finalScore);
     }

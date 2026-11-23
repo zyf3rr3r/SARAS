@@ -18,8 +18,10 @@ SARAS is built using a modern, scalable stack:
 ## 🚀 Features
 
 - **Role-Based Access Control**: Separate portals for Students, Faculty, and Administrators.
-- **Skill Assessment Areas**: Word Processing, Spreadsheets, Programming, and Databases.
+- **Skill Assessment Areas**: Word Processing, Spreadsheets, Programming, Databases, and Web Development.
 - **Deterministic Checks**: Automated parsing of DOCX, XLSX, and SQL files to verify structure, formulas, and queries.
+- **Web Development Checks**: Inspects submitted HTML, CSS, JavaScript, PHP, and SQL files for structural evidence. Backend and database criteria need proctor review unless the approved rubric includes PHP request tests run by the optional isolated runner. Source checks alone do not prove the project works.
+- **Rubric Approval**: New exams start as drafts with reviewable criteria for Web Development and Spreadsheet skills. An admin must approve rubric criteria for every enabled skill before activating the exam. Editing approved criteria returns the rubric to draft. Existing rubrics retain their grading behavior but need sign-off before an exam is activated again.
 - **AI-Assisted Evaluation**: Local LLM integration provides initial scoring, feedback, and rubric breakdown.
 - **Faculty Override**: All automated scores are provisional until reviewed and confirmed by faculty.
 - **Real-Time Tracking**: Students can track the progress of their submissions through the grading pipeline.

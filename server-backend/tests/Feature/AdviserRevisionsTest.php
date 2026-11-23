@@ -158,6 +158,23 @@ class AdviserRevisionsTest extends TestCase
             'task_description' => 'Word Processing task',
             'enabled' => true,
         ]);
+        $rubric = \App\Models\Rubric::create([
+            'exam_id'     => $exam->id,
+            'created_by'  => $proctor->id,
+            'name'        => 'Word Processing Rubric',
+            'status'      => 'approved',
+            'approved_by' => $proctor->id,
+            'approved_at' => now(),
+        ]);
+        \App\Models\RubricCriterion::create([
+            'rubric_id'      => $rubric->id,
+            'skill_type'     => 'word',
+            'criterion_code' => 'DOC-01',
+            'criteria'       => 'Document Formatting',
+            'description'    => 'Applies margins and styles',
+            'max_points'     => 100.0,
+            'eval_type'      => 'ai',
+        ]);
 
         StudentRevalidaAssignment::create([
             'student_id'        => $student->id,
@@ -180,6 +197,21 @@ class AdviserRevisionsTest extends TestCase
             'exam_id'    => $exam->id,
             'skill_area' => 'word',
             'status'     => 'graded',
+        ]);
+        \App\Models\SubmissionFile::create([
+            'submission_id' => $sub->id,
+            'file_type'     => 'docx',
+            'file_path'     => 'submissions/test.docx',
+            'original_name' => 'test.docx',
+            'file_size'     => 1024,
+        ]);
+        \App\Models\AiAssessment::create([
+            'submission_id' => $sub->id,
+            'model_used'    => 'qwen2.5-coder:7b',
+            'score'         => 88.0,
+            'feedback'      => 'Formatted well.',
+            'raw_response'  => ['criteria_scores' => [['criterion' => 'Document Formatting', 'points' => 88.0, 'max' => 100.0]]],
+            'assessed_at'   => now(),
         ]);
 
         $finalScore = FinalScore::create([

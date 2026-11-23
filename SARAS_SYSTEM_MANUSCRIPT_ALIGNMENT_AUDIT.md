@@ -1,5 +1,7 @@
 # SARAS System and Manuscript Alignment Audit
 
+> Scope update (2026-10-23): Web Development is now included at the user's direction. This historical audit's recommendations to remove it no longer apply; other findings require separate verification against current code.
+
 **Audit date:** 2026-10-10  
 **Repository state reviewed:** branch `main`, commit `fe7c472`, including the current modified and untracked working-tree files  
 **Scope:** React frontend, Laravel API, migrations, grading services/jobs, PDF templates, Docker deployment, tests, diagrams, and manuscript-facing ERD material  

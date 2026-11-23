@@ -105,7 +105,7 @@ export const ALL_SKILL_DOMAINS: Record<string, SkillDomainMeta> = {
     icon: Globe,
     desc: "HTML, CSS, JS, PHP, and MySQL app",
     accept: ".html,.htm,.css,.js,.php,.sql",
-    max: "50 MB",
+    max: "50 MB total, 2 MB per file",
     title: "Web Application (HTML, CSS, JS, PHP + MySQL)",
     instruction:
       "Upload your HTML, CSS, JS, PHP, and SQL project files directly.",

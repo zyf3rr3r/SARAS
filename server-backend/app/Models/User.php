@@ -24,6 +24,8 @@ class User extends Authenticatable implements JWTSubject
         'student_id',
         'password',
         'role',
+        'department_id',
+        'program_id',
     ];
 
     /**
@@ -68,6 +70,21 @@ class User extends Authenticatable implements JWTSubject
     public function activeAssessmentSessions()
     {
         return $this->hasMany(ActiveAssessmentSession::class, 'student_id');
+    }
+
+    public function department()
+    {
+        return $this->belongsTo(Department::class);
+    }
+
+    public function program()
+    {
+        return $this->belongsTo(Program::class);
+    }
+
+    public function accessScopes()
+    {
+        return $this->hasMany(UserAccessScope::class);
     }
 
     public function getJWTIdentifier()

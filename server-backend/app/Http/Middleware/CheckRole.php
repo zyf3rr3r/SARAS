@@ -8,11 +8,6 @@ use Symfony\Component\HttpFoundation\Response;
 
 class CheckRole
 {
-    /**
-     * Handle an incoming request.
-     *
-     * @param  \Closure(\Illuminate\Http\Request): (\Symfony\Component\HttpFoundation\Response)  $next
-     */
     public function handle(Request $request, Closure $next, string ...$roles): Response
     {
         $user = auth('api')->user();
@@ -21,8 +16,17 @@ class CheckRole
             return response()->json(['error' => 'Unauthorized'], 401);
         }
 
-        $normalize = fn (string $role) => $role === 'faculty' ? 'proctor' : $role;
-        $normalizedUserRole = $normalize($user->role);
+        $normalize = function (string $role): string {
+            if ($role === 'faculty') {
+                return 'proctor';
+            }
+            if ($role === 'edp') {
+                return 'admin';
+            }
+            return $role;
+        };
+
+        $normalizedUserRole = $normalize((string) $user->role);
 
         $flatRoles = [];
         foreach ($roles as $roleItem) {
@@ -36,7 +40,7 @@ class CheckRole
 
         $normalizedAllowedRoles = array_map($normalize, $flatRoles);
 
-        if (!in_array($user->role, $flatRoles) && !in_array($normalizedUserRole, $normalizedAllowedRoles)) {
+        if (!in_array($user->role, $flatRoles, true) && !in_array($normalizedUserRole, $normalizedAllowedRoles, true)) {
             return response()->json(['error' => 'Forbidden: insufficient role'], 403);
         }
 

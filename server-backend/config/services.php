@@ -33,6 +33,11 @@ return [
         'api_key' => env('JUDGE0_API_KEY'),
     ],
 
+    'web_runner' => [
+        'url' => env('WEB_RUNNER_URL'),
+        'token' => env('WEB_RUNNER_TOKEN'),
+    ],
+
     'ollama' => [
         'url'            => env('OLLAMA_URL', 'http://localhost:11434'),
         'model'          => env('OLLAMA_MODEL', 'qwen3.5:4b'),

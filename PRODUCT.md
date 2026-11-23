@@ -8,7 +8,7 @@ web
 
 ## Users
 
-1. **Graduating BSIT Students (Examinees):** Take the practical Revalida examination, submit output files across 4 key competency domains (Word, Spreadsheet, Programming, Database), track real-time grading pipeline status, and review finalized evaluation results with rubric-level breakdown.
+1. **Graduating BSIT Students (Examinees):** Take the practical Revalida examination, submit output files across five competency domains (Word, Spreadsheet, Programming, Database, Web Development), track grading progress, and review released evaluation results.
 2. **Faculty Evaluators / Panelists (Academic Instructors):** Oversee student submissions, review deterministic check telemetry (Judge0 test results, formula/SQL syntax parsing), inspect local Ollama LLM provisional scores and rationale, override or confirm final grades, and track class analytics.
 3. **Department Administrators (Dean / CCIS Program Chair):** Manage exam sessions and deadlines, configure room and lab seat assignments, conduct forensic audit reviews of scoring events, and manage user directories.
 
@@ -18,11 +18,13 @@ SARAS (Skill-Based Automated Revalida Assessment System) is an institutional ass
 
 ## Positioning
 
-Unlike generic LMS assignment dropboxes (e.g. Google Classroom or Moodle), SARAS is built ground-up around the 4 core domains of the CCIS IT Revalida with deep domain-specific parsing:
+SARAS supports five competency domains with domain-specific checks:
 - **Word Processing:** Heading style hierarchy, font consistency, structural section validation.
 - **Spreadsheets:** Multi-sheet data model inspection, advanced formula presence (`XLOOKUP`, `IF`, `SUMIF`), and dynamic range verification.
 - **Programming:** Sandboxed compilation and automated test case execution via Judge0 with deterministic I/O assertions.
 - **Database:** DDL schema verification (3NF, primary/foreign key integrity) and DML/analytical query evaluation in isolated database instances.
+- **Web Development:** Source inspection of HTML, CSS, JavaScript, PHP syntax, and SQL files, plus optional isolated PHP request and SQLite checks configured in the approved rubric. Backend and database scores remain unresolved without those tests or proctor adjudication.
+- **Exam setup:** New examinations remain drafts until an administrator approves rubric criteria for each enabled competency. Web Development and Spreadsheet criteria are prefilled for review.
 
 ## Operating Context
 

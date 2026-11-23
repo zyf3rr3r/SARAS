@@ -16,6 +16,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             SarasSeeder::class,
             RevalidaCycleSeeder::class,
+            AcademicStructureSeeder::class,
         ]);
     }
 }

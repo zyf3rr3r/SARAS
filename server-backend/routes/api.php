@@ -22,19 +22,28 @@ use App\Http\Controllers\ResultPdfController;
 |--------------------------------------------------------------------------
 */
 
-// ─── Authentication ────────────────────────────────────────────────────────
+// Authentication
 Route::prefix('auth')->group(function () {
-    Route::post('register', [AuthController::class, 'register']);
-    Route::post('register/lookup', [AuthController::class, 'lookupStudent']);
-    Route::post('forgot-password', [AuthController::class, 'forgotPassword']);
-    Route::post('reset-password', [AuthController::class, 'resetPassword']);
-    Route::post('login',    [AuthController::class, 'login']);
+    Route::post('register', [AuthController::class, 'register'])->middleware('throttle:15,1');
+    Route::post('register/lookup', [AuthController::class, 'lookupStudent'])->middleware('throttle:20,1');
+    Route::post('forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:10,1');
+    Route::post('reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:10,1');
+    Route::post('login',    [AuthController::class, 'login'])->middleware('throttle:20,1');
 
     Route::middleware(['auth:api', 'single.session'])->group(function () {
         Route::post('logout',  [AuthController::class, 'logout']);
         Route::post('refresh', [AuthController::class, 'refresh']);
         Route::get('me',       [AuthController::class, 'me']);
     });
+});
+
+// System Health Check
+Route::get('health', function () {
+    return response()->json([
+        'status'    => 'ok',
+        'service'   => 'SARAS API',
+        'timestamp' => now()->toIso8601String(),
+    ]);
 });
 
 // ─── Protected Routes ──────────────────────────────────────────────────────
@@ -70,7 +79,11 @@ Route::middleware(['auth:api', 'single.session'])->group(function () {
         Route::post('proctor/students/{studentId}/release', [ResultPdfController::class, 'releaseResults']);
     });
 
-    // ── Exams (Proctor + Admin) ──────────────────────────────────────────
+    // ── Academic Structure (Departments, Programs, Courses) ──────────────
+    Route::get('academic-structure',                    [ExamController::class, 'academicStructure']);
+    Route::middleware('role:admin')->post('academic-structure', [ExamController::class, 'storeAcademicStructure']);
+
+    // ── Exams (Proctor, Oversight + Admin) ───────────────────────────────
     Route::get('exams',                                 [ExamController::class, 'index']);
     Route::get('exams/{id}',                            [ExamController::class, 'show']);
     Route::get('exams/{id}/skills',                     [ExamController::class, 'skills']);
@@ -119,12 +132,14 @@ Route::middleware(['auth:api', 'single.session'])->group(function () {
         Route::post('rubrics/from-template', [RubricController::class, 'fromTemplate']);
         Route::post('rubrics/{id}/criteria/bulk', [RubricController::class, 'bulkCriteria']);
     });
+    Route::middleware('role:admin,edp,dean,program_chair')->post('rubrics/{id}/approve', [RubricController::class, 'approve']);
 
     // ── Proctor & Faculty Dashboard (Dual mapped) ────────────────────────
-    Route::middleware('role:proctor,admin')->group(function () {
+    Route::middleware('role:proctor,admin,dean,program_chair')->group(function () {
         foreach (['proctor', 'faculty'] as $prefix) {
             Route::get("{$prefix}/review-queue",            [ProctorController::class, 'reviewQueue']);
             Route::get("{$prefix}/dashboard",               [ProctorController::class, 'dashboard']);
+            Route::get("{$prefix}/score-adjustments",        [ProctorController::class, 'allScoreAdjustments']);
             Route::get("{$prefix}/submissions/{id}/review", [ProctorController::class, 'getReview']);
             Route::get("{$prefix}/submissions/{id}/score-history", [ProctorController::class, 'scoreHistory']);
             Route::post("{$prefix}/submissions/{id}/review", [ProctorController::class, 'submitReview']);
@@ -132,8 +147,9 @@ Route::middleware(['auth:api', 'single.session'])->group(function () {
         }
     });
 
-    // ── Analytics ────────────────────────────────────────────────────────
-    Route::middleware('role:proctor,admin')->group(function () {
+    // ── Analytics & Program Oversight ────────────────────────────────────
+    Route::middleware('role:proctor,admin,dean,program_chair')->group(function () {
+        Route::get('analytics/trends',                      [AnalyticsController::class, 'approvedTrends']);
         Route::get('analytics/exam/{id}/overview',          [AnalyticsController::class, 'examOverview']);
         Route::get('analytics/exam/{id}/ranking',           [AnalyticsController::class, 'examRanking']);
         Route::get('analytics/exam/{id}/by-skill',          [AnalyticsController::class, 'bySkill']);

@@ -86,9 +86,9 @@ class OfficialResultIntegrityTest extends TestCase
         $this->assertFalse((bool) $secondScore->fresh()->is_released);
     }
 
-    public function test_administrator_can_confirm_score_and_release_official_results(): void
+    public function test_edp_administrator_cannot_independently_confirm_score_or_release_official_results(): void
     {
-        $scope = $this->scope('ADMIN-ALLOWED', ['word']);
+        $scope = $this->scope('ADMIN-SEPARATION', ['word']);
         $admin = $this->user('admin', 'academic-admin@saras.test');
         $submission = Submission::create([
             'student_id' => $scope['student']->id,
@@ -110,15 +110,31 @@ class OfficialResultIntegrityTest extends TestCase
             'status' => 'provisional',
         ]);
 
+        // EDP/Admin can run technical evaluation pipeline checks
         $this->actingAs($admin, 'api')
             ->postJson("/api/submissions/{$submission->id}/run-checks")
             ->assertOk();
 
+        // EDP/Admin cannot independently award or confirm grades
         $this->postJson("/api/proctor/submissions/{$submission->id}/review", [
             'faculty_score' => 88,
-            'feedback' => 'Confirmed by Administrator.',
+            'feedback' => 'Attempted by Administrator.',
             'remark' => 'Adjusted after reviewing the submitted work.',
-        ])
+        ])->assertForbidden();
+
+        // EDP/Admin cannot independently release grades
+        $this->postJson(
+            "/api/proctor/students/{$scope['student']->id}/release",
+            $this->scopePayload($scope)
+        )->assertForbidden();
+
+        // Assigned Proctor can confirm and release
+        $this->actingAs($scope['proctor'], 'api')
+            ->postJson("/api/proctor/submissions/{$submission->id}/review", [
+                'faculty_score' => 88,
+                'feedback' => 'Confirmed by assigned Proctor.',
+                'remark' => 'Adjusted after reviewing the submitted work.',
+            ])
             ->assertOk()
             ->assertJsonPath('final_score.status', 'confirmed')
             ->assertJsonPath('final_score.final_score', 88);

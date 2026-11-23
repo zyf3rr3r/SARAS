@@ -6,21 +6,18 @@ version: '3.8'
 
 services:
 
-  # ── Frontend ────────────────────────────────────────────────────────────
+  # Frontend
   frontend:
     build:
       context: .
       dockerfile: Dockerfile.frontend
+      args:
+        VITE_API_URL: /api
     container_name: saras-frontend
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     environment:
-      # B5 FIX: Use the backend service name (not localhost) for Docker networking.
-      # The frontend container cannot reach localhost:8000 — it must use the
-      # Docker service hostname "backend" on the internal network.
-      - VITE_API_URL=http://backend:8000/api
-      # WebSocket: the browser connects through the nginx entry point (:80),
-      # which proxies the Reverb /app/ path to the reverb service.
+      - VITE_API_URL=/api
       - VITE_REVERB_KEY=saras-key
       - VITE_REVERB_HOST=localhost
       - VITE_REVERB_PORT=80
@@ -30,14 +27,14 @@ services:
     networks:
       - saras-network
 
-  # ── Backend (Laravel 11) ─────────────────────────────────────────────────
+  # Backend (Laravel 11)
   backend:
     build:
       context: ./server-backend
       dockerfile: Dockerfile
     container_name: saras-backend
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       - APP_ENV=production
       - APP_KEY=${APP_KEY}
@@ -50,6 +47,8 @@ services:
       - JWT_SECRET=${JWT_SECRET}
       - OLLAMA_URL=http://ollama:11434
       - JUDGE0_URL=http://judge0:2358
+      - WEB_RUNNER_URL=http://web-runner:8081
+      - WEB_RUNNER_TOKEN=${WEB_RUNNER_TOKEN:-}
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - QUEUE_CONNECTION=redis
@@ -77,6 +76,7 @@ services:
       - ./server-backend/storage:/var/www/html/storage
     networks:
       - saras-network
+      - web-runner-network
 
   # ── Reverb WebSocket Server (real-time grading push) ─────────────────────
   # Serves the private "submissions.{id}" channels the tracking page listens
@@ -138,6 +138,8 @@ services:
       - JWT_SECRET=${JWT_SECRET}
       - OLLAMA_URL=http://ollama:11434
       - JUDGE0_URL=http://judge0:2358
+      - WEB_RUNNER_URL=http://web-runner:8081
+      - WEB_RUNNER_TOKEN=${WEB_RUNNER_TOKEN:-}
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - QUEUE_CONNECTION=redis
@@ -168,8 +170,34 @@ services:
     restart: unless-stopped
     networks:
       - saras-network
+      - web-runner-network
 
-  # ── MySQL Database ───────────────────────────────────────────────────────
+  web-runner:
+    build:
+      context: .
+      dockerfile: docker/web-runner.Dockerfile
+    container_name: saras-web-runner
+    profiles: ["web-grading"]
+    environment:
+      - WEB_RUNNER_TOKEN=${WEB_RUNNER_TOKEN:-}
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,noexec,size=32m
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 64
+    networks:
+      - web-runner-network
+
+  # MySQL Database
   mysql:
     image: mysql:8.0
     container_name: saras-mysql
@@ -179,7 +207,7 @@ services:
       MYSQL_USER: saras_user
       MYSQL_PASSWORD: ${DB_PASSWORD:-saras_secret}
     ports:
-      - "3306:3306"
+      - "127.0.0.1:3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
@@ -189,43 +217,34 @@ services:
     networks:
       - saras-network
 
-  # ── Redis (Cache & Queue) ────────────────────────────────────────────────
+  # Redis (Cache & Queue)
   redis:
     image: redis:7-alpine
     container_name: saras-redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     networks:
       - saras-network
 
-  # ── Ollama (Local LLM Server) ────────────────────────────────────────────
-  # Requires GPU for best performance; runs on CPU otherwise
+  # Ollama (Local LLM Server)
   ollama:
     image: ollama/ollama:latest
     container_name: saras-ollama
     ports:
-      - "11434:11434"
+      - "127.0.0.1:11434:11434"
     volumes:
       - ollama_data:/root/.ollama
-    # Uncomment for GPU support:
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: 1
-    #           capabilities: [gpu]
     networks:
       - saras-network
 
-  # ── Judge0 (Code Execution Sandbox) ─────────────────────────────────────
+  # Judge0 (Code Execution Sandbox)
   judge0:
     image: judge0/judge0:latest
     container_name: saras-judge0
     ports:
-      - "2358:2358"
+      - "127.0.0.1:2358:2358"
     environment:
       REDIS_URL: redis://redis:6379
       POSTGRES_HOST: judge0-postgres
@@ -277,3 +296,6 @@ volumes:
 networks:
   saras-network:
     driver: bridge
+  web-runner-network:
+    driver: bridge
+    internal: true

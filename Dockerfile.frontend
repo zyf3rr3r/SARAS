@@ -16,8 +16,8 @@ RUN pnpm install --frozen-lockfile
 # Copy source
 COPY . .
 
-# Build
-ARG VITE_API_URL=http://localhost:8000/api
+# Build with relative /api so Nginx gateway proxies browser requests on any host
+ARG VITE_API_URL=/api
 ENV VITE_API_URL=$VITE_API_URL
 RUN pnpm build
 

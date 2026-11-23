@@ -338,6 +338,8 @@ class FileParserService
                 if (preg_match('/<(input|select|textarea|button)/i', $content)) $htmlStats['has_inputs'] = true;
                 if (stripos($content, '<table') !== false) $htmlStats['has_table'] = true;
 
+                if (preg_match('/<(header|nav|main|footer|section|article|aside)/i', $content)) $htmlStats['has_semantic'] = true;
+
                 if (preg_match('/\$_(POST|GET|REQUEST)/', $content)) $phpStats['handles_request'] = true;
                 if (stripos($content, 'session_start') !== false || stripos($content, '$_SESSION') !== false) $phpStats['has_session'] = true;
                 if (preg_match('/(mysqli|PDO|mysqli_connect|mysqli_query|->prepare|->query)/i', $content)) $phpStats['db_operations'] = true;

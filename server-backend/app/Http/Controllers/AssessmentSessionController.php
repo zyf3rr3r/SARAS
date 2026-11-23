@@ -59,7 +59,7 @@ class AssessmentSessionController extends Controller
                 'action'        => 'session_blocked_concurrent_attempt',
                 'resource_type' => 'ActiveAssessmentSession',
                 'resource_id'   => $existingSession->id,
-                'details'       => 'Blocked second access attempt from IP ' . $request->ip() . ' while session ' . $existingSession->id . ' is active.',
+                'remark'        => 'Blocked second access attempt from IP ' . $request->ip() . ' while session ' . $existingSession->id . ' is active.',
             ]);
 
             return response()->json([
@@ -90,7 +90,7 @@ class AssessmentSessionController extends Controller
             'action'        => 'session_started',
             'resource_type' => 'ActiveAssessmentSession',
             'resource_id'   => $newSession->id,
-            'details'       => 'Active assessment session initialized on IP ' . $request->ip(),
+            'remark'        => 'Active assessment session initialized on IP ' . $request->ip(),
         ]);
 
         return response()->json([
@@ -225,11 +225,51 @@ class AssessmentSessionController extends Controller
             'action'        => strtolower($resetStatus),
             'resource_type' => 'ActiveAssessmentSession',
             'resource_id'   => $session->id,
-            'details'       => "Session reset for student {$session->student?->name} (ID: {$session->student_id}). Reason: {$reason}",
+            'remark'        => "Session reset for student {$session->student?->name} (ID: {$session->student_id}). Reason: {$reason}",
         ]);
 
         return response()->json([
             'message' => 'Active session successfully reset. Student can now resume from an authorized workstation without data loss.',
+            'session' => $session,
+        ]);
+    }
+
+    /**
+     * Terminate an active assessment session by Proctor or Admin.
+     */
+    public function terminate(Request $request, $id)
+    {
+        $user = auth('api')->user();
+        abort_unless(in_array($user?->role, ['proctor', 'admin']), 403, 'Unauthorized.');
+
+        $session = ActiveAssessmentSession::with('student')->findOrFail($id);
+
+        if ($user->role === 'proctor') {
+            $isSupervised = RoomAssignment::where('proctor_user_id', $user->id)
+                ->where('student_user_id', $session->student_id)
+                ->exists();
+            abort_unless($isSupervised, 403, 'You are not authorized to terminate this student session.');
+        }
+
+        $reason = $request->input('reason', 'Terminated by ' . $user->role);
+
+        $session->update([
+            'status'                => 'TERMINATED',
+            'ended_at'              => now(),
+            'terminated_by_user_id' => $user->id,
+            'termination_reason'    => $reason,
+        ]);
+
+        AuditLog::create([
+            'user_id'       => $user->id,
+            'action'        => 'session_terminated',
+            'resource_type' => 'ActiveAssessmentSession',
+            'resource_id'   => $session->id,
+            'remark'        => "Session terminated for student {$session->student?->name} (ID: {$session->student_id}). Reason: {$reason}",
+        ]);
+
+        return response()->json([
+            'message' => 'Assessment session terminated.',
             'session' => $session,
         ]);
     }

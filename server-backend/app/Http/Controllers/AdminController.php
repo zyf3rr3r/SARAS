@@ -3,7 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\AuditLog;
+use App\Models\Department;
+use App\Models\Program;
 use App\Models\User;
+use App\Models\UserAccessScope;
 use App\Models\RoomAssignment;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -80,7 +83,10 @@ class AdminController extends Controller
 
     public function users()
     {
-        $users = User::select(['id', 'name', 'email', 'student_id', 'role', 'created_at'])->latest()->get();
+        $users = User::with(['department', 'program', 'accessScopes.department', 'accessScopes.program', 'accessScopes.course'])
+            ->select(['id', 'name', 'email', 'student_id', 'role', 'department_id', 'program_id', 'created_at'])
+            ->latest()
+            ->get();
         foreach ($users as $u) {
             if ($u->role === 'student' && empty($u->student_id)) {
                 $linked = RoomAssignment::where('student_user_id', $u->id)->value('student_id');
@@ -97,11 +103,14 @@ class AdminController extends Controller
     {
         $request->merge(['role' => $request->input('role') === 'faculty' ? 'proctor' : $request->input('role', 'student')]);
         $request->validate([
-            'name' => 'required|string|max:255',
-            'email' => 'required|email|max:255|unique:users,email',
-            'student_id' => 'nullable|string|max:255|unique:users,student_id',
-            'password' => 'required|string|min:8',
-            'role' => 'required|in:student,proctor,admin',
+            'name'          => 'required|string|max:255',
+            'email'         => 'required|email|max:255|unique:users,email',
+            'student_id'    => 'nullable|string|max:255|unique:users,student_id',
+            'password'      => 'required|string|min:8',
+            'role'          => 'required|in:student,proctor,edp,admin,dean,program_chair',
+            'department_id' => 'nullable|exists:departments,id',
+            'program_id'    => 'nullable|exists:programs,id',
+            'access_scopes' => 'nullable|array',
         ]);
 
         $studentId = $request->role === 'student' && $request->filled('student_id')
@@ -109,12 +118,35 @@ class AdminController extends Controller
             : null;
 
         $user = User::create([
-            'name'       => $request->name,
-            'email'      => strtolower(trim($request->email)),
-            'student_id' => $studentId,
-            'password'   => Hash::make($request->password),
-            'role'       => $request->role ?? 'student',
+            'name'          => $request->name,
+            'email'         => strtolower(trim($request->email)),
+            'student_id'    => $studentId,
+            'password'      => Hash::make($request->password),
+            'role'          => $request->role ?? 'student',
+            'department_id' => $request->department_id,
+            'program_id'    => $request->program_id,
         ]);
+
+        if (is_array($request->access_scopes)) {
+            foreach ($request->access_scopes as $scope) {
+                UserAccessScope::create([
+                    'user_id'       => $user->id,
+                    'department_id' => $scope['department_id'] ?? $user->department_id,
+                    'program_id'    => $scope['program_id'] ?? $user->program_id,
+                    'course_id'     => $scope['course_id'] ?? null,
+                    'scope_level'   => $scope['scope_level'] ?? ($user->role === 'dean' ? 'department' : 'program'),
+                    'granted_by'    => auth('api')->id(),
+                ]);
+            }
+        } elseif (in_array($user->role, ['dean', 'program_chair'], true) && ($user->department_id || $user->program_id)) {
+            UserAccessScope::create([
+                'user_id'       => $user->id,
+                'department_id' => $user->department_id,
+                'program_id'    => $user->program_id,
+                'scope_level'   => $user->role === 'dean' ? 'department' : 'program',
+                'granted_by'    => auth('api')->id(),
+            ]);
+        }
 
         if ($user->role === 'student' && !empty($user->student_id)) {
             RoomAssignment::where('student_id', $user->student_id)
@@ -128,16 +160,18 @@ class AdminController extends Controller
             'resource_type' => 'User',
             'resource_id'   => $user->id,
             'new_values'    => [
-                'name'       => $user->name,
-                'email'      => $user->email,
-                'student_id' => $user->student_id,
-                'role'       => $user->role,
+                'name'          => $user->name,
+                'email'         => $user->email,
+                'student_id'    => $user->student_id,
+                'role'          => $user->role,
+                'department_id' => $user->department_id,
+                'program_id'    => $user->program_id,
             ],
             'ip_address'    => $request->ip(),
             'user_agent'    => $request->userAgent(),
         ]);
 
-        return response()->json($user, 201);
+        return response()->json($user->load(['department', 'program', 'accessScopes']), 201);
     }
 
     public function updateUser(Request $request, $id)
@@ -145,14 +179,17 @@ class AdminController extends Controller
         $user = User::findOrFail($id);
         if ($request->input('role') === 'faculty') $request->merge(['role' => 'proctor']);
         $request->validate([
-            'name' => 'sometimes|required|string|max:255',
-            'email' => 'sometimes|required|email|max:255|unique:users,email,' . $user->id,
-            'student_id' => 'sometimes|nullable|string|max:255|unique:users,student_id,' . $user->id,
-            'role' => 'sometimes|required|in:student,proctor,admin',
-            'password' => 'sometimes|required|string|min:8',
+            'name'          => 'sometimes|required|string|max:255',
+            'email'         => 'sometimes|required|email|max:255|unique:users,email,' . $user->id,
+            'student_id'    => 'sometimes|nullable|string|max:255|unique:users,student_id,' . $user->id,
+            'role'          => 'sometimes|required|in:student,proctor,edp,admin,dean,program_chair',
+            'password'      => 'sometimes|required|string|min:8',
+            'department_id' => 'nullable|exists:departments,id',
+            'program_id'    => 'nullable|exists:programs,id',
+            'access_scopes' => 'nullable|array',
         ]);
 
-        $data = $request->only(['name', 'email', 'role']);
+        $data = $request->only(['name', 'email', 'role', 'department_id', 'program_id']);
         if ($request->has('email')) {
             $data['email'] = strtolower(trim($request->email));
         }
@@ -172,6 +209,20 @@ class AdminController extends Controller
 
         $user->update($data);
 
+        if ($request->has('access_scopes') && is_array($request->access_scopes)) {
+            $user->accessScopes()->delete();
+            foreach ($request->access_scopes as $scope) {
+                UserAccessScope::create([
+                    'user_id'       => $user->id,
+                    'department_id' => $scope['department_id'] ?? $user->department_id,
+                    'program_id'    => $scope['program_id'] ?? $user->program_id,
+                    'course_id'     => $scope['course_id'] ?? null,
+                    'scope_level'   => $scope['scope_level'] ?? ($user->role === 'dean' ? 'department' : 'program'),
+                    'granted_by'    => auth('api')->id(),
+                ]);
+            }
+        }
+
         if ($user->role === 'student' && !empty($user->student_id)) {
             RoomAssignment::where('student_id', $user->student_id)
                 ->whereNull('student_user_id')
@@ -188,7 +239,7 @@ class AdminController extends Controller
             'user_agent'    => $request->userAgent(),
         ]);
 
-        return response()->json($user);
+        return response()->json($user->load(['department', 'program', 'accessScopes']));
     }
 
     public function deleteUser($id)

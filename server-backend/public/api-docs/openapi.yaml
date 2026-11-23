@@ -169,8 +169,8 @@ paths:
         '200': { description: Exams with skills }
     post:
       tags: [Exams]
-      summary: Create an exam (faculty/admin)
-      description: Auto-generates a code, derives the deadline from date + time_limit, defaults to active, and creates the four standard skill areas.
+      summary: Create a draft exam (admin)
+      description: Auto-generates a code when omitted, derives the deadline from date + time_limit, creates default skills, and preloads reviewable Web Development and Spreadsheet criteria where assigned.
       requestBody:
         required: true
         content:
@@ -222,24 +222,25 @@ paths:
       summary: Skill areas for an exam
       parameters: [{ $ref: '#/components/parameters/Id' }]
       responses:
-        '200': { description: word / spreadsheet / programming / database with enabled flags }
+        '200': { description: Enabled and disabled exam skills, including Web Development where assigned }
   /exams/{id}/skills/{skill}/starter-file:
     get:
       tags: [Exams]
       summary: Download the task starter file for a skill
       parameters:
         - { $ref: '#/components/parameters/Id' }
-        - { name: skill, in: path, required: true, schema: { type: string, enum: [word, spreadsheet, programming, database] } }
+        - { name: skill, in: path, required: true, schema: { type: string, enum: [word, spreadsheet, programming, database, web_development] } }
       responses:
         '200': { description: File download }
         '404': { description: No starter file configured }
   /exams/{id}/activate:
     post:
       tags: [Exams]
-      summary: Set exam status to active (faculty/admin)
+      summary: Activate an exam after rubric approval (admin)
       parameters: [{ $ref: '#/components/parameters/Id' }]
       responses:
         '200': { description: Activated }
+        '422': { description: One or more enabled skills lack approved rubric criteria }
   /exams/{id}/close:
     post:
       tags: [Exams]
@@ -256,7 +257,7 @@ paths:
         '200': { description: Submissions with files and scores }
     post:
       tags: [Submissions]
-      summary: Upload a file for assessment
+      summary: Upload assessment files
       description: Requires an active exam that has not reached its deadline; re-submission replaces the file until grading starts.
       requestBody:
         required: true
@@ -264,11 +265,15 @@ paths:
           multipart/form-data:
             schema:
               type: object
-              required: [exam_id, skill_area, file]
+              required: [exam_id, skill_area]
               properties:
                 exam_id: { type: integer }
-                skill_area: { type: string, enum: [word, spreadsheet, programming, database] }
+                skill_area: { type: string, enum: [word, spreadsheet, programming, database, web_development] }
                 file: { type: string, format: binary }
+                files:
+                  type: array
+                  description: Use files[] for Web Development project files (HTML, HTM, CSS, JS, PHP, SQL); at most 30 files, 2 MB each and 50 MB total. Other competencies require one file.
+                  items: { type: string, format: binary }
                 file_name: { type: string, description: Optional display name }
       responses:
         '201': { description: Submission created }
@@ -393,19 +398,18 @@ paths:
         '200': { description: Rubrics }
     post:
       tags: [Rubrics]
-      summary: Create a rubric (faculty/admin)
+      summary: Create a draft rubric (proctor/admin)
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [exam_id, skill_area, name]
+              required: [exam_id]
               properties:
                 exam_id: { type: integer }
-                skill_area: { type: string, enum: [word, spreadsheet, programming, database] }
                 name: { type: string }
-                description: { type: string }
+                criteria: { type: array, items: { type: object } }
       responses:
         '201': { description: Rubric created }
   /rubrics/templates:
@@ -454,7 +458,7 @@ paths:
     post:
       tags: [Rubrics]
       summary: Replace all criteria (and test cases) at once (faculty/admin)
-      description: Criteria carry eval_type (deterministic|ai_assisted|manual), rule_config (required headings/formulas/tables/queries, minimums) and optional programming test cases.
+      description: Replacing criteria returns an approved rubric to draft. Criteria carry eval_type, rule_config, and optional programming test cases.
       parameters: [{ $ref: '#/components/parameters/Id' }]
       requestBody:
         required: true
@@ -485,6 +489,16 @@ paths:
                             points: { type: number }
       responses:
         '200': { description: Criteria saved }
+  /rubrics/{id}/approve:
+    post:
+      tags: [Rubrics]
+      summary: Approve saved criteria (admin)
+      description: Each skill in the rubric must be enabled on the exam, have positive criterion points, and have weights totaling 100%.
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Rubric approved }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { description: Criteria are incomplete or invalid }
 
   /faculty/review-queue:
     get:

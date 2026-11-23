@@ -36,6 +36,7 @@ JWT_SECRET=paste-the-generated-jwt-secret-here
 DB_PASSWORD=saras_secret
 DB_ROOT_PASSWORD=root_secret
 JUDGE0_DB_PASSWORD=judge0_secret
+WEB_RUNNER_TOKEN=paste-a-long-random-secret-here
 ```
 
 Start and build all services:
@@ -44,10 +45,30 @@ Start and build all services:
 docker compose up -d --build
 ```
 
+For isolated Web Development PHP request tests, generate a token:
+
+```powershell
+php -r "echo bin2hex(random_bytes(32)), PHP_EOL;"
+```
+
+Use that value for `WEB_RUNNER_TOKEN` in the root `.env`, then start the optional runner:
+
+```powershell
+docker compose --profile web-grading up -d --build
+```
+
+The runner has no published port and receives only submitted project files and approved test cases. It has a separate internal network, read-only root filesystem, limited memory and processes, and a temporary directory for each request test. It does not receive the application database credentials.
+
 Initialize the database with the sample accounts and data:
 
 ```powershell
 docker compose exec backend php artisan migrate:fresh --seed
+```
+
+For an existing SARAS database, apply new migrations without resetting its data:
+
+```powershell
+docker compose exec backend php artisan migrate --force
 ```
 
 To enable every AI-grading route, download the models expected by the backend. This is optional for basic UI and account testing and can take significant time and disk space:
@@ -59,6 +80,12 @@ docker compose exec ollama ollama pull qwen2.5-coder
 ```
 
 Open the application at [http://localhost](http://localhost). The frontend is also available directly at [http://localhost:3000](http://localhost:3000), and the API at [http://localhost:8000/api](http://localhost:8000/api).
+
+### Web Development grading
+
+The HTML, CSS, and JavaScript criteria inspect submitted source files. The PHP and database criteria also look for source evidence, but require proctor review unless the approved rubric includes PHP request tests. In **Rubric Configuration**, open **Rules & Tests** on a backend or database criterion, add a request test, and enter the submitted PHP file, request method, form fields, and expected response text. The runner executes that PHP file through CLI with simulated `$_GET`, `$_POST`, and request method values. A database test can load a submitted SQLite-compatible `.sql` schema and compare a `SELECT` result with an expected value. Student PHP can connect to that temporary database with `new PDO(getenv('SARAS_TEST_DSN'))`.
+
+Each request test runs in a fresh temporary directory. The runner accepts up to 10 tests and 2 MB of project files per evaluation. If the runner is offline, the criterion stays unresolved for proctor adjudication; it is never recorded as a passed test. PHP request tests do not exercise JavaScript in a browser or MySQL-specific SQL syntax.
 
 ### Sample accounts
 

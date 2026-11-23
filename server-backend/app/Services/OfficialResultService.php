@@ -11,6 +11,8 @@ use App\Models\StudentRevalidaAssignment;
 use App\Models\Submission;
 use App\Models\User;
 use App\Models\RubricCriterion;
+use App\Support\ItemizedScores;
+use App\Support\ProctorAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -153,13 +155,13 @@ class OfficialResultService
             }
 
             if ($lockForUpdate || (!$finalScore || !$finalScore->is_released)) {
-                $hasRubricCriteria = RubricCriterion::whereHas('rubric', fn($q) => $q->where('exam_id', $exam->id))
+                $hasRubricCriteria = RubricCriterion::whereHas('rubric', fn($q) => $q->where('exam_id', $exam->id)->whereIn('status', ['approved', 'legacy']))
                     ->where('skill_type', $skillType)
                     ->exists();
                 if (!$hasRubricCriteria) {
                     $blockers[] = $this->blocker(
                         'missing_mandatory_rubric',
-                        "The assigned competency {$skillType} does not have approved rubric criteria configured on this examination.",
+                        "The assigned competency {$skillType} does not have usable rubric criteria configured on this examination.",
                         $skillType
                     );
                 }
@@ -191,7 +193,7 @@ class OfficialResultService
                 && $finalScore->final_score !== null
                 && in_array($finalScore->status, ['confirmed', 'overridden'], true)
                 && $finalScore->confirmed_at !== null
-                && in_array($finalScore->reviewer?->role, ['proctor', 'admin'], true);
+                && in_array($finalScore->reviewer?->role, ['proctor', 'faculty'], true);
 
             if ($submission && !$isConfirmed && (!$finalScore || !$finalScore->is_released)) {
                 $blockers[] = $this->blocker(
@@ -204,26 +206,37 @@ class OfficialResultService
             $isReleased = ($isConfirmed
                 && (bool) $finalScore->is_released
                 && $finalScore->released_at !== null
-                && in_array($finalScore->releasedBy?->role, ['proctor', 'admin'], true))
-                || ($finalScore && (bool) $finalScore->is_released);
+                && in_array($finalScore->releasedBy?->role, ['proctor', 'faculty'], true))
+                || ($finalScore && (bool) $finalScore->is_released && in_array($finalScore->releasedBy?->role, ['proctor', 'faculty', null], true));
 
-            // Rubric maximum comes from the evaluated FinalScore. Records created before
-            // itemized scoring have no max_points and were entered on a 0-100 scale.
-            $maxScore = ($finalScore && (float) ($finalScore->max_points ?? 0.0) > 0.0)
-                ? (float) $finalScore->max_points
-                : 100.0;
-            $awardedScore = $isConfirmed ? (float) $finalScore->final_score : null;
+            $itemized = $submission
+                ? ItemizedScores::formatForSubmission($submission, $cycle->school_year_label)
+                : null;
+
+            // Rubric maximum and calculated total are derived from criterion records when present.
+            $maxScore = ($itemized && (float) ($itemized['max_points'] ?? 0.0) > 0.0)
+                ? (float) $itemized['max_points']
+                : (($finalScore && (float) ($finalScore->max_points ?? 0.0) > 0.0)
+                    ? (float) $finalScore->max_points
+                    : 100.0);
+            $derivedTotal = ($itemized && $itemized['calculated_total'] !== null)
+                ? (float) $itemized['calculated_total']
+                : ($finalScore?->final_score !== null ? (float) $finalScore->final_score : null);
+            $awardedScore = $isConfirmed ? $derivedTotal : null;
 
             $competencies->push([
                 'key' => $skillType,
                 'submission' => $submission,
                 'final_score_record' => $finalScore,
                 'score' => $awardedScore,
+                'calculated_total' => $awardedScore,
                 'max_score' => $maxScore,
-                'percentage' => $awardedScore !== null ? round(($awardedScore / $maxScore) * 100.0, 2) : null,
+                'percentage' => $awardedScore !== null && $maxScore > 0.0 ? round(($awardedScore / $maxScore) * 100.0, 2) : null,
                 'feedback' => $isConfirmed
                     ? ($finalScore->proctor_feedback ?? $finalScore->faculty_feedback)
                     : null,
+                'criteria' => $itemized['criteria'] ?? [],
+                'itemized_scoring' => $itemized,
                 'is_confirmed' => (bool) $isConfirmed,
                 'is_released' => (bool) $isReleased,
                 'status' => $submission?->status ?? 'not_started',
@@ -241,6 +254,9 @@ class OfficialResultService
             'missing_competency_assignment',
             'ambiguous_competency_assignment',
             'unsupported_competency',
+            'invalid_rubric_evaluation',
+            'missing_mandatory_rubric',
+            'missing_submission_file',
             'ambiguous_submission',
         ]);
 

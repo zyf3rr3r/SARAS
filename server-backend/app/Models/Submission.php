@@ -8,9 +8,12 @@ class Submission extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['student_id', 'exam_id', 'skill_area', 'status', 'submitted_at'];
+    protected $fillable = ['student_id', 'exam_id', 'rubric_id', 'rubric_version', 'skill_area', 'status', 'submitted_at'];
 
     public function student() { return $this->belongsTo(User::class, 'student_id'); }
+    public function rubric() { return $this->belongsTo(Rubric::class, 'rubric_id'); }
+    public function criterionScores() { return $this->hasMany(SubmissionCriterionScore::class); }
+    public function scoreAdjustments() { return $this->hasMany(ScoreAdjustmentHistory::class); }
     public function roomAssignments()
     {
         return $this->hasMany(RoomAssignment::class, 'student_user_id', 'student_id')

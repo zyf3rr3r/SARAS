@@ -415,6 +415,7 @@ class SarasSeeder extends Seeder
             'eval_type'   => 'deterministic',
             'criteria'    => 'Frontend HTML5 Semantic Markup & Forms',
             'description' => 'Presence of semantic layout elements, functional input forms, and data controls',
+            'rule_config' => ['check' => 'frontend_structure'],
             'max_points'  => 20,
             'weight'      => 20,
         ]);
@@ -425,6 +426,7 @@ class SarasSeeder extends Seeder
             'eval_type'   => 'deterministic',
             'criteria'    => 'Visual Styling & Responsive CSS Design',
             'description' => 'External stylesheet linkage, UI box model hierarchy, and responsive layout styling',
+            'rule_config' => ['check' => 'styling_and_layout'],
             'max_points'  => 20,
             'weight'      => 20,
         ]);
@@ -435,6 +437,7 @@ class SarasSeeder extends Seeder
             'eval_type'   => 'deterministic',
             'criteria'    => 'Client-Side Interactivity & JavaScript Logic',
             'description' => 'DOM event listeners, client-side validation routines, and dynamic manipulation',
+            'rule_config' => ['check' => 'client_interactivity'],
             'max_points'  => 15,
             'weight'      => 15,
         ]);
@@ -445,6 +448,7 @@ class SarasSeeder extends Seeder
             'eval_type'   => 'deterministic',
             'criteria'    => 'Backend PHP Architecture & Request Handling',
             'description' => 'Zero PHP syntax errors, clean request routing, and session state management',
+            'rule_config' => ['check' => 'backend_processing'],
             'max_points'  => 25,
             'weight'      => 25,
         ]);
