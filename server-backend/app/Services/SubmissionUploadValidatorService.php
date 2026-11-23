@@ -15,11 +15,20 @@ class SubmissionUploadValidatorService
         'web_development' => ['html', 'htm', 'css', 'js', 'php', 'sql'],
     ];
 
-    public const MAX_DOCX_BYTES = 10_000_000;
-    public const MAX_XLSX_BYTES = 3_000_000;
-    public const MAX_TEXT_BYTES = 2_000_000;
-    public const MAX_ARCHIVE_EXPANDED_BYTES = 20_000_000;
+    // Provisional technical upload limit: 20 MiB (20,971,520 bytes) per file,
+    // aligned with Laravel max:20480 (1024-byte KiB) and representing the manuscript's 20 MB wording pending confirmation.
+    public const MAX_OFFICIAL_FILE_BYTES = 20_971_520;
+    public const MAX_DOCX_BYTES = self::MAX_OFFICIAL_FILE_BYTES;
+    public const MAX_XLSX_BYTES = self::MAX_OFFICIAL_FILE_BYTES;
+    public const MAX_TEXT_BYTES = self::MAX_OFFICIAL_FILE_BYTES;
+
+    // Provisional OOXML decompressed safety ceilings (50 MiB aggregate, 25 MiB single entry) for controlled testing.
+    public const MAX_ARCHIVE_EXPANDED_BYTES = 52_428_800;
+    public const MAX_SINGLE_ENTRY_EXPANDED_BYTES = 26_214_400;
     public const MAX_ARCHIVE_ENTRIES = 500;
+    // Compression-ratio guard applied to entries expanding past 1 MiB to deter ZIP bombs.
+    public const RATIO_CHECK_MIN_UNCOMPRESSED_BYTES = 1_048_576;
+    public const MAX_COMPRESSION_RATIO = 100.0;
     public const MAX_WEB_FILES = 30;
     public const MAX_WEB_TOTAL_BYTES = 50_000_000;
 
@@ -154,7 +163,7 @@ class SubmissionUploadValidatorService
         if ($fileSize > self::MAX_DOCX_BYTES) {
             return [
                 'valid'   => false,
-                'message' => 'DOCX file exceeds the 10 MB maximum size limit.',
+                'message' => 'DOCX file exceeds the 20 MiB (20,971,520 bytes) maximum file size limit.',
             ];
         }
 
@@ -179,7 +188,7 @@ class SubmissionUploadValidatorService
         if ($fileSize > self::MAX_XLSX_BYTES) {
             return [
                 'valid'   => false,
-                'message' => 'XLSX file exceeds the 3 MB maximum size limit.',
+                'message' => 'XLSX file exceeds the 20 MiB (20,971,520 bytes) maximum file size limit.',
             ];
         }
 
@@ -197,7 +206,8 @@ class SubmissionUploadValidatorService
     }
 
     /**
-     * Inspect an OOXML ZIP container for zip bombs, path traversal, macros, and malformed XML.
+     * Inspect an OOXML ZIP container for zip bombs, path traversal, macros, and malformed XML
+     * using archive header metadata before decompressing any entry into memory.
      */
     protected function inspectOoxmlZip(string $filePath, array $requiredEntries, array $forbiddenEntries): array
     {
@@ -226,6 +236,8 @@ class SubmissionUploadValidatorService
         }
 
         $totalExpandedBytes = 0;
+        $maxRatio = (float) config('saras.max_archive_compression_ratio', self::MAX_COMPRESSION_RATIO);
+
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $stat = $zip->statIndex($i);
             if (!is_array($stat)) {
@@ -241,12 +253,34 @@ class SubmissionUploadValidatorService
                 ];
             }
 
-            $totalExpandedBytes += max(0, (int) ($stat['size'] ?? 0));
+            $entrySize = max(0, (int) ($stat['size'] ?? 0));
+            $compSize = max(0, (int) ($stat['comp_size'] ?? 0));
+
+            if ($entrySize > self::MAX_SINGLE_ENTRY_EXPANDED_BYTES) {
+                $zip->close();
+                return [
+                    'valid'   => false,
+                    'message' => 'Uploaded Office archive contains an entry exceeding the 25 MiB decompressed entry limit.',
+                ];
+            }
+
+            if ($entrySize >= self::RATIO_CHECK_MIN_UNCOMPRESSED_BYTES) {
+                $ratio = $compSize > 0 ? ($entrySize / $compSize) : INF;
+                if ($ratio > $maxRatio) {
+                    $zip->close();
+                    return [
+                        'valid'   => false,
+                        'message' => 'Uploaded Office archive failed compression-ratio safety validation.',
+                    ];
+                }
+            }
+
+            $totalExpandedBytes += $entrySize;
             if ($totalExpandedBytes > self::MAX_ARCHIVE_EXPANDED_BYTES) {
                 $zip->close();
                 return [
                     'valid'   => false,
-                    'message' => 'Uploaded Office archive expands beyond the 20 MB safety limit.',
+                    'message' => 'Uploaded Office archive expands beyond the 50 MiB decompressed safety limit.',
                 ];
             }
         }
@@ -315,7 +349,7 @@ class SubmissionUploadValidatorService
         if ($fileSize > self::MAX_TEXT_BYTES) {
             return [
                 'valid'   => false,
-                'message' => strtoupper($ext) . ' submission file exceeds the 2 MB maximum size limit.',
+                'message' => strtoupper($ext) . ' submission file exceeds the 20 MiB (20,971,520 bytes) maximum file size limit.',
             ];
         }
 

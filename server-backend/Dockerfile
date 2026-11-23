@@ -46,6 +46,9 @@ RUN chown -R www-data:www-data /var/www/html \
     && chmod -R 755 /var/www/html/storage \
     && chmod -R 755 /var/www/html/bootstrap/cache
 
+# Copy PHP upload configuration (20 MiB submission limit + multipart headroom)
+COPY docker/php-uploads.ini /usr/local/etc/php/conf.d/99-saras-uploads.ini
+
 # Copy supervisor config
 COPY docker/supervisord.conf /etc/supervisor/conf.d/supervisord.conf
 

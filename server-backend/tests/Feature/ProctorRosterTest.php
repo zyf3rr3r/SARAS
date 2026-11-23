@@ -267,11 +267,13 @@ class ProctorRosterTest extends TestCase
 
         // Once assessment is ready, the assigned Proctor reviews it and confirms the result.
         $submission->update(['status' => 'provisional']);
-        $score = FinalScore::create([
-            'submission_id' => $submission->id,
-            'ai_score' => 78,
-            'status' => 'provisional',
-        ]);
+        $score = FinalScore::updateOrCreate(
+            ['submission_id' => $submission->id],
+            [
+                'ai_score' => 78,
+                'status' => 'provisional',
+            ]
+        );
 
         $this->actingAs($proctor, 'api')->getJson('/api/proctor/roster')
             ->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $assignment->id);

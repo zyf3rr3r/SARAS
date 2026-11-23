@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AuditLog;
+use App\Models\Exam;
 use App\Models\Rubric;
 use App\Models\RubricCriterion;
 use App\Models\Submission;
@@ -15,11 +17,20 @@ use Illuminate\Support\Facades\Validator;
 
 class RubricController extends Controller
 {
+    private function ensureExamAllowsRubricMutation(Exam $exam): void
+    {
+        abort_if(
+            in_array($exam->status, ['closed', 'archived'], true),
+            422,
+            'Rubrics cannot be modified or approved after an examination is closed or archived.'
+        );
+    }
+
     public function index()
     {
         $query = Rubric::with(['criteria.testCases', 'exam']);
         if (!ProctorAccess::isAdministrator(auth('api')->user())) {
-            $query->whereIn('exam_id', ProctorAccess::examsFor(auth('api')->user())->select('id'));
+            $query->whereIn('exam_id', ProctorAccess::rubricExamsFor(auth('api')->user())->select('id'));
         }
         return response()->json($query->latest()->get());
     }
@@ -32,12 +43,20 @@ class RubricController extends Controller
             'criteria' => 'nullable|array',
         ]);
         if ($validator->fails()) return response()->json($validator->errors(), 400);
-        ProctorAccess::requireExam(auth('api')->user(), \App\Models\Exam::findOrFail($request->exam_id));
+
+        $user = auth('api')->user();
+        $exam = Exam::findOrFail($request->exam_id);
+        abort_unless(
+            $user && ProctorAccess::canEditRubrics($user, $exam),
+            403,
+            'Only assigned Proctor Evaluators or explicitly authorized Deans/Program Chairs may create academic rubrics.'
+        );
+        $this->ensureExamAllowsRubricMutation($exam);
 
         $rubric = Rubric::create([
             'exam_id'    => $request->exam_id,
             'name'       => $request->name ?? 'Standard Assessment Rubric',
-            'created_by' => auth('api')->id() ?? 1,
+            'created_by' => $user->id,
             'version'    => 1,
             'status'     => 'draft',
         ]);
@@ -64,33 +83,85 @@ class RubricController extends Controller
             }
         }
 
+        AuditLog::create([
+            'user_id'       => $user->id,
+            'action'        => 'rubric_created',
+            'resource_type' => 'Rubric',
+            'resource_id'   => $rubric->id,
+            'new_values'    => ['exam_id' => $exam->id, 'version' => 1, 'status' => 'draft'],
+            'ip_address'    => $request->ip(),
+            'user_agent'    => $request->userAgent(),
+        ]);
+
         return response()->json($rubric->load('criteria.testCases'), 201);
     }
 
     public function show($id)
     {
         $rubric = Rubric::with(['criteria.testCases', 'exam'])->findOrFail($id);
-        ProctorAccess::requireExam(auth('api')->user(), $rubric->exam);
+        $user = auth('api')->user();
+        abort_unless($user && ProctorAccess::canViewRubric($user, $rubric->exam), 403, 'You do not have access to this rubric.');
         return response()->json($rubric);
     }
 
     public function update(Request $request, $id)
     {
-        $rubric = Rubric::findOrFail($id);
-        ProctorAccess::requireExam(auth('api')->user(), $rubric->exam);
+        $user = auth('api')->user();
+        $rubric = Rubric::with('exam')->findOrFail($id);
+        abort_unless(
+            $user && ProctorAccess::canEditRubrics($user, $rubric->exam),
+            403,
+            'Only assigned Proctor Evaluators or explicitly authorized Deans/Program Chairs may update academic rubrics.'
+        );
+        $this->ensureExamAllowsRubricMutation($rubric->exam);
+
+        $oldValues = $rubric->only(['name', 'status', 'version', 'approved_by', 'approved_at']);
         $rubric->update(array_merge($request->only(['name']), [
-            'status' => 'draft',
+            'status'      => 'draft',
             'approved_by' => null,
             'approved_at' => null,
         ]));
+
+        AuditLog::create([
+            'user_id'       => $user->id,
+            'action'        => 'rubric_updated',
+            'resource_type' => 'Rubric',
+            'resource_id'   => $rubric->id,
+            'old_values'    => $oldValues,
+            'new_values'    => $rubric->fresh()->only(['name', 'status', 'version', 'approved_by', 'approved_at']),
+            'ip_address'    => $request->ip(),
+            'user_agent'    => $request->userAgent(),
+        ]);
+
         return response()->json($rubric->load('criteria.testCases'));
     }
 
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
-        $rubric = Rubric::findOrFail($id);
-        ProctorAccess::requireExam(auth('api')->user(), $rubric->exam);
+        $user = auth('api')->user();
+        $rubric = Rubric::with('exam')->findOrFail($id);
+        abort_unless(
+            $user && ProctorAccess::canEditRubrics($user, $rubric->exam),
+            403,
+            'Only assigned Proctor Evaluators or explicitly authorized Deans/Program Chairs may delete academic rubrics.'
+        );
+        $this->ensureExamAllowsRubricMutation($rubric->exam);
+
+        $isReferenced = Submission::where('rubric_id', $rubric->id)->exists()
+            || SubmissionCriterionScore::where('rubric_id', $rubric->id)->exists();
+        abort_if($isReferenced, 422, 'Cannot delete a rubric version already associated with student submissions.');
+
         $rubric->delete();
+
+        AuditLog::create([
+            'user_id'       => $user->id,
+            'action'        => 'rubric_deleted',
+            'resource_type' => 'Rubric',
+            'resource_id'   => (int) $id,
+            'ip_address'    => $request->ip(),
+            'user_agent'    => $request->userAgent(),
+        ]);
+
         return response()->json(['message' => 'Rubric deleted']);
     }
 
@@ -235,11 +306,17 @@ class RubricController extends Controller
 
     public function bulkCriteria(Request $request, $id)
     {
-        $rubric = Rubric::findOrFail($id);
-        ProctorAccess::requireExam(auth('api')->user(), $rubric->exam);
+        $user = auth('api')->user();
+        $rubric = Rubric::with('exam')->findOrFail($id);
+        abort_unless(
+            $user && ProctorAccess::canEditRubrics($user, $rubric->exam),
+            403,
+            'Only assigned Proctor Evaluators or explicitly authorized Deans/Program Chairs may modify rubric criteria.'
+        );
+        $this->ensureExamAllowsRubricMutation($rubric->exam);
         $criteria = $request->input('criteria', []);
 
-        return DB::transaction(function () use ($rubric, $criteria) {
+        return DB::transaction(function () use ($request, $user, $rubric, $criteria) {
             $isReferencedBySubmissions = Submission::where('rubric_id', $rubric->id)->exists()
                 || SubmissionCriterionScore::where('rubric_id', $rubric->id)->exists();
 
@@ -249,7 +326,7 @@ class RubricController extends Controller
                     'exam_id'    => $rubric->exam_id,
                     'name'       => $rubric->name ?? $rubric->title ?? 'Standard Assessment Rubric',
                     'title'      => $rubric->title ?? $rubric->name ?? 'Standard Assessment Rubric',
-                    'created_by' => auth('api')->id() ?? $rubric->created_by ?? 1,
+                    'created_by' => $user->id,
                     'version'    => max(2, $nextVersion),
                     'status'     => 'draft',
                 ]);
@@ -287,15 +364,40 @@ class RubricController extends Controller
                 }
             }
 
+            AuditLog::create([
+                'user_id'       => $user->id,
+                'action'        => 'rubric_criteria_updated',
+                'resource_type' => 'Rubric',
+                'resource_id'   => $targetRubric->id,
+                'new_values'    => [
+                    'source_rubric_id' => $rubric->id,
+                    'version'          => $targetRubric->version,
+                    'status'           => 'draft',
+                    'criteria_count'   => count($criteria),
+                ],
+                'ip_address'    => $request->ip(),
+                'user_agent'    => $request->userAgent(),
+            ]);
+
             return response()->json($targetRubric->load('criteria.testCases'));
         });
     }
 
-    public function approve($id)
+    public function approve(Request $request, $id)
     {
-        return DB::transaction(function () use ($id) {
+        $user = auth('api')->user();
+
+        return DB::transaction(function () use ($request, $user, $id) {
             $rubric = Rubric::whereKey($id)->lockForUpdate()->firstOrFail();
             $rubric->load(['criteria', 'exam.skills']);
+
+            abort_unless(
+                $user && ProctorAccess::canApproveRubrics($user, $rubric->exam),
+                403,
+                'Only assigned Proctor Evaluators or explicitly authorized Deans/Program Chairs may approve academic rubrics. EDP System Administrators cannot approve academic rubrics.'
+            );
+            $this->ensureExamAllowsRubricMutation($rubric->exam);
+
             $enabledSkills = $rubric->exam->skills->where('enabled', true)->pluck('skill_type')->unique();
             $groups = $rubric->criteria->groupBy('skill_type');
             if ($groups->isEmpty()) {
@@ -339,10 +441,23 @@ class RubricController extends Controller
                 }
             }
 
+            $oldValues = $rubric->only(['status', 'approved_by', 'approved_at', 'version']);
+
             $rubric->update([
-                'status' => 'approved',
-                'approved_by' => auth('api')->id(),
+                'status'      => 'approved',
+                'approved_by' => $user->id,
                 'approved_at' => now(),
+            ]);
+
+            AuditLog::create([
+                'user_id'       => $user->id,
+                'action'        => 'rubric_approved',
+                'resource_type' => 'Rubric',
+                'resource_id'   => $rubric->id,
+                'old_values'    => $oldValues,
+                'new_values'    => $rubric->fresh()->only(['status', 'approved_by', 'approved_at', 'version']),
+                'ip_address'    => $request->ip(),
+                'user_agent'    => $request->userAgent(),
             ]);
 
             return response()->json($rubric->load('criteria.testCases'));

@@ -57,17 +57,16 @@ class Milestone2EvaluationWorkflowTest extends TestCase
             'exam_id'    => $scope['exam']->id,
             'skill_area' => 'word',
             'file'       => $uploaded,
-        ])->assertCreated();
+        ])->assertCreated()
+          ->assertJsonPath('status', 'queued');
 
         $submissionId = $uploadResp->json('id');
 
-        // Dispatch grading job to the database queue
-        $this->actingAs($scope['proctor'], 'api')
-            ->postJson("/api/submissions/{$submissionId}/grade")
-            ->assertStatus(202)
-            ->assertJsonPath('status', 'queued');
-
+        // Student upload automatically dispatches 1 grading job; student cannot call privileged /grade
         $this->assertSame(1, DB::table('jobs')->count());
+        $this->actingAs($scope['student'], 'api')
+            ->postJson("/api/submissions/{$submissionId}/grade")
+            ->assertForbidden();
 
         // Execute the queued ProcessGradingJob through Laravel's queue worker
         Artisan::call('queue:work', [

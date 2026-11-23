@@ -170,19 +170,19 @@ Route::middleware(['auth:api', 'single.session'])->group(function () {
         Route::post('submissions/{id}/confirm-score',   [GradingController::class, 'confirmScore']);
     });
 
-    // ── Rubrics (Proctor & Admin) ─────────────────────────────────────────
+    // Rubrics (Assigned Proctor Evaluators & explicitly authorized Deans/Chairs; EDP cannot approve academic rubrics)
     Route::get('rubrics',                [RubricController::class, 'index']);
     Route::get('rubrics/templates',      [RubricController::class, 'templates']);
     Route::get('rubrics/{id}',           [RubricController::class, 'show']);
 
-    Route::middleware('role:proctor,admin')->group(function () {
-        Route::post('rubrics',               [RubricController::class, 'store']);
-        Route::put('rubrics/{id}',           [RubricController::class, 'update']);
-        Route::delete('rubrics/{id}',        [RubricController::class, 'destroy']);
-        Route::post('rubrics/from-template', [RubricController::class, 'fromTemplate']);
+    Route::middleware('role:proctor,dean,program_chair')->group(function () {
+        Route::post('rubrics',                    [RubricController::class, 'store']);
+        Route::put('rubrics/{id}',                [RubricController::class, 'update']);
+        Route::delete('rubrics/{id}',             [RubricController::class, 'destroy']);
+        Route::post('rubrics/from-template',      [RubricController::class, 'fromTemplate']);
         Route::post('rubrics/{id}/criteria/bulk', [RubricController::class, 'bulkCriteria']);
+        Route::post('rubrics/{id}/approve',       [RubricController::class, 'approve']);
     });
-    Route::middleware('role:admin,edp,dean,program_chair')->post('rubrics/{id}/approve', [RubricController::class, 'approve']);
 
     // ── Proctor & Faculty Dashboard (Dual mapped) ────────────────────────
     Route::middleware('role:proctor,admin,dean,program_chair')->group(function () {

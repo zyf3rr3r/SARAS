@@ -31,38 +31,163 @@ class ProctorAccess
         return self::isProctor($user);
     }
 
-    public static function oversightScopeIds(User $user): array
+    /**
+     * Check whether a single UserAccessScope row strictly matches the target Exam
+     * using conjunctive (AND) boundary checks to prevent cross-unit OR escalation.
+     */
+    private static function scopeRowMatchesExam(UserAccessScope $scope, Exam $exam): bool
     {
-        $scopes = UserAccessScope::query()->where('user_id', $user->id)->get();
+        $hasBoundary = $scope->department_id !== null
+            || $scope->program_id !== null
+            || $scope->course_id !== null
+            || $scope->revalida_cycle_id !== null;
 
-        $departmentIds = $scopes->pluck('department_id')
-            ->when($user->department_id, fn ($c) => $c->push($user->department_id))
-            ->filter()
-            ->map(fn ($id) => (int) $id)
-            ->unique()
-            ->values()
-            ->all();
+        if (!$hasBoundary) {
+            return false;
+        }
 
-        $programIds = $scopes->pluck('program_id')
-            ->when($user->program_id, fn ($c) => $c->push($user->program_id))
-            ->filter()
-            ->map(fn ($id) => (int) $id)
-            ->unique()
-            ->values()
-            ->all();
+        if ($scope->department_id !== null && (int) $exam->department_id !== (int) $scope->department_id) {
+            return false;
+        }
+        if ($scope->program_id !== null && (int) $exam->program_id !== (int) $scope->program_id) {
+            return false;
+        }
+        if ($scope->course_id !== null && (int) $exam->course_id !== (int) $scope->course_id) {
+            return false;
+        }
+        if ($scope->revalida_cycle_id !== null && (int) $exam->revalida_cycle_id !== (int) $scope->revalida_cycle_id) {
+            return false;
+        }
 
-        $courseIds = $scopes->pluck('course_id')
-            ->filter()
-            ->map(fn ($id) => (int) $id)
-            ->unique()
-            ->values()
-            ->all();
+        return true;
+    }
 
-        return [
-            'department_ids' => $departmentIds,
-            'program_ids'    => $programIds,
-            'course_ids'     => $courseIds,
+    /**
+     * Check whether a Dean/Program Chair has an explicitly authorized granular capability
+     * for the given Exam. Disabled by default unless a matching UserAccessScope sets it true.
+     */
+    public static function hasOversightCapability(User $user, Exam $exam, string $capability): bool
+    {
+        if (!self::isOversightRole($user)) {
+            return false;
+        }
+
+        $allowedCapabilities = [
+            'can_edit_rubrics',
+            'can_approve_rubrics',
+            'can_modify_scores',
+            'can_validate_scores',
+            'can_release_results',
         ];
+        if (!in_array($capability, $allowedCapabilities, true)) {
+            return false;
+        }
+
+        $scopes = UserAccessScope::query()->where('user_id', $user->id)->get();
+        foreach ($scopes as $scope) {
+            if ((bool) $scope->{$capability} && self::scopeRowMatchesExam($scope, $exam)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Check whether a Proctor Evaluator is assigned to the given Exam for rubric workflows.
+     * Draft exams allow roomless pre-assignments so Proctors can approve rubrics before seating;
+     * non-draft exams strictly require a finalized room assignment (room_id IS NOT NULL).
+     */
+    public static function isProctorAssignedToExam(User $user, Exam $exam): bool
+    {
+        if (!self::isProctor($user)) {
+            return false;
+        }
+
+        $query = RoomAssignment::query()
+            ->where('proctor_user_id', $user->id)
+            ->where('exam_id', $exam->id);
+
+        if ($exam->status !== 'draft') {
+            $query->whereNotNull('room_id');
+        }
+
+        return $query->exists();
+    }
+
+    /**
+     * Exam query scoped for rubric viewing (separates draft-rubric review from active exam visibility).
+     */
+    public static function rubricExamsFor(User $user): Builder
+    {
+        if (self::isProctor($user)) {
+            return Exam::query()->where(function (Builder $outer) use ($user) {
+                $outer->whereHas('roomAssignments', fn (Builder $assignments) =>
+                    $assignments->where('proctor_user_id', $user->id)->whereNotNull('room_id')
+                )->orWhere(function (Builder $draftQuery) use ($user) {
+                    $draftQuery->where('status', 'draft')
+                        ->whereHas('roomAssignments', fn (Builder $assignments) =>
+                            $assignments->where('proctor_user_id', $user->id));
+                });
+            });
+        }
+
+        return self::examsFor($user);
+    }
+
+    public static function canViewRubric(User $user, Exam $exam): bool
+    {
+        if (self::isAdministrator($user)) {
+            return true;
+        }
+
+        if (self::isOversightRole($user)) {
+            return self::canAccessExamByOversight($user, $exam);
+        }
+
+        if (self::isProctor($user)) {
+            return self::isProctorAssignedToExam($user, $exam);
+        }
+
+        return false;
+    }
+
+    /**
+     * Provisional default academic rubric editing policy:
+     * - Assigned Proctor Evaluators may edit rubrics for their assigned exams.
+     * - Deans/Program Chairs require explicit granular `can_edit_rubrics` authorization in scope.
+     * - EDP Administrators may edit draft rubric technical configurations only if not approving academic criteria.
+     */
+    public static function canEditRubrics(User $user, Exam $exam): bool
+    {
+        if (self::isProctorAssignedToExam($user, $exam)) {
+            return true;
+        }
+
+        if (self::isOversightRole($user)) {
+            return self::hasOversightCapability($user, $exam, 'can_edit_rubrics');
+        }
+
+        return false;
+    }
+
+    /**
+     * Provisional default academic rubric approval policy:
+     * - Assigned Proctor Evaluators are the provisional default approvers for their assigned exams.
+     * - Deans/Program Chairs require explicit granular `can_approve_rubrics` authorization in scope (disabled by default).
+     * - EDP System Administrators must NOT independently approve academic rubrics.
+     */
+    public static function canApproveRubrics(User $user, Exam $exam): bool
+    {
+        if (self::isProctorAssignedToExam($user, $exam)) {
+            return true;
+        }
+
+        if (self::isOversightRole($user)) {
+            return self::hasOversightCapability($user, $exam, 'can_approve_rubrics');
+        }
+
+        return false;
     }
 
     public static function canAccessExamByOversight(User $user, Exam $exam): bool
@@ -71,21 +196,29 @@ class ProctorAccess
             return false;
         }
 
-        $scope = self::oversightScopeIds($user);
-        if (empty($scope['department_ids']) && empty($scope['program_ids']) && empty($scope['course_ids'])) {
+        $scopes = UserAccessScope::query()->where('user_id', $user->id)->get();
+        if ($scopes->isNotEmpty()) {
+            foreach ($scopes as $scope) {
+                if (self::scopeRowMatchesExam($scope, $exam)) {
+                    return true;
+                }
+            }
             return false;
         }
 
-        if (!empty($scope['course_ids']) && $exam->course_id && in_array((int) $exam->course_id, $scope['course_ids'], true)) {
+        // Fallback to user's direct department/program assignment when no explicit UserAccessScope rows exist
+        if ($user->program_id !== null) {
+            if ((int) $exam->program_id !== (int) $user->program_id) {
+                return false;
+            }
+            if ($user->department_id !== null && (int) $exam->department_id !== (int) $user->department_id) {
+                return false;
+            }
             return true;
         }
 
-        if (!empty($scope['program_ids']) && $exam->program_id && in_array((int) $exam->program_id, $scope['program_ids'], true)) {
-            return true;
-        }
-
-        if (!empty($scope['department_ids']) && $exam->department_id && in_array((int) $exam->department_id, $scope['department_ids'], true)) {
-            return true;
+        if ($user->department_id !== null) {
+            return (int) $exam->department_id === (int) $user->department_id;
         }
 
         return false;
@@ -168,22 +301,53 @@ class ProctorAccess
         }
 
         if (self::isOversightRole($user)) {
-            $scope = self::oversightScopeIds($user);
-            if (empty($scope['department_ids']) && empty($scope['program_ids']) && empty($scope['course_ids'])) {
-                return $query->whereRaw('1 = 0');
+            $scopes = UserAccessScope::query()->where('user_id', $user->id)->get();
+            if ($scopes->isNotEmpty()) {
+                return $query->where(function (Builder $outer) use ($scopes) {
+                    $matchedAny = false;
+                    foreach ($scopes as $scope) {
+                        $hasBoundary = $scope->department_id !== null
+                            || $scope->program_id !== null
+                            || $scope->course_id !== null
+                            || $scope->revalida_cycle_id !== null;
+                        if (!$hasBoundary) {
+                            continue;
+                        }
+                        $matchedAny = true;
+                        $outer->orWhere(function (Builder $rowQuery) use ($scope) {
+                            if ($scope->department_id !== null) {
+                                $rowQuery->where('department_id', (int) $scope->department_id);
+                            }
+                            if ($scope->program_id !== null) {
+                                $rowQuery->where('program_id', (int) $scope->program_id);
+                            }
+                            if ($scope->course_id !== null) {
+                                $rowQuery->where('course_id', (int) $scope->course_id);
+                            }
+                            if ($scope->revalida_cycle_id !== null) {
+                                $rowQuery->where('revalida_cycle_id', (int) $scope->revalida_cycle_id);
+                            }
+                        });
+                    }
+                    if (!$matchedAny) {
+                        $outer->whereRaw('1 = 0');
+                    }
+                });
             }
 
-            return $query->where(function (Builder $q) use ($scope) {
-                if (!empty($scope['department_ids'])) {
-                    $q->orWhereIn('department_id', $scope['department_ids']);
+            if ($user->program_id !== null) {
+                $query->where('program_id', (int) $user->program_id);
+                if ($user->department_id !== null) {
+                    $query->where('department_id', (int) $user->department_id);
                 }
-                if (!empty($scope['program_ids'])) {
-                    $q->orWhereIn('program_id', $scope['program_ids']);
-                }
-                if (!empty($scope['course_ids'])) {
-                    $q->orWhereIn('course_id', $scope['course_ids']);
-                }
-            });
+                return $query;
+            }
+
+            if ($user->department_id !== null) {
+                return $query->where('department_id', (int) $user->department_id);
+            }
+
+            return $query->whereRaw('1 = 0');
         }
 
         if (self::isProctor($user)) {

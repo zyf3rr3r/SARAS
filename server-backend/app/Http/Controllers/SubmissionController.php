@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Events\GradingStatusUpdated;
+use App\Jobs\ProcessGradingJob;
 use App\Models\AuditLog;
 use App\Models\Exam;
 use App\Models\ExamSkill;
@@ -12,7 +14,10 @@ use App\Models\SubmissionFile;
 use App\Support\ProctorAccess;
 use App\Support\ItemizedScores;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use App\Services\FileParserService;
@@ -36,9 +41,9 @@ class SubmissionController extends Controller
         $validator = Validator::make($request->all(), [
             'exam_id'    => 'required|exists:exams,id',
             'skill_area' => 'required|string',
-            'file'       => 'nullable|file|max:51200',
+            'file'       => 'nullable|file|max:20480',
             'files'      => 'nullable|array',
-            'files.*'    => 'file|max:51200',
+            'files.*'    => 'file|max:20480',
         ]);
         if ($validator->fails()) return response()->json($validator->errors(), 400);
 
@@ -53,6 +58,13 @@ class SubmissionController extends Controller
         if ($exam->status !== 'active') {
             return response()->json([
                 'message' => 'Submissions are locked. This examination is currently ' . strtoupper($exam->status) . '.',
+            ], 422);
+        }
+
+        // 1b. Enforce configured examination deadline before accepting or storing any file
+        if ($exam->deadline && now()->gt(Carbon::parse($exam->deadline))) {
+            return response()->json([
+                'message' => 'Submissions are closed. The configured examination deadline has passed.',
             ], 422);
         }
 
@@ -97,61 +109,96 @@ class SubmissionController extends Controller
         }
 
         $studentId = auth('api')->id();
-        $existing = Submission::where('student_id', $studentId)
-            ->where('exam_id', $request->exam_id)
-            ->where('skill_area', $request->skill_area)
-            ->first();
-
-        if ($existing) {
-            if (in_array($existing->status, ['graded', 'confirmed'])) {
-                return response()->json([
-                    'message' => 'You have already submitted and completed your assessment for ' . strtoupper(str_replace('_', ' ', $request->skill_area)) . '. Re-submissions are locked once evaluated.',
-                ], 422);
-            }
-
-            $submission = $existing;
-            $submission->update([
-                'status'       => 'submitted',
-                'submitted_at' => now(),
-            ]);
-
-            $submission->files()->delete();
-        } else {
-            $submission = Submission::create([
-                'student_id'   => $studentId,
-                'exam_id'      => $request->exam_id,
-                'skill_area'   => $request->skill_area,
-                'status'       => 'submitted',
-                'submitted_at' => now(),
-            ]);
-        }
-
         $customName = $request->input('file_name');
         $hashes = $validation['hashes'] ?? [];
-        foreach ($uploadFiles as $idx => $f) {
-            $ext = strtolower($f->getClientOriginalExtension());
-            $origName = (count($uploadFiles) === 1 && !empty($customName)) ? $customName : $f->getClientOriginalName();
-            $path = $f->store('submissions/' . $submission->id, 'local');
+        $storedPaths = [];
 
-            SubmissionFile::create([
-                'submission_id'    => $submission->id,
-                'file_type'        => $ext,
-                'file_path'        => $path,
-                'original_name'    => $origName,
-                'file_size'        => $f->getSize(),
-                'mime_type'        => $f->getMimeType(),
-                'file_hash_sha256' => $hashes[$idx] ?? null,
-            ]);
+        try {
+            $submission = DB::transaction(function () use ($request, $studentId, $uploadFiles, $customName, $hashes, &$storedPaths) {
+                $existing = Submission::where('student_id', $studentId)
+                    ->where('exam_id', $request->exam_id)
+                    ->where('skill_area', $request->skill_area)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($existing) {
+                    if (in_array($existing->status, ['graded', 'confirmed', 'official_released'], true)) {
+                        abort(422, 'You have already submitted and completed your assessment for ' . strtoupper(str_replace('_', ' ', $request->skill_area)) . '. Re-submissions are locked once evaluated.');
+                    }
+
+                    if (in_array($existing->status, ['queued', 'checking', 'checked', 'ai_grading'], true)) {
+                        abort(409, 'A submission for this competency is currently queued or being evaluated. Please wait for processing to finish.');
+                    }
+
+                    $submission = $existing;
+                    $submission->update([
+                        'status'       => 'queued',
+                        'submitted_at' => now(),
+                    ]);
+
+                    $submission->files()->delete();
+                } else {
+                    $submission = Submission::create([
+                        'student_id'   => $studentId,
+                        'exam_id'      => $request->exam_id,
+                        'skill_area'   => $request->skill_area,
+                        'status'       => 'queued',
+                        'submitted_at' => now(),
+                    ]);
+                }
+
+                foreach ($uploadFiles as $idx => $f) {
+                    $ext = strtolower($f->getClientOriginalExtension());
+                    $origName = (count($uploadFiles) === 1 && !empty($customName)) ? $customName : $f->getClientOriginalName();
+                    $path = $f->store('submissions/' . $submission->id, 'local');
+                    $storedPaths[] = $path;
+
+                    SubmissionFile::create([
+                        'submission_id'    => $submission->id,
+                        'file_type'        => $ext,
+                        'file_path'        => $path,
+                        'original_name'    => $origName,
+                        'file_size'        => $f->getSize(),
+                        'mime_type'        => $f->getMimeType(),
+                        'file_hash_sha256' => $hashes[$idx] ?? null,
+                    ]);
+                }
+
+                AuditLog::create([
+                    'user_id'       => $studentId,
+                    'action'        => 'create_submission',
+                    'resource_type' => 'Submission',
+                    'resource_id'   => $submission->id,
+                    'new_values'    => [
+                        'exam_id'    => (int) $request->exam_id,
+                        'skill_area' => (string) $request->skill_area,
+                        'status'     => 'queued',
+                    ],
+                ]);
+
+                return $submission;
+            });
+        } catch (\Throwable $e) {
+            foreach ($storedPaths as $orphanPath) {
+                Storage::disk('local')->delete($orphanPath);
+            }
+            throw $e;
         }
 
-        AuditLog::create([
-            'user_id'       => auth('api')->id(),
-            'action'        => 'create_submission',
-            'resource_type' => 'Submission',
-            'resource_id'   => $submission->id
-        ]);
+        try {
+            event(new GradingStatusUpdated($submission));
+        } catch (\Throwable $e) {
+            Log::debug('SubmissionController: Broadcast skipped: ' . $e->getMessage());
+        }
 
-        return response()->json($submission->load('files'), 201);
+        try {
+            ProcessGradingJob::dispatch((int) $submission->id)->afterCommit();
+        } catch (\Throwable $e) {
+            Log::error("SubmissionController: Failed to dispatch grading job for submission {$submission->id}: " . $e->getMessage());
+            $submission->update(['status' => 'grading_failed']);
+        }
+
+        return response()->json($submission->fresh('files'), 201);
     }
 
     public function show($id)

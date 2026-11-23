@@ -206,7 +206,8 @@ export default function SubmissionPortal() {
   };
 
   const isWebDev = tab.key === "web_development";
-  const maxBytes = isWebDev ? 50_000_000 : tab.key === "programming" || tab.key === "database" ? 31457280 : 20971520;
+  // Provisional 20 MiB (20,971,520 bytes) per-file limit for official competencies
+  const maxBytes = isWebDev ? 50_000_000 : 20_971_520;
 
   // Sync tab with URL search parameter if provided (e.g. ?skill=programming)
   useEffect(() => {

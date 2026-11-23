@@ -45,9 +45,6 @@ class YearFourWebAssessmentFlowTest extends TestCase
         ])->assertCreated()->assertJsonPath('status', 'draft')->json('id');
         $rubric = Rubric::where('exam_id', $examId)->firstOrFail();
         $this->postJson("/api/exams/{$examId}/activate")->assertStatus(422);
-        $this->postJson("/api/rubrics/{$rubric->id}/approve")->assertOk();
-        $this->postJson("/api/exams/{$examId}/activate")
-            ->assertOk()->assertJsonPath('exam.status', 'active');
 
         StudentRevalidaAssignment::create([
             'student_id' => $student->id,
@@ -65,6 +62,11 @@ class YearFourWebAssessmentFlowTest extends TestCase
             'room_id' => $room->id,
             'seat_number' => 'PC-01',
         ]);
+
+        // Assigned Proctor approves academic rubric; Admin activates exam
+        $this->actingAs($proctor, 'api')->postJson("/api/rubrics/{$rubric->id}/approve")->assertOk();
+        $this->actingAs($admin, 'api')->postJson("/api/exams/{$examId}/activate")
+            ->assertOk()->assertJsonPath('exam.status', 'active');
 
         $webId = $this->actingAs($student, 'api')->post('/api/submissions', [
             'exam_id' => $examId,
@@ -87,14 +89,12 @@ class YearFourWebAssessmentFlowTest extends TestCase
 
         $this->assertSame(5, Submission::findOrFail($webId)->files()->count());
         $this->assertSame(1, Submission::findOrFail($spreadsheetId)->files()->count());
+        $this->assertSame(2, DB::table('jobs')->count());
 
         foreach ([$webId, $spreadsheetId] as $id) {
-            $this->actingAs($proctor, 'api')->postJson("/api/submissions/{$id}/grade")
-                ->assertStatus(202)->assertJsonPath('status', 'queued');
-            $this->assertSame(1, DB::table('jobs')->count());
             Artisan::call('queue:work', ['--once' => true, '--tries' => 1]);
-            $this->assertSame(0, DB::table('jobs')->count());
         }
+        $this->assertSame(0, DB::table('jobs')->count());
 
         $webStatus = $this->getJson("/api/submissions/{$webId}/grading-status")
             ->assertOk()->json();
