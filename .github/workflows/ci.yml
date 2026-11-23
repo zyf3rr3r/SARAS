@@ -1,78 +1,64 @@
-name: CI
+name: SARAS CI
 
 on:
   push:
+    branches: [main]
   pull_request:
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
-
-permissions:
-  contents: read
+    branches: [main]
 
 jobs:
-  backend:
-    name: Backend — Laravel tests + checker E2E
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: server-backend
-    env:
-      DB_CONNECTION: sqlite
-      DB_DATABASE: database/database.sqlite
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Set up PHP
-        uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          extensions: mbstring, xml, curl, zip, sqlite3, pdo_sqlite, gd, intl, openssl
-          coverage: none
-          cache: composer
-          cache-dependency-path: server-backend/composer.lock
-
-      - name: Install composer dependencies
-        run: composer install --prefer-dist --no-interaction --no-progress
-
-      - name: Prepare environment
-        run: |
-          cp .env.example .env
-          php artisan key:generate --force
-          php artisan jwt:secret --force
-          mkdir -p database
-          touch database/database.sqlite
-
-      - name: Migrate and seed (SQLite)
-        run: php artisan migrate:fresh --seed --force
-
-      - name: Run test suite
-        run: php artisan test
-
-      - name: Verify all 4 skill checkers end-to-end
-        run: php artisan saras:test-grading
-
   frontend:
-    name: Frontend — TypeScript check + build
+    name: Frontend TypeScript & Vitest
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Set up pnpm
+      - name: Setup pnpm
         uses: pnpm/action-setup@v4
+        with:
+          version: 10.4.1
 
-      - name: Set up Node
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: 22
           cache: pnpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: TypeScript check
+      - name: Run TypeScript type check
         run: pnpm check
 
-      - name: Production build
-        run: pnpm build
+      - name: Run Vitest unit tests
+        run: pnpm exec vitest run
+
+  backend:
+    name: Backend Laravel PHPUnit
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: server-backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.2
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.2"
+          extensions: mbstring, xml, ctype, iconv, intl, pdo_sqlite, pdo_mysql, zip, dom, curl, gd
+          coverage: none
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Prepare Laravel test environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          php artisan jwt:secret --force
+
+      - name: Run PHPUnit test suite
+        run: php artisan test

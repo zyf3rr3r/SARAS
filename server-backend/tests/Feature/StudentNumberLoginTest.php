@@ -103,6 +103,47 @@ class StudentNumberLoginTest extends TestCase
             ->assertJsonPath('user.role', 'student');
     }
 
+    public function test_unauthenticated_lookup_masks_pii_and_rejects_mismatched_identity(): void
+    {
+        $room = Room::create(['name' => 'Lab B', 'capacity' => 20]);
+        $exam = Exam::create(['name' => 'Practical', 'code' => 'LOOKUP-1', 'status' => 'active']);
+        RoomAssignment::create([
+            'student_id'   => '2023-00777',
+            'student_name' => 'Maria Angelica Sabornido',
+            'room_id'      => $room->id,
+            'exam_id'      => $exam->id,
+        ]);
+
+        // Unverified lookup masks the student's full name
+        $this->postJson('/api/auth/register/lookup', [
+            'student_id' => '2023-00777',
+        ])->assertOk()
+            ->assertJsonPath('identity_verified', false)
+            ->assertJsonPath('student_name', 'M**** A**** S****');
+
+        // Mismatched name is rejected
+        $this->postJson('/api/auth/register/lookup', [
+            'student_id' => '2023-00777',
+            'full_name'  => 'Wrong Person',
+        ])->assertStatus(422);
+
+        $this->postJson('/api/auth/register', [
+            'student_id'            => '2023-00777',
+            'name'                  => 'Wrong Person',
+            'email'                 => '2023-00777@smccnasipit.edu.ph',
+            'password'              => 'password123',
+            'password_confirmation' => 'password123',
+        ])->assertStatus(422);
+
+        // Verified name returns unmasked name and allows registration
+        $this->postJson('/api/auth/register/lookup', [
+            'student_id' => '2023-00777',
+            'full_name'  => 'Maria Sabornido',
+        ])->assertOk()
+            ->assertJsonPath('identity_verified', true)
+            ->assertJsonPath('student_name', 'Maria Angelica Sabornido');
+    }
+
     public function test_student_email_still_starts_password_recovery(): void
     {
         Mail::fake();

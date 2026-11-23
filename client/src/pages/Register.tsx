@@ -19,6 +19,7 @@ export default function Register() {
   const [, navigate] = useLocation();
   const [step, setStep] = useState<1 | 2>(1);
   const [studentId, setStudentId] = useState("");
+  const [fullName, setFullName] = useState("");
   const [studentInfo, setStudentInfo] = useState<StudentInfo | null>(null);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -27,15 +28,15 @@ export default function Register() {
 
   const handleLookup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!studentId.trim()) return;
+    if (!studentId.trim() || !fullName.trim()) return;
     setLoading(true);
     try {
-      const { data } = await authApi.lookupStudent(studentId.trim());
+      const { data } = await authApi.lookupStudent(studentId.trim(), fullName.trim());
       setStudentInfo(data as StudentInfo);
       setStep(2);
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error
-        ?? "Student ID not found. Please contact your administrator.";
+        ?? "Student ID or Full Name did not match our roster. Please contact your administrator.";
       toast.error(msg);
     } finally { setLoading(false); }
   };
@@ -96,22 +97,34 @@ export default function Register() {
           {step === 1 ? (
             <>
               <div className="mb-1 h-1 w-10 rounded-full bg-[#F5D000]" />
-              <h2 className="text-2xl font-bold text-[#1D2433]">Find your account</h2>
-              <p className="mt-1 text-sm text-[#667085]">Enter your Student ID to look up your room assignment.</p>
+              <h2 className="text-2xl font-bold text-[#1D2433]">Verify your roster record</h2>
+              <p className="mt-1 text-sm text-[#667085]">Enter your Student ID and official full name to verify your room assignment.</p>
               <form onSubmit={handleLookup} className="mt-8 space-y-4">
                 <div>
-                  <label className="text-sm font-medium text-[#1D2433]">Student ID</label>
+                  <label className="text-sm font-medium text-[#1D2433]" htmlFor="register-student-id">Student ID</label>
                   <input
+                    id="register-student-id"
                     value={studentId}
                     onChange={e => setStudentId(e.target.value)}
-                    placeholder="e.g. 2023-00123"
+                    placeholder="e.g. 2022-01438"
                     className="mt-1 w-full rounded-lg border border-[#E4E7EE] px-4 py-3 text-sm focus:border-[#2A4AA8] focus:outline-none"
                     required
                   />
                 </div>
-                <button type="submit" disabled={loading || !studentId.trim()}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#2A4AA8] py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#1E3576] transition-colors disabled:opacity-50">
-                  {loading ? <Loader2 size={16} className="animate-spin" /> : <><span>Look Up Student ID</span><ArrowRight size={16} /></>}
+                <div>
+                  <label className="text-sm font-medium text-[#1D2433]" htmlFor="register-full-name">Official Full Name</label>
+                  <input
+                    id="register-full-name"
+                    value={fullName}
+                    onChange={e => setFullName(e.target.value)}
+                    placeholder="First and Last Name on SMCC Roster"
+                    className="mt-1 w-full rounded-lg border border-[#E4E7EE] px-4 py-3 text-sm focus:border-[#2A4AA8] focus:outline-none"
+                    required
+                  />
+                </div>
+                <button type="submit" disabled={loading || !studentId.trim() || !fullName.trim()}
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#2A4AA8] py-3 text-sm font-semibold text-white shadow-sm hover:bg-[#1E3576] transition-colors disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2A4AA8]">
+                  {loading ? <Loader2 size={16} className="animate-spin" /> : <><span>Verify Student Identity</span><ArrowRight size={16} /></>}
                 </button>
               </form>
             </>

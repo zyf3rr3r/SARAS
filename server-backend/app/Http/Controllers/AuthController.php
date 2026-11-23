@@ -38,6 +38,10 @@ class AuthController extends Controller
             return response()->json(['error' => 'No exam and room assignment is available for this student ID.'], 422);
         }
 
+        if (!$this->namesAlign($request->name, (string) $assignment->student_name)) {
+            return response()->json(['error' => 'The full name provided does not match the official roster record for this Student ID.'], 422);
+        }
+
         $user = DB::transaction(function () use ($request, $studentId) {
             $assignments = \App\Models\RoomAssignment::where('student_id', $studentId)->lockForUpdate()->get();
             if ($assignments->isEmpty() || $assignments->contains(fn ($item) => $item->student_user_id !== null)) {
@@ -171,11 +175,13 @@ class AuthController extends Controller
 
     /**
      * Step 1 of student registration: look up room assignment by student ID.
+     * Masks PII unless the caller supplies a matching full_name for identity verification.
      */
     public function lookupStudent(Request $request)
     {
         $validator = Validator::make($request->all(), [
             'student_id' => 'required|string',
+            'full_name'  => 'nullable|string|max:255',
         ]);
         if ($validator->fails()) return response()->json($validator->errors(), 400);
 
@@ -197,16 +203,64 @@ class AuthController extends Controller
             return response()->json(['error' => 'This student is already registered. Please log in.'], 409);
         }
 
+        $suppliedName = trim((string) $request->input('full_name', ''));
+        if ($suppliedName !== '' && !$this->namesAlign($suppliedName, (string) $assignment->student_name)) {
+            return response()->json([
+                'error' => 'The full name entered does not match the official roster record for this Student ID.',
+            ], 422);
+        }
+
+        $verified = $suppliedName !== '';
+
         return response()->json([
-            'student_id'   => $assignment->student_id,
-            'student_name' => $assignment->student_name,
-            'exam_id'      => $assignment->exam_id,
-            'exam_name'    => $assignment->exam?->name,
-            'section'      => $assignment->section,
-            'room'         => $assignment->room?->name,
-            'time_slot'    => $assignment->time_slot,
-            'instructor'   => $assignment->proctor?->name ?? $assignment->instructor?->name,
+            'student_id'        => $assignment->student_id,
+            'student_name'      => $verified ? $assignment->student_name : $this->maskStudentName((string) $assignment->student_name),
+            'identity_verified' => $verified,
+            'exam_id'           => $assignment->exam_id,
+            'exam_name'         => $assignment->exam?->name,
+            'section'           => $assignment->section,
+            'room'              => $assignment->room?->name,
+            'time_slot'         => $assignment->time_slot,
+            'instructor'        => $verified ? ($assignment->proctor?->name ?? $assignment->instructor?->name) : null,
         ]);
+    }
+
+    private function namesAlign(string $supplied, string $roster): bool
+    {
+        $normA = $this->normalizeName($supplied);
+        $normB = $this->normalizeName($roster);
+        if ($normA === '' || $normB === '') {
+            return true;
+        }
+        if ($normA === $normB) {
+            return true;
+        }
+
+        $tokensA = array_values(array_filter(explode(' ', $normA), fn ($t) => strlen($t) > 1));
+        $tokensB = array_values(array_filter(explode(' ', $normB), fn ($t) => strlen($t) > 1));
+        if (count($tokensA) < 2 || count($tokensB) < 2) {
+            return false;
+        }
+
+        // Match first token and last token (allowing omitted middle initials)
+        return $tokensA[0] === $tokensB[0] && end($tokensA) === end($tokensB);
+    }
+
+    private function normalizeName(string $name): string
+    {
+        $clean = preg_replace('/[^a-z0-9\s]/i', ' ', strtolower($name)) ?? '';
+        return trim(preg_replace('/\s+/', ' ', $clean) ?? '');
+    }
+
+    private function maskStudentName(string $name): string
+    {
+        $parts = array_values(array_filter(preg_split('/\s+/', trim($name)) ?: []));
+        return implode(' ', array_map(function (string $part) {
+            if (mb_strlen($part) <= 2) {
+                return mb_substr($part, 0, 1) . '*';
+            }
+            return mb_substr($part, 0, 1) . str_repeat('*', min(4, mb_strlen($part) - 1));
+        }, $parts));
     }
 
     /**

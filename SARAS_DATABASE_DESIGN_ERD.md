@@ -1,24 +1,24 @@
-# 2.8 Entity Relationship Diagram (ERD) — SARAS Database Design
+# 2.8 Entity Relationship Diagram (ERD): SARAS Database Design
 
 > **Document Type:** Academic Research Paper / Capstone Manuscript Section 2.8  
 > **System Name:** Skill-Based Automated Revalida Assessment System (SARAS)  
-> **Database Engine:** PostgreSQL 16 (Laravel 11 Eloquent ORM Schema)  
+> **Database Engine:** MySQL 8.0 (Laravel 11 Eloquent ORM Schema)  
 > **Figures Included:**
-> - *Figure 9. Entity Relationship Diagram- Database Design* (Institutional Manuscript Match)
-> - *Figure 10. Entity Relationship Diagram – Database Design* (Sequential Follow-up to Figures 8 & 9 Sequence Diagrams)
+> - *Figure 9. Entity Relationship Diagram: Database Design* (Institutional Manuscript Match)
+> - *Figure 10. Entity Relationship Diagram: Database Design* (Sequential Follow-up to Figures 8 & 9 Sequence Diagrams)
 
 ---
 
 ## 1. Architectural Overview
 
-The SARAS Entity Relationship Diagram (ERD) defines the relational foundation supporting multi-skill automated practical revalida examinations. The architecture guarantees deterministic reproducibility, transparent AI evaluation, and immutable proctor audit trails across four core practical skill domains (**Word Processing**, **Spreadsheets**, **Programming**, and **Database Engineering**).
+The SARAS Entity Relationship Diagram (ERD) defines the relational foundation supporting multi-skill automated practical revalida examinations across Saint Michael College of Caraga (SMCC). The architecture guarantees deterministic reproducibility, transparent AI advisory evaluation, itemized criterion-level scoring, and immutable proctor audit trails across five practical competency domains (**Word Processing**, **Spreadsheets**, **Programming**, **Database Engineering**, and **Full-Stack Web Development**).
 
 The relational schema is structured into five cohesive functional clusters:
-1. **User Security & Authentication Core:** Manages identity, role-based access control (RBAC), Sanctum token authentication, and comprehensive audit logs.
-2. **Physical & Academic Infrastructure:** Tracks physical testing rooms, proctors/instructors, scheduled seat allocations, and overall exam lifecycle.
-3. **Rubric Engine & Deterministic Test Cases:** Stores versioned hierarchical evaluation rubrics, skill-specific criteria, and deterministic test cases for automated script execution.
-4. **Deliverable Ingestion & Multi-Tier Assessment:** Coordinates student submissions, physical file metadata, deterministic syntax/structural validation, generative AI advisory scoring, and final composite grading.
-5. **Analytical & Materialized Reporting Views:** Real-time materialized database views supplying high-performance dashboard queries for proctor oversight, institutional accreditation, and batch certificate generation.
+1. **Identity, Role Separation & Academic Hierarchy:** Manages institutional accounts (`student`, `proctor`, `edp`, `admin`, `dean`, `program_chair`), single-session enforcement (`active_assessment_sessions`), multi-department structure (`departments`, `programs`, `courses`, `user_access_scopes`), and system-wide audit logs (`audit_logs`).
+2. **Revalida Cycles, Physical Lab Logistics & Examinations:** Tracks school-year Revalida cycles (`revalida_cycles`), student cycle enrollments (`student_revalida_assignments`), physical computer laboratories (`rooms`), scheduled seat and proctor allocations (`room_assignments`), and examination configurations (`exams`, `exam_skills`).
+3. **Versioned Rubric Engine & Deterministic Test Suites:** Stores version-controlled evaluation rubrics (`rubrics`) with admin approval gating (`draft`, `approved`, `legacy`), competency criteria (`rubric_criteria`), and unit/request test suites (`test_cases`).
+4. **Deliverable Ingestion & Multi-Tier Assessment Pipeline:** Coordinates student submissions (`submissions`, `submission_files`), Tier-1 deterministic checks (`deterministic_checks`), Tier-2 local LLM evidence evaluation (`ai_assessments`), itemized criterion scores (`submission_criterion_scores`), and Tier-3 authoritative final scores (`final_scores`).
+5. **Immutable Score Adjustment History:** Append-only criterion-level revision history (`score_adjustment_histories`) recording previous/new points, evaluator identity, mandatory justification remarks, and supporting evidence.
 
 ---
 
@@ -26,10 +26,10 @@ The relational schema is structured into five cohesive functional clusters:
 
 | Diagram Name | File Format | Resolution / Size | Primary Usage |
 | :--- | :---: | :---: | :--- |
-| **Figure 9. ERD – Database Design** | `PNG` | 3480 × 2360 (300 DPI, 375 KB) | **Official Thesis Manuscript Submission** (Direct match with institutional template) |
-| **Figure 9. ERD – Database Design** | `SVG` | Scalable Vector (52 KB) | Lossless printing & LaTeX vector compilation |
-| **Figure 10. ERD – Database Design** | `PNG` | 3480 × 2360 (300 DPI, 375 KB) | Alternative numbering when following Figures 8 & 9 Sequence Diagrams |
-| **Figure 10. ERD – Database Design** | `SVG` | Scalable Vector (52 KB) | Vector format for Figure 10 numbering |
+| **Figure 9. ERD: Database Design** | `PNG` | 3480 × 2360 (300 DPI) | **Official Thesis Manuscript Submission** |
+| **Figure 9. ERD: Database Design** | `SVG` | Scalable Vector | Lossless printing & LaTeX vector compilation |
+| **Figure 10. ERD: Database Design** | `PNG` | 3480 × 2360 (300 DPI) | Sequential figure numbering following Sequence Diagrams |
+| **Figure 10. ERD: Database Design** | `SVG` | Scalable Vector | Vector format for Figure 10 numbering |
 | **Interactive HTML Viewer** | `HTML` | Standalone browser viewer | Dual tab switcher with zoom and high-res downloads |
 
 - **Figure 9 PNG (Local Path):** `c:\Users\gabri\Downloads\SARAS PROTOTYPE\saras-erd.png`
@@ -40,147 +40,203 @@ The relational schema is structured into five cohesive functional clusters:
 
 ## 3. Data Dictionary & Table Definitions
 
-### Cluster 1: User Security & Authentication Core
+### Cluster 1: Identity, Role Separation & Academic Hierarchy
+
+#### `departments`
+Academic colleges and institutional departments (e.g., `CCIS`, `CBA`, `COE`).
+- `id` (BIGINT UNSIGNED, **PK**): Unique department identifier.
+- `code` (VARCHAR 32, **UNIQUE**): Short department code (e.g., `CCIS`).
+- `name` (VARCHAR 255): Full college or department title.
+- `is_active` (BOOLEAN): Active status flag (Default: `true`).
+- `created_at` / `updated_at` (TIMESTAMP).
+
+#### `programs`
+Degree programs belonging to an academic department (e.g., `BSIT`, `BSCS`, `BSIS`, `BLIS`).
+- `id` (BIGINT UNSIGNED, **PK**): Unique program identifier.
+- `department_id` (BIGINT UNSIGNED, **FK**): Parent department (`departments.id`).
+- `code` (VARCHAR 32, **UNIQUE**): Degree program code (e.g., `BSIT`).
+- `name` (VARCHAR 255): Full degree program title.
+- `is_active` (BOOLEAN): Active status flag (Default: `true`).
+- `created_at` / `updated_at` (TIMESTAMP).
+
+#### `courses`
+Specific curriculum courses and capstone/revalida subjects under a degree program.
+- `id` (BIGINT UNSIGNED, **PK**): Unique course identifier.
+- `program_id` (BIGINT UNSIGNED, **FK**): Parent degree program (`programs.id`).
+- `code` (VARCHAR 64): Course code (unique per `program_id`).
+- `name` (VARCHAR 255): Course title.
+- `assessment_type` (VARCHAR 64): Assessment classification (Default: `practical_revalida`).
+- `year_level` (VARCHAR 32, NULLABLE): Target year level (`1st Year` to `4th Year`).
+- `is_active` (BOOLEAN): Active status flag (Default: `true`).
+- `created_at` / `updated_at` (TIMESTAMP).
 
 #### `users`
-Core table for all institutional actors (Students, Proctors, Department Admins, System Superadmins).
-- `id` (BIGINT, **PK**): Unique user identifier.
-- `name` (VARCHAR 255): Full legal name of the user.
+Core identity table for all institutional actors.
+- `id` (BIGINT UNSIGNED, **PK**): Unique user identifier.
+- `student_id` (VARCHAR 64, NULLABLE, **UNIQUE**): Official institutional Student ID (for student examinees).
+- `name` (VARCHAR 255): Full legal name.
 - `email` (VARCHAR 255, **UNIQUE**): Institutional academic email.
-- `email_verified_at` (TIMESTAMP, NULLABLE): Verification timestamp.
 - `password` (VARCHAR 255): Bcrypt hashed password string.
-- `role` (VARCHAR 50): Primary role enum (`student`, `proctor`, `admin`, `faculty`).
-- `remember_token` (VARCHAR 100, NULLABLE): Session remember token.
-- `created_at` / `updated_at` (TIMESTAMP): Record audit timestamps.
-
-#### `roles`
-Configurable role catalog for granular role permissions.
-- `id` (BIGINT, **PK**): Role ID.
-- `name` (VARCHAR 50, **UNIQUE**): Role slug identifier (`admin`, `proctor`, `student`).
-- `description` (TEXT, NULLABLE): Administrative description of role permissions.
+- `role` (VARCHAR 50): Role identifier (`student`, `proctor`, `edp`, `admin`, `dean`, `program_chair`).
+- `department_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Assigned department (`departments.id`).
+- `program_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Assigned degree program (`programs.id`).
+- `active_session_id` (VARCHAR 100, NULLABLE): Active JWT session SID enforcing single-session login.
 - `created_at` / `updated_at` (TIMESTAMP).
 
-#### `password_reset_tokens`
-Ephemeral tokens for secure self-service password recovery.
-- `email` (VARCHAR 255, **PK**): User email address requesting reset.
-- `token` (VARCHAR 255): Cryptographic reset hash.
-- `created_at` (TIMESTAMP): Issuance timestamp.
-
-#### `personal_access_tokens`
-Laravel Sanctum API tokens for secure mobile and desktop client authentication.
-- `id` (BIGINT, **PK**): Token primary key.
-- `tokenable_id` (BIGINT, **FK**): Polymorphic owner ID (`users.id`).
-- `tokenable_type` (VARCHAR 255): Polymorphic class model (`App\Models\User`).
-- `name` (VARCHAR 255): Token descriptive name (e.g., `web-session`, `lab-terminal`).
-- `token` (VARCHAR 64, **UNIQUE**): SHA-256 hashed API token.
-- `abilities` (TEXT, NULLABLE): JSON-encoded scopes and capability list.
-- `last_used_at` (TIMESTAMP, NULLABLE): Most recent activity timestamp.
-- `expires_at` (TIMESTAMP, NULLABLE): Token validity expiration date.
+#### `user_access_scopes`
+Granular oversight scope assignments for Deans, Program Chairs, and Proctors.
+- `id` (BIGINT UNSIGNED, **PK**): Scope record ID.
+- `user_id` (BIGINT UNSIGNED, **FK**): Scoped user (`users.id`).
+- `department_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Scoped department (`departments.id`).
+- `program_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Scoped program (`programs.id`).
+- `course_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Scoped course (`courses.id`).
+- `revalida_cycle_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Scoped Revalida cycle (`revalida_cycles.id`).
+- `scope_role` (VARCHAR 32): Oversight level (Default: `oversight`).
 - `created_at` / `updated_at` (TIMESTAMP).
+
+#### `active_assessment_sessions`
+Tracks active examinee workstation sessions to enforce single-workstation concurrency and allow Proctor recovery resets.
+- `id` (BIGINT UNSIGNED, **PK**): Session ID.
+- `student_id` (BIGINT UNSIGNED, **FK**): Examinee user (`users.id`).
+- `revalida_cycle_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Associated cycle (`revalida_cycles.id`).
+- `exam_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Associated exam (`exams.id`).
+- `session_token` (VARCHAR 64, **UNIQUE**): Workstation session UUID token.
+- `status` (VARCHAR 32): Session state (`ACTIVE`, `COMPLETED`, `RESET_BY_PROCTOR`, `RESET_BY_ADMIN`, `TERMINATED`).
+- `ip_address` (VARCHAR 45, NULLABLE): Workstation IPv4/IPv6 address.
+- `device_info` (TEXT, NULLABLE): Browser User-Agent metadata.
+- `started_at` / `last_activity_at` / `ended_at` (TIMESTAMP).
+- `terminated_by_user_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Staff member who reset/terminated the session (`users.id`).
+- `termination_reason` (VARCHAR 255, NULLABLE): Documented recovery reason.
 
 #### `audit_logs`
-Immutable compliance and security log recording every administrative intervention and score override.
-- `id` (BIGINT, **PK**): Audit entry ID.
-- `user_id` (BIGINT, **FK**, NULLABLE): Actor triggering the event (`users.id`).
-- `action` (VARCHAR 100): Action identifier (`login`, `score_override`, `rubric_update`, `file_download`).
-- `resource_type` (VARCHAR 100, NULLABLE): Affected model (`final_scores`, `exams`, `submissions`).
-- `resource_id` (BIGINT, NULLABLE): Target record primary key.
-- `old_values` (JSONB, NULLABLE): Pre-mutation state snapshot.
-- `new_values` (JSONB, NULLABLE): Post-mutation state snapshot.
-- `ip_address` (VARCHAR 45, NULLABLE): IPv4 / IPv6 client network origin.
-- `user_agent` (TEXT, NULLABLE): Client browser or terminal identifier.
-- `created_at` (TIMESTAMP): Timestamp of action occurrence.
+System-wide compliance and security trail recording administrative actions, pipeline executions, score confirmations, and official result releases.
+- `id` (BIGINT UNSIGNED, **PK**): Audit entry ID.
+- `user_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Actor triggering the event (`users.id`).
+- `action` (VARCHAR 100): Action identifier (`run_checks`, `run_ai_assessment`, `proctor_validation`, `confirm_score`, `release_student_results`, `generate_individual_result_pdf`).
+- `resource_type` (VARCHAR 100, NULLABLE): Target entity model (`Submission`, `FinalScore`, `Exam`, `Rubric`).
+- `resource_id` (BIGINT UNSIGNED, NULLABLE): Target record primary key.
+- `criterion_id` (BIGINT UNSIGNED, NULLABLE): Referenced criterion ID on itemized score adjustments.
+- `old_values` (JSON, NULLABLE): Pre-mutation state snapshot.
+- `new_values` (JSON, NULLABLE): Post-mutation state snapshot.
+- `remark` (TEXT, NULLABLE): Mandatory evaluator justification or action note.
+- `supporting_evidence` (TEXT, NULLABLE): Referenced evidence locator.
+- `ip_address` (VARCHAR 45, NULLABLE): Client IP address.
+- `user_agent` (TEXT, NULLABLE): Client User-Agent header.
+- `created_at` / `updated_at` (TIMESTAMP).
 
 ---
 
-### Cluster 2: Physical & Academic Infrastructure
+### Cluster 2: Revalida Cycles, Physical Lab Logistics & Examinations
+
+#### `revalida_cycles`
+Defines an institutional Revalida academic cycle (e.g., `SY 2027-2028 2nd Semester`).
+- `id` (BIGINT UNSIGNED, **PK**): Cycle ID.
+- `school_year_label` (VARCHAR 100, **UNIQUE**): Display label for the cycle.
+- `status` (VARCHAR 32): Lifecycle status (`draft`, `active`, `closed`, `archived`).
+- `is_active` (BOOLEAN): Active cycle indicator.
+- `start_date` / `end_date` (DATE, NULLABLE).
+- `created_at` / `updated_at` (TIMESTAMP).
+
+#### `student_revalida_assignments`
+Authoritative enrollment linking an examinee to a specific Revalida cycle.
+- `id` (BIGINT UNSIGNED, **PK**): Assignment ID.
+- `student_id` (BIGINT UNSIGNED, **FK**): Student user (`users.id`).
+- `revalida_cycle_id` (BIGINT UNSIGNED, **FK**): Assigned cycle (`revalida_cycles.id`).
+- `status` (VARCHAR 32): Enrollment status (`assigned`, `completed`).
+- `assigned_by` (BIGINT UNSIGNED, **FK**, NULLABLE): Assigning administrator (`users.id`).
+- `created_at` / `updated_at` (TIMESTAMP).
 
 #### `rooms`
-Physical laboratory rooms and testing centers equipped for revalida examinations.
-- `id` (BIGINT, **PK**): Room ID.
-- `name` (VARCHAR 100): Laboratory designation (e.g., `Lab 301 - IT Network Center`).
-- `capacity` (INT): Maximum seated student terminals (Default: 30).
-- `time_slot` (VARCHAR 50, NULLABLE): Default session interval (e.g., `08:00 - 11:00 AM`).
-- `created_at` / `updated_at` (TIMESTAMP).
-
-#### `instructors`
-Faculty members and assigned revalida proctors conducting live laboratory oversight.
-- `id` (BIGINT, **PK**): Instructor primary key.
-- `name` (VARCHAR 255): Full faculty name.
-- `department` (VARCHAR 100, NULLABLE): Academic department (e.g., `College of Computer Studies`).
-- `email` (VARCHAR 255, **UNIQUE**): Institutional faculty email.
-- `created_at` / `updated_at` (TIMESTAMP).
-
-#### `room_assignments`
-Maps examinees to physical computer lab stations, assigned proctors, and attendance records.
-- `id` (BIGINT, **PK**): Assignment ID.
-- `room_id` (BIGINT, **FK**, NULLABLE): Assigned testing room (`rooms.id`).
-- `instructor_id` (BIGINT, **FK**, NULLABLE): Presiding proctor (`instructors.id`).
-- `student_id` (VARCHAR 50, INDEX): Institutional student identification number.
-- `student_name` (VARCHAR 255): Full examinee student name.
-- `section` (VARCHAR 50, NULLABLE): Academic class block / section (e.g., `BSIT-4A`).
-- `attendance_status` (VARCHAR 20): Status (`pending`, `present`, `absent`).
-- `seat_number` (VARCHAR 20, NULLABLE): Assigned terminal number (e.g., `PC-14`).
-- `time_slot` (VARCHAR 50, NULLABLE): Examination session window.
-- `date` (DATE, NULLABLE): Scheduled date of practical exam.
+Physical computer laboratories equipped for supervised practical examinations.
+- `id` (BIGINT UNSIGNED, **PK**): Room ID.
+- `name` (VARCHAR 100): Laboratory designation (e.g., `CL-1`, `CL-2`).
+- `capacity` (INT): Maximum workstation capacity (Default: `30`).
+- `time_slot` (VARCHAR 50, NULLABLE): Default session window.
 - `created_at` / `updated_at` (TIMESTAMP).
 
 #### `exams`
-Defines an official Revalida Examination offering.
-- `id` (BIGINT, **PK**): Exam ID.
-- `created_by` (BIGINT, **FK**, NULLABLE): Administrator who authored the exam (`users.id`).
-- `name` (VARCHAR 255): Exam title (e.g., `BSIT Senior Revalida Assessment 2026`).
-- `code` (VARCHAR 50, **UNIQUE**): Course or exam code (e.g., `REV-2026-CSIT`).
-- `year_level` (VARCHAR 20, NULLABLE): Targeted curriculum cohort (e.g., `4th Year`).
-- `date` (DATE, NULLABLE): Examination date.
-- `deadline` (DATETIME, NULLABLE): Hard cut-off timestamp for deliverable uploads.
-- `status` (ENUM): Lifecycle status (`draft`, `active`, `closed`, `archived`).
+Defines a practical Revalida examination session.
+- `id` (BIGINT UNSIGNED, **PK**): Exam ID.
+- `revalida_cycle_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Parent Revalida cycle (`revalida_cycles.id`).
+- `department_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Owning department (`departments.id`).
+- `program_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Target degree program (`programs.id`).
+- `course_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Target course (`courses.id`).
+- `created_by` (BIGINT UNSIGNED, **FK**, NULLABLE): Authoring administrator (`users.id`).
+- `name` (VARCHAR 255): Examination title.
+- `code` (VARCHAR 50, **UNIQUE**): Unique examination code.
+- `year_level` (VARCHAR 32, NULLABLE): Cohort year level (`1st Year` to `4th Year`).
+- `semester` (VARCHAR 32, NULLABLE): Academic semester (`1st Semester`, `2nd Semester`).
+- `date` (DATE, NULLABLE): Scheduled examination date.
+- `deadline` (DATETIME, NULLABLE): Submission cutoff timestamp.
+- `status` (ENUM): Lifecycle state (`draft`, `active`, `closed`, `archived`).
 - `created_at` / `updated_at` (TIMESTAMP).
 
 #### `exam_skills`
-Skill competencies included within a specific revalida exam.
-- `id` (BIGINT, **PK**): Exam skill ID.
-- `exam_id` (BIGINT, **FK**): Associated exam (`exams.id`).
-- `skill_type` (ENUM): Skill domain (`word`, `spreadsheet`, `programming`, `database`).
-- `task_description` (TEXT, NULLABLE): Problem statement instructions and specifications.
-- `enabled` (BOOLEAN): Active status toggle (Default: `true`).
+Competency domains enabled on a specific examination.
+- `id` (BIGINT UNSIGNED, **PK**): Exam skill ID.
+- `exam_id` (BIGINT UNSIGNED, **FK**): Parent exam (`exams.id`).
+- `skill_type` (VARCHAR 50): Competency domain (`word`, `spreadsheet`, `programming`, `database`, `web_development`).
+- `programming_language` (VARCHAR 32, NULLABLE): Target language for programming tasks (`python`, `java`, `c`).
+- `task_description` (TEXT, NULLABLE): Practical instructions for examinees.
+- `starter_file_path` / `starter_file_name` (VARCHAR 255, NULLABLE): Optional starter template file.
+- `enabled` (BOOLEAN): Competency enabled flag (Default: `true`).
+- `created_at` / `updated_at` (TIMESTAMP).
+
+#### `room_assignments`
+Maps an examinee to an examination, physical laboratory room, workstation seat, and assigned Proctor Evaluator.
+- `id` (BIGINT UNSIGNED, **PK**): Roster assignment ID.
+- `exam_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Assigned examination (`exams.id`).
+- `room_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Assigned laboratory room (`rooms.id`).
+- `student_user_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Linked student account (`users.id`).
+- `proctor_user_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Assigned Proctor Evaluator (`users.id`).
+- `student_id` (VARCHAR 50, INDEX): Institutional Student ID number.
+- `student_name` (VARCHAR 255): Full legal name on the roster.
+- `program` / `year_level` / `section` (VARCHAR 50, NULLABLE): Cohort classification.
+- `seat_number` (VARCHAR 20, NULLABLE): Assigned lab workstation terminal (e.g., `PC-01`).
+- `time_slot` (VARCHAR 50, NULLABLE): Scheduled session window.
+- `date` (DATE, NULLABLE): Scheduled examination date.
 - `created_at` / `updated_at` (TIMESTAMP).
 
 ---
 
-### Cluster 3: Rubric Engine & Automated Testing Engine
+### Cluster 3: Versioned Rubric Engine & Deterministic Test Suites
 
 #### `rubrics`
-Version-controlled scoring rubrics attached to specific revalida examinations.
-- `id` (BIGINT, **PK**): Rubric ID.
-- `exam_id` (BIGINT, **FK**): Associated exam (`exams.id`).
-- `created_by` (BIGINT, **FK**, NULLABLE): Creator admin (`users.id`).
-- `name` (VARCHAR 255, NULLABLE): Rubric name (e.g., `BSIT Revalida Standard Rubric v2.1`).
-- `version` (INT): Incremental revision number (Default: `1`).
+Version-controlled scoring rubrics requiring administrative approval before exam activation.
+- `id` (BIGINT UNSIGNED, **PK**): Rubric ID.
+- `exam_id` (BIGINT UNSIGNED, **FK**): Associated examination (`exams.id`).
+- `created_by` (BIGINT UNSIGNED, **FK**, NULLABLE): Authoring user (`users.id`).
+- `name` / `title` (VARCHAR 255, NULLABLE): Rubric title.
+- `version` (INT UNSIGNED): Immutable version number (Default: `1`; increments when edited after submission activity).
+- `status` (VARCHAR 32): Approval state (`draft`, `approved`, `legacy`).
+- `approved_by` (BIGINT UNSIGNED, **FK**, NULLABLE): Approving administrator or oversight authority (`users.id`).
+- `approved_at` (TIMESTAMP, NULLABLE): Approval timestamp.
 - `created_at` / `updated_at` (TIMESTAMP).
 
 #### `rubric_criteria`
-Individual evaluation criteria defining scoring rules, weights, and evaluation engines.
-- `id` (BIGINT, **PK**): Criterion ID.
-- `rubric_id` (BIGINT, **FK**): Parent rubric (`rubrics.id`).
-- `skill_type` (ENUM): Competency area (`word`, `spreadsheet`, `programming`, `database`).
-- `eval_type` (VARCHAR 30): Engine tier (`deterministic`, `ai_advisory`, `hybrid`).
-- `criteria` (VARCHAR 255): Short criterion name (e.g., `SQL 3NF Normalization & Foreign Key Integrity`).
-- `description` (TEXT, NULLABLE): Exhaustive scoring guidelines for human and AI evaluators.
-- `rule_config` (JSONB, NULLABLE): Machine-readable execution parameters (e.g., AST regex rules, schema checks).
-- `max_points` (DECIMAL 5,2): Maximum score achievable (Default: 10.00).
-- `weight` (DECIMAL 5,2): Weighted multiplier within the composite calculation (Default: 1.00).
+Individual competency criteria defining weights, point ceilings, and automated evaluation rules.
+- `id` (BIGINT UNSIGNED, **PK**): Criterion ID.
+- `rubric_id` (BIGINT UNSIGNED, **FK**): Parent rubric (`rubrics.id`).
+- `skill_type` (VARCHAR 50): Competency domain (`word`, `spreadsheet`, `programming`, `database`, `web_development`).
+- `criterion_code` (VARCHAR 64, NULLABLE): Machine-readable criterion identifier (e.g., `SPR-01`, `WEB-04`).
+- `eval_type` (VARCHAR 32): Evaluation mode (`deterministic`, `ai_assisted`, `hybrid`, `manual`).
+- `criteria` (VARCHAR 255): Criterion title.
+- `description` (TEXT, NULLABLE): Detailed grading specification.
+- `rule_config` (JSON, NULLABLE): Structured deterministic rules or isolated Web PHP `runtime_tests`.
+- `max_points` (DECIMAL 6,2): Maximum points for this criterion.
+- `weight` (DECIMAL 5,2): Percentage weight within the competency (must sum to `100%` per skill for rubric approval).
+- `sort_order` (INT): Display order.
 - `created_at` / `updated_at` (TIMESTAMP).
 
 #### `test_cases`
-Automated unit test cases used by deterministic execution sandboxes (e.g., Judge0 / SQL query runners).
-- `id` (BIGINT, **PK**): Test case ID.
-- `rubric_criterion_id` (BIGINT, **FK**): Target programming/database criterion (`rubric_criteria.id`).
-- `input` (TEXT, NULLABLE): Standard input (stdin) provided to examinee code.
-- `expected_output` (TEXT): Expected standard output (stdout) or SQL table result set.
-- `is_hidden` (BOOLEAN): Hidden test case flag to prevent student hardcoding (Default: `false`).
-- `points` (DECIMAL 5,2): Point value allocated to passing this test case.
-- `description` (VARCHAR 255, NULLABLE): Test case objective (e.g., `Handles empty array edge case`).
+Automated I/O test suites for Programming and Database criteria.
+- `id` (BIGINT UNSIGNED, **PK**): Test case ID.
+- `rubric_criterion_id` (BIGINT UNSIGNED, **FK**): Parent criterion (`rubric_criteria.id`).
+- `input` (TEXT, NULLABLE): Standard input (`stdin`) payload.
+- `expected_output` (TEXT): Expected standard output (`stdout`) or scalar result.
+- `is_hidden` (BOOLEAN): Hidden test case flag (Default: `false`).
+- `points` (DECIMAL 5,2): Points allocated to passing this test case.
+- `description` (VARCHAR 255, NULLABLE): Test case description.
 - `created_at` / `updated_at` (TIMESTAMP).
 
 ---
@@ -188,141 +244,117 @@ Automated unit test cases used by deterministic execution sandboxes (e.g., Judge
 ### Cluster 4: Deliverable Ingestion & Multi-Tier Assessment Pipeline
 
 #### `submissions`
-Central transaction hub tracking a student's deliverable package for a specific practical skill area.
-- `id` (BIGINT, **PK**): Submission ID.
-- `student_id` (BIGINT, **FK**): Submitting examinee (`users.id`).
-- `exam_id` (BIGINT, **FK**): Associated exam (`exams.id`).
-- `skill_area` (ENUM): Skill domain (`word`, `spreadsheet`, `programming`, `database`).
-- `status` (ENUM): Evaluation lifecycle (`submitted`, `processing`, `checks_done`, `ai_done`, `provisional`, `faculty_review`, `flagged`, `graded`).
-- `submitted_at` (TIMESTAMP, NULLABLE): Strict upload timestamp.
+Tracks an examinee's submitted work for a specific exam competency, pinned to the exact rubric version active at evaluation.
+- `id` (BIGINT UNSIGNED, **PK**): Submission ID.
+- `student_id` (BIGINT UNSIGNED, **FK**): Submitting student (`users.id`).
+- `exam_id` (BIGINT UNSIGNED, **FK**): Associated examination (`exams.id`).
+- `rubric_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Pinned rubric (`rubrics.id`).
+- `rubric_version` (INT UNSIGNED, NULLABLE): Pinned rubric version number.
+- `skill_area` (VARCHAR 50): Competency domain (`word`, `spreadsheet`, `programming`, `database`, `web_development`).
+- `status` (VARCHAR 32): Pipeline status (`submitted`, `queued`, `checking`, `checked`, `ai_grading`, `provisional`, `flagged`, `graded`, `grading_failed`).
+- `submitted_at` (TIMESTAMP, NULLABLE): Upload timestamp.
 - `created_at` / `updated_at` (TIMESTAMP).
 
 #### `submission_files`
-Secure binary file attachments representing uploaded student deliverables.
-- `id` (BIGINT, **PK**): File record ID.
-- `submission_id` (BIGINT, **FK**): Parent submission (`submissions.id`).
-- `file_type` (VARCHAR 50): Extension type (`docx`, `xlsx`, `py`, `java`, `sql`, `zip`).
-- `file_path` (VARCHAR 255): Encrypted filesystem or cloud storage URI.
-- `original_name` (VARCHAR 255, NULLABLE): File name at client upload.
+Metadata and integrity hashes for uploaded student deliverable files stored outside the public webroot.
+- `id` (BIGINT UNSIGNED, **PK**): File ID.
+- `submission_id` (BIGINT UNSIGNED, **FK**): Parent submission (`submissions.id`).
+- `file_type` (VARCHAR 50): Validated extension (`docx`, `xlsx`, `sql`, `py`, `java`, `c`, `html`, `css`, `js`, `php`).
+- `file_path` (VARCHAR 255): Private storage key.
+- `original_name` / `file_name` (VARCHAR 255, NULLABLE): Original filename.
 - `file_size` (BIGINT, NULLABLE): Size in bytes.
-- `mime_type` (VARCHAR 100, NULLABLE): MIME header verified by gateway magic-number scanner.
+- `mime_type` (VARCHAR 100, NULLABLE): Verified MIME type.
+- `sha256_hash` (VARCHAR 64, NULLABLE): SHA-256 content digest.
 - `created_at` / `updated_at` (TIMESTAMP).
 
 #### `deterministic_checks`
-Tier-1 static analysis and execution results calculated programmatically without generative AI.
-- `id` (BIGINT, **PK**): Check ID.
-- `submission_id` (BIGINT, **FK**): Parent submission (`submissions.id`).
-- `check_type` (VARCHAR 50): Diagnostic test (`heading_ast_validation`, `formula_parsing`, `test_case_matrix`, `ddl_foreign_key_verification`).
-- `status` (ENUM): Execution verdict (`passed`, `failed`, `warning`, `skipped`).
-- `details` (JSONB, NULLABLE): Machine-generated diagnostic payload (e.g., failed assertions, AST diffs).
-- `score` (DECIMAL 5,2, NULLABLE): Objective point total derived from passed automated tests.
+Criterion-level deterministic evidence and automated sandbox check outcomes.
+- `id` (BIGINT UNSIGNED, **PK**): Check record ID.
+- `submission_id` (BIGINT UNSIGNED, **FK**): Parent submission (`submissions.id`).
+- `rubric_criterion_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Linked rubric criterion (`rubric_criteria.id`).
+- `criterion_code` (VARCHAR 64, NULLABLE): Criterion code (`WP-01`, `SPR-01`, `RUBRIC-MISSING`, etc.).
+- `check_type` (VARCHAR 64): Check identifier.
+- `eval_type` (VARCHAR 32): Evaluation mode (`deterministic`, `ai`, `hybrid`, `manual`).
+- `status` (VARCHAR 32): Legacy check verdict (`passed`, `failed`, `warning`, `skipped`).
+- `evaluation_status` (VARCHAR 32): Authoritative state (`MET`, `PARTIAL`, `NOT_MET`, `NEEDS_REVIEW`, `ERROR`).
+- `score` (DECIMAL 6,2, NULLABLE): Awarded points (`NULL` when unresolved/awaiting review).
+- `max_score` (DECIMAL 6,2): Maximum points for the criterion.
+- `ai_recommended_score` / `faculty_override_score` (DECIMAL 6,2, NULLABLE): Tracked AI proposal and Proctor override.
+- `details` (JSON, NULLABLE): Structured parser/sandbox evidence payload.
+- `parser_version` (VARCHAR 64, NULLABLE): Orchestrator parser version tag.
 - `created_at` / `updated_at` (TIMESTAMP).
 
 #### `ai_assessments`
-Tier-2 generative AI rubric-aligned evaluation and qualitative pedagogical feedback.
-- `id` (BIGINT, **PK**): AI assessment ID.
-- `submission_id` (BIGINT, **FK**): Parent submission (`submissions.id`).
-- `model_used` (VARCHAR 100): Foundation model version (e.g., `gemini-1.5-pro-002`, `gpt-4o`).
-- `score` (DECIMAL 5,2, NULLABLE): Advisory score generated by AI according to rubric criteria.
-- `confidence` (DECIMAL 5,2, NULLABLE): Model-reported self-consistency / confidence score (0.00 - 1.00).
-- `feedback` (TEXT, NULLABLE): Synthesized qualitative commentary and corrective guidance.
-- `rubric_breakdown` (JSONB, NULLABLE): Criterion-by-criterion point allocation with rationale.
-- `assessed_at` (TIMESTAMP, NULLABLE): Completion timestamp of AI pipeline inference.
+Local Ollama LLM evidence evaluation and qualitative rationale (never invents fallback scores when unavailable).
+- `id` (BIGINT UNSIGNED, **PK**): AI assessment ID.
+- `submission_id` (BIGINT UNSIGNED, **FK**): Parent submission (`submissions.id`).
+- `model_used` (VARCHAR 100): Local Ollama model identifier.
+- `status` (VARCHAR 32): Execution state (`completed`, `unavailable`, `error`).
+- `score` (DECIMAL 6,2, NULLABLE): Resolved total when all criteria are resolved; `NULL` otherwise.
+- `justification` / `feedback` (TEXT, NULLABLE): Evidence-grounded qualitative rationale.
+- `rubric_breakdown` (JSON, NULLABLE): Criterion point map.
+- `prompt_version` (VARCHAR 64, NULLABLE): Pinned prompt schema version.
+- `duration_ms` (DECIMAL 10,2, NULLABLE): Inference latency in milliseconds.
+- `error_message` (TEXT, NULLABLE): Recorded failure diagnostic when offline/invalid.
+- `assessed_at` (TIMESTAMP, NULLABLE).
+- `created_at` / `updated_at` (TIMESTAMP).
+
+#### `submission_criterion_scores`
+Authoritative itemized criterion score records from which the submission's total score is derived.
+- `id` (BIGINT UNSIGNED, **PK**): Itemized score ID.
+- `submission_id` (BIGINT UNSIGNED, **FK**): Parent submission (`submissions.id`).
+- `rubric_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Pinned rubric (`rubrics.id`).
+- `rubric_version` (INT UNSIGNED): Pinned rubric version.
+- `rubric_criterion_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Referenced rubric criterion (`rubric_criteria.id`).
+- `criterion_code` (VARCHAR 64, NULLABLE): Criterion code.
+- `category` (VARCHAR 64): Competency label.
+- `criterion_name` (VARCHAR 255): Criterion title.
+- `criterion_description` (TEXT, NULLABLE): Criterion description.
+- `eval_type` (VARCHAR 32): Evaluation mode.
+- `awarded_points` (DECIMAL 6,2, NULLABLE): Awarded points (`0` to `max_points`, or `NULL` if unresolved).
+- `max_points` (DECIMAL 6,2): Criterion point ceiling.
+- `criterion_feedback` (TEXT, NULLABLE): Criterion-specific evaluator feedback.
+- `source` (VARCHAR 32): Score origin (`deterministic`, `ai_assisted`, `proctor`).
+- `evaluated_by` (BIGINT UNSIGNED, **FK**, NULLABLE): Proctor Evaluator (`users.id`).
+- `evaluated_at` (TIMESTAMP, NULLABLE).
 - `created_at` / `updated_at` (TIMESTAMP).
 
 #### `final_scores`
-Tier-3 composite evaluation record reconciling deterministic, AI advisory, and faculty proctor scores.
-- `id` (BIGINT, **PK**): Final score ID.
-- `submission_id` (BIGINT, **FK**): Parent submission (`submissions.id`).
-- `reviewed_by` (BIGINT, **FK**, NULLABLE): Reviewing proctor or faculty member (`users.id`).
-- `rubric_score` (DECIMAL 5,2, NULLABLE): Objective score from Tier-1 deterministic checks.
-- `ai_score` (DECIMAL 5,2, NULLABLE): Advisory score from Tier-2 AI evaluator.
-- `faculty_score` (DECIMAL 5,2, NULLABLE): Proctor manual score or override.
-- `final_score` (DECIMAL 5,2, NULLABLE): Official accredited score after faculty sign-off.
-- `faculty_feedback` (TEXT, NULLABLE): Official remarks and proctor audit notes.
-- `status` (ENUM): Score disposition (`provisional`, `confirmed`, `overridden`).
-- `confirmed_at` (TIMESTAMP, NULLABLE): Date and time of official proctor confirmation.
+Authoritative submission score summary derived from `submission_criterion_scores` and gated by explicit Proctor confirmation and release.
+- `id` (BIGINT UNSIGNED, **PK**): Final score ID.
+- `submission_id` (BIGINT UNSIGNED, **FK**): Parent submission (`submissions.id`).
+- `rubric_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Pinned rubric (`rubrics.id`).
+- `rubric_version` (INT UNSIGNED, NULLABLE): Pinned rubric version.
+- `awarded_points` / `max_points` / `unresolved_points` (DECIMAL 6,2): Derived point totals.
+- `rubric_score` / `ai_score` / `proctor_score` / `faculty_score` / `final_score` / `percentage_score` (DECIMAL 6,2, NULLABLE).
+- `proctor_feedback` / `faculty_feedback` (TEXT, NULLABLE): Official Proctor Evaluator commentary.
+- `reviewed_by` (BIGINT UNSIGNED, **FK**, NULLABLE): Confirming Proctor Evaluator (`users.id`).
+- `status` (VARCHAR 32): Disposition (`provisional`, `confirmed`, `overridden`).
+- `confirmed_at` (TIMESTAMP, NULLABLE): Timestamp of Proctor confirmation.
+- `is_released` (BOOLEAN): Explicit official release flag (Default: `false`).
+- `released_at` (TIMESTAMP, NULLABLE): Official release timestamp.
+- `released_by` (BIGINT UNSIGNED, **FK**, NULLABLE): Releasing Proctor Evaluator (`users.id`).
 - `created_at` / `updated_at` (TIMESTAMP).
-
-#### `score_audit_logs`
-Detailed mutation history specifically tracking human overrides of AI and automated scores.
-- `id` (BIGINT, **PK**): Log entry ID.
-- `final_score_id` (BIGINT, **FK**): Affected score record (`final_scores.id`).
-- `proctor_id` (BIGINT, **FK**): Proctor performing the manual change (`users.id`).
-- `previous_score` (DECIMAL 5,2): Original provisional score before modification.
-- `new_score` (DECIMAL 5,2): Proctor adjusted score.
-- `override_reason` (TEXT): Mandatory formal justification for grade modification.
-- `created_at` (TIMESTAMP): Modification timestamp.
-
-#### `revalida_certificates`
-Accredited credential documents issued to students achieving passing scores across all four skill modules.
-- `id` (BIGINT, **PK**): Certificate ID.
-- `student_id` (BIGINT, **FK**): Passing examinee (`users.id`).
-- `exam_id` (BIGINT, **FK**): Associated exam cohort (`exams.id`).
-- `certificate_number` (VARCHAR 50, **UNIQUE**): Institutional serial number (e.g., `SARAS-2026-CERT-0891`).
-- `composite_grade` (DECIMAL 5,2): Weighted overall revalida score across all competencies.
-- `issued_at` (TIMESTAMP): Date of official certificate generation.
-- `verification_hash` (VARCHAR 64, **UNIQUE**): Cryptographic SHA-256 seal for QR code public verification.
 
 ---
 
-### Cluster 5: Analytical & Materialized Reporting Views
+### Cluster 5: Immutable Score Adjustment History
 
-The right column of the diagram hosts specialized database views that consolidate multi-table joins for zero-latency dashboard queries, strictly matching the institutional SMCC thesis template layout.
-
-#### `vw_student_revalida_summary`
-Aggregates a student's scores across all four practical skill areas into a single composite view.
-- `student_id` (**PK**): Student identification number.
-- `exam_id` (**FK**): Associated exam identifier.
-- `word_score`: Verified grade in Word Processing competency.
-- `spreadsheet_score`: Verified grade in Spreadsheet Automation competency.
-- `code_score`: Verified grade in Algorithmic Programming competency.
-- `sql_score`: Verified grade in Relational Database Design competency.
-- `final_composite_score`: Weighted overall GPA across all four modules.
-- `revalida_status`: Final qualification status (`passed`, `failed`, `incomplete`).
-
-#### `vw_skill_performance_analytics`
-Cohort-wide competency benchmarks and automated engine fidelity indicators.
-- `view_id` (**PK**): Synthetic view row ID.
-- `exam_id` (**FK**): Revalida exam reference.
-- `skill_area`: Competency area (`word`, `spreadsheet`, `programming`, `database`).
-- `avg_deterministic_score`: Mean score generated by deterministic check engines.
-- `avg_ai_score`: Mean advisory score provided by AI evaluation models.
-- `proctor_override_rate`: Percentage of submissions where human proctors modified AI scores.
-- `skill_pass_rate`: Percentage of examinees satisfying the passing threshold.
-- `last_calculated_at`: Timestamp of analytical cache refresh.
-
-#### `vw_proctor_audit_discrepancies`
-Quality control monitoring view highlighting submissions where proctor score diverged significantly from automated benchmarks.
-- `audit_id` (**PK**): Discrepancy report ID.
-- `submission_id` (**FK**): Target submission identifier.
-- `proctor_id` (**FK**): Faculty reviewer ID.
-- `ai_score`: AI proposed advisory score.
-- `faculty_score`: Faculty assigned score.
-- `score_discrepancy`: Absolute delta $|\text{faculty\_score} - \text{ai\_score}|$.
-- `review_status`: Audit disposition (`flagged`, `verified`, `investigation_pending`).
-- `reviewed_at`: Proctor sign-off timestamp.
-
-#### `vw_room_attendance_roster`
-Real-time physical laboratory roster displaying examinee arrival, terminal numbers, and proctor assignments.
-- `roster_id` (**PK**): Roster line ID.
-- `room_id` (**FK**): Laboratory room ID.
-- `instructor_id` (**FK**): In-charge proctor ID.
-- `student_id`: Examinee student ID.
-- `student_name`: Examinee legal name.
-- `seat_number`: Assigned workstation terminal.
-- `attendance_status`: Current attendance (`present`, `absent`, `pending`).
-- `exam_code`: Active revalida exam code.
-
-#### `vw_exam_readiness_metrics`
-Administrative overview monitoring examination throughput and grading progress.
-- `exam_id` (**PK**): Exam identifier.
-- `total_enrolled`: Total students registered for the revalida cohort.
-- `submitted_count`: Submissions successfully received.
-- `checks_completed`: Submissions that have passed deterministic parsing.
-- `proctor_reviewed`: Submissions verified and finalized by proctor staff.
-- `grades_published`: Submissions with released official grades.
-- `passing_percentage`: Proportion of completed submissions meeting institutional passing criteria.
+#### `score_adjustment_histories`
+Append-only audit table recording every Proctor criterion score adjustment (model-level immutability guard blocks updates and deletes).
+- `id` (BIGINT UNSIGNED, **PK**): History event ID.
+- `submission_id` (BIGINT UNSIGNED, **FK**): Parent submission (`submissions.id`).
+- `submission_criterion_score_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Adjusted itemized score row (`submission_criterion_scores.id`).
+- `rubric_criterion_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Adjusted rubric criterion (`rubric_criteria.id`).
+- `criterion_code` (VARCHAR 64, NULLABLE): Criterion code.
+- `criterion_name` (VARCHAR 255, NULLABLE): Criterion name snapshot.
+- `previous_score` (DECIMAL 6,2, NULLABLE): Prior awarded points.
+- `new_score` (DECIMAL 6,2): Newly adjudicated points.
+- `max_points` (DECIMAL 6,2, NULLABLE): Criterion point ceiling.
+- `evaluator_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Adjudicating Proctor Evaluator (`users.id`).
+- `justification` (TEXT): Mandatory written justification for the score change.
+- `supporting_evidence` (TEXT, NULLABLE): Cited evidence or artifact reference.
+- `created_at` (TIMESTAMP): Immutable event timestamp.
 
 ---
 
@@ -330,13 +362,13 @@ Administrative overview monitoring examination throughput and grading progress.
 
 | Parent Table (1) | Relational Field | Child Table (N) | Cardinality | Cascade Action |
 | :--- | :--- | :--- | :---: | :--- |
-| `users` | `id` $\rightarrow$ `created_by` | `exams` | $1 : 0..*$ | `ON DELETE SET NULL` |
-| `users` | `id` $\rightarrow$ `created_by` | `rubrics` | $1 : 0..*$ | `ON DELETE SET NULL` |
-| `users` | `id` $\rightarrow$ `user_id` | `audit_logs` | $1 : 0..*$ | `ON DELETE SET NULL` |
+| `departments` | `id` $\rightarrow$ `department_id` | `programs` | $1 : 1..*$ | `ON DELETE CASCADE` |
+| `programs` | `id` $\rightarrow$ `program_id` | `courses` | $1 : 1..*$ | `ON DELETE CASCADE` |
+| `revalida_cycles` | `id` $\rightarrow$ `revalida_cycle_id` | `exams` | $1 : 0..*$ | `ON DELETE SET NULL` |
+| `revalida_cycles` | `id` $\rightarrow$ `revalida_cycle_id` | `student_revalida_assignments` | $1 : 0..*$ | `ON DELETE CASCADE` |
 | `users` | `id` $\rightarrow$ `student_id` | `submissions` | $1 : 0..*$ | `ON DELETE CASCADE` |
-| `users` | `id` $\rightarrow$ `reviewed_by` | `final_scores` | $1 : 0..*$ | `ON DELETE SET NULL` |
+| `users` | `id` $\rightarrow$ `proctor_user_id` | `room_assignments` | $1 : 0..*$ | `ON DELETE SET NULL` |
 | `rooms` | `id` $\rightarrow$ `room_id` | `room_assignments` | $1 : 0..*$ | `ON DELETE SET NULL` |
-| `instructors` | `id` $\rightarrow$ `instructor_id` | `room_assignments` | $1 : 0..*$ | `ON DELETE SET NULL` |
 | `exams` | `id` $\rightarrow$ `exam_id` | `exam_skills` | $1 : 1..*$ | `ON DELETE CASCADE` |
 | `exams` | `id` $\rightarrow$ `exam_id` | `rubrics` | $1 : 1..*$ | `ON DELETE CASCADE` |
 | `exams` | `id` $\rightarrow$ `exam_id` | `submissions` | $1 : 0..*$ | `ON DELETE CASCADE` |
@@ -344,33 +376,7 @@ Administrative overview monitoring examination throughput and grading progress.
 | `rubric_criteria`| `id` $\rightarrow$ `rubric_criterion_id` | `test_cases` | $1 : 0..*$ | `ON DELETE CASCADE` |
 | `submissions` | `id` $\rightarrow$ `submission_id` | `submission_files` | $1 : 1..*$ | `ON DELETE CASCADE` |
 | `submissions` | `id` $\rightarrow$ `submission_id` | `deterministic_checks` | $1 : 1..*$ | `ON DELETE CASCADE` |
+| `submissions` | `id` $\rightarrow$ `submission_id` | `submission_criterion_scores` | $1 : 1..*$ | `ON DELETE CASCADE` |
+| `submissions` | `id` $\rightarrow$ `submission_id` | `score_adjustment_histories` | $1 : 0..*$ | `ON DELETE CASCADE` |
 | `submissions` | `id` $\rightarrow$ `submission_id` | `ai_assessments` | $1 : 0..1$ | `ON DELETE CASCADE` |
-| `submissions` | `id` $\rightarrow$ `submission_id` | `final_scores` | $1 : 1..1$ | `ON DELETE CASCADE` |
-| `final_scores` | `id` $\rightarrow$ `final_score_id` | `score_audit_logs` | $1 : 0..*$ | `ON DELETE CASCADE` |
-| `submissions` | `id` $\rightarrow$ `submission_id` | `revalida_certificates`| $1 : 0..1$ | `ON DELETE RESTRICT` |
-
----
-
-## 5. Thesis / Manuscript Insertion Instructions
-
-### Inserting into Microsoft Word
-1. Navigate to Section **2.8 Entity Relationship Diagram (ERD)** in your thesis manuscript.
-2. Click **Insert $\rightarrow$ Pictures $\rightarrow$ This Device...** and choose:
-   ```
-   c:\Users\gabri\Downloads\SARAS PROTOTYPE\saras-erd.png
-   ```
-3. Set **Text Wrapping** to **Top and Bottom** or **In Line with Text**.
-4. Center the image horizontally. Because the image is rendered at **300 DPI (3480 × 2360)**, it will reproduce with razor-sharp clarity without any text blurriness or pixelation.
-5. Apply the standard institutional caption below the diagram:
-   > *Figure 9. Entity Relationship Diagram- Database Design*
-
-### Inserting into LaTeX
-```latex
-\begin{figure}[htbp]
-    \centering
-    \includegraphics[width=\textwidth]{saras-erd.png}
-    \caption{Entity Relationship Diagram- Database Design}
-    \label{fig:saras_erd}
-\end{figure}
-```
-*(Or use `\includesvg[width=\textwidth]{saras-erd.svg}` if compiling with `pdflatex --shell-escape` or `lualatex`).*
+| `submissions` | `id` $\rightarrow$ `submission_id` | `final_scores` | $1 : 0..1$ | `ON DELETE CASCADE` |

@@ -37,7 +37,7 @@ Route::prefix('auth')->group(function () {
     });
 });
 
-// System Health Check
+// System Health Check (Public Lightweight Probe)
 Route::get('health', function () {
     return response()->json([
         'status'    => 'ok',
@@ -79,9 +79,59 @@ Route::middleware(['auth:api', 'single.session'])->group(function () {
         Route::post('proctor/students/{studentId}/release', [ResultPdfController::class, 'releaseResults']);
     });
 
-    // ── Academic Structure (Departments, Programs, Courses) ──────────────
+    // Academic Structure (Departments, Programs, Courses)
     Route::get('academic-structure',                    [ExamController::class, 'academicStructure']);
     Route::middleware('role:admin')->post('academic-structure', [ExamController::class, 'storeAcademicStructure']);
+
+    // System Pre-Flight Engine Readiness (Proctor, Admin, EDP, Oversight)
+    Route::middleware('role:proctor,admin,edp,dean,program_chair')->get('system/health', function () {
+        $dbOk = false;
+        try {
+            \Illuminate\Support\Facades\DB::connection()->getPdo();
+            $dbOk = true;
+        } catch (\Throwable) {
+            $dbOk = false;
+        }
+
+        $zipOk = class_exists(\ZipArchive::class);
+        $ollamaAvailable = false;
+        try {
+            $ollamaAvailable = app(\App\Services\OllamaService::class)->isAvailable();
+        } catch (\Throwable) {
+            $ollamaAvailable = false;
+        }
+
+        $progAvailable = false;
+        try {
+            $progAvailable = app(\App\Services\ProgrammingSandboxService::class)->isAvailable();
+        } catch (\Throwable) {
+            $progAvailable = false;
+        }
+
+        $dbSandboxAvailable = false;
+        try {
+            $dbSandboxAvailable = app(\App\Services\DatabaseSandboxService::class)->isAvailable();
+        } catch (\Throwable) {
+            $dbSandboxAvailable = false;
+        }
+
+        $webRunnerConfigured = trim((string) config('services.web_runner.url')) !== ''
+            && trim((string) config('services.web_runner.token')) !== '';
+
+        return response()->json([
+            'status'    => ($dbOk && $zipOk) ? 'ready' : 'degraded',
+            'timestamp' => now()->toIso8601String(),
+            'engines'   => [
+                'database'            => $dbOk ? 'online' : 'offline',
+                'docx_xlsx_parser'    => $zipOk ? 'online' : 'offline',
+                'ollama_ai'           => $ollamaAvailable ? 'online' : 'offline',
+                'programming_sandbox' => $progAvailable ? 'online' : 'fallback_syntax',
+                'database_sandbox'    => $dbSandboxAvailable ? 'online' : 'static_ast',
+                'web_runner'          => $webRunnerConfigured ? 'configured' : 'proctor_review',
+                'queue_connection'    => (string) config('queue.default', 'sync'),
+            ],
+        ]);
+    });
 
     // ── Exams (Proctor, Oversight + Admin) ───────────────────────────────
     Route::get('exams',                                 [ExamController::class, 'index']);

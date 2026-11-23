@@ -264,8 +264,11 @@ export interface RubricCriterion {
 // ─── Auth ─────────────────────────────────────────────────────────────────
 
 export const authApi = {
-  lookupStudent: (studentId: string) =>
-    api.post("/auth/register/lookup", { student_id: studentId }),
+  lookupStudent: (studentId: string, fullName?: string) =>
+    api.post("/auth/register/lookup", {
+      student_id: studentId,
+      ...(fullName ? { full_name: fullName } : {}),
+    }),
   forgotPassword: (email: string) =>
     api.post("/auth/forgot-password", { email }),
   resetPassword: (
@@ -732,4 +735,22 @@ export const resultsApi = {
       cycle_id: cycleId,
       exam_id: examId,
     }),
+};
+
+export interface SystemHealthResponse {
+  status: "ready" | "degraded";
+  timestamp: string;
+  engines: {
+    database: string;
+    docx_xlsx_parser: string;
+    ollama_ai: string;
+    programming_sandbox: string;
+    database_sandbox: string;
+    web_runner: string;
+    queue_connection: string;
+  };
+}
+
+export const systemApi = {
+  getHealth: () => api.get<SystemHealthResponse>("/system/health"),
 };
