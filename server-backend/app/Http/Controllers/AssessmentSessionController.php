@@ -24,7 +24,12 @@ class AssessmentSessionController extends Controller
         abort_unless($user && $user->role === 'student', 403, 'Only students can take assessment sessions.');
 
         $examId = $request->input('exam_id');
-        $exam = $examId ? Exam::find($examId) : Exam::where('status', 'active')->first();
+        if ($examId) {
+            $exam = Exam::findOrFail($examId);
+            ProctorAccess::requireExam($user, $exam);
+        } else {
+            $exam = ProctorAccess::examsFor($user)->where('status', 'active')->first();
+        }
         $cycleId = $exam?->revalida_cycle_id ?? RevalidaCycle::activeCycle()?->id;
 
         $tokenFromClient = $request->header('X-Assessment-Session-Token')
@@ -163,7 +168,7 @@ class AssessmentSessionController extends Controller
     public function activeSessions(Request $request)
     {
         $user = auth('api')->user();
-        abort_unless(in_array($user?->role, ['proctor', 'admin']), 403, 'Unauthorized.');
+        abort_unless(ProctorAccess::isProctor($user) || ProctorAccess::isAdministrator($user), 403, 'Unauthorized.');
 
         $query = ActiveAssessmentSession::with(['student', 'exam', 'revalidaCycle', 'terminatedBy'])
             ->latest('started_at');
@@ -171,7 +176,6 @@ class AssessmentSessionController extends Controller
         if ($request->filled('status')) {
             $query->where('status', $request->status);
         } else {
-            // Default to currently ACTIVE sessions
             $query->where('status', 'ACTIVE');
         }
 
@@ -179,10 +183,10 @@ class AssessmentSessionController extends Controller
             $query->where('revalida_cycle_id', $request->school_year_id);
         }
 
-        // Proctor scope: only supervised students
-        if ($user->role === 'proctor') {
+        if (ProctorAccess::isProctor($user)) {
             $supervisedStudentUserIds = RoomAssignment::where('proctor_user_id', $user->id)
                 ->whereNotNull('student_user_id')
+                ->whereNotNull('room_id')
                 ->pluck('student_user_id')
                 ->toArray();
 
@@ -199,19 +203,20 @@ class AssessmentSessionController extends Controller
     public function reset(Request $request, $id)
     {
         $user = auth('api')->user();
-        abort_unless(in_array($user?->role, ['proctor', 'admin']), 403, 'Unauthorized.');
+        abort_unless(ProctorAccess::isProctor($user) || ProctorAccess::isAdministrator($user), 403, 'Unauthorized.');
 
         $session = ActiveAssessmentSession::with('student')->findOrFail($id);
 
-        if ($user->role === 'proctor') {
+        if (ProctorAccess::isProctor($user)) {
             $isSupervised = RoomAssignment::where('proctor_user_id', $user->id)
                 ->where('student_user_id', $session->student_id)
+                ->whereNotNull('room_id')
                 ->exists();
             abort_unless($isSupervised, 403, 'You are not authorized to reset this student session.');
         }
 
         $reason = $request->input('reason', 'Workstation transfer / hardware recovery');
-        $resetStatus = $user->role === 'admin' ? 'RESET_BY_ADMIN' : 'RESET_BY_PROCTOR';
+        $resetStatus = ProctorAccess::isAdministrator($user) ? 'RESET_BY_ADMIN' : 'RESET_BY_PROCTOR';
 
         $session->update([
             'status'                => $resetStatus,
@@ -225,7 +230,10 @@ class AssessmentSessionController extends Controller
             'action'        => strtolower($resetStatus),
             'resource_type' => 'ActiveAssessmentSession',
             'resource_id'   => $session->id,
+            'exam_id'       => $session->exam_id,
             'remark'        => "Session reset for student {$session->student?->name} (ID: {$session->student_id}). Reason: {$reason}",
+            'ip_address'    => $request->ip(),
+            'user_agent'    => $request->userAgent(),
         ]);
 
         return response()->json([
@@ -240,18 +248,19 @@ class AssessmentSessionController extends Controller
     public function terminate(Request $request, $id)
     {
         $user = auth('api')->user();
-        abort_unless(in_array($user?->role, ['proctor', 'admin']), 403, 'Unauthorized.');
+        abort_unless(ProctorAccess::isProctor($user) || ProctorAccess::isAdministrator($user), 403, 'Unauthorized.');
 
         $session = ActiveAssessmentSession::with('student')->findOrFail($id);
 
-        if ($user->role === 'proctor') {
+        if (ProctorAccess::isProctor($user)) {
             $isSupervised = RoomAssignment::where('proctor_user_id', $user->id)
                 ->where('student_user_id', $session->student_id)
+                ->whereNotNull('room_id')
                 ->exists();
             abort_unless($isSupervised, 403, 'You are not authorized to terminate this student session.');
         }
 
-        $reason = $request->input('reason', 'Terminated by ' . $user->role);
+        $reason = $request->input('reason', 'Terminated by ' . ProctorAccess::canonicalRole($user));
 
         $session->update([
             'status'                => 'TERMINATED',
@@ -265,7 +274,10 @@ class AssessmentSessionController extends Controller
             'action'        => 'session_terminated',
             'resource_type' => 'ActiveAssessmentSession',
             'resource_id'   => $session->id,
+            'exam_id'       => $session->exam_id,
             'remark'        => "Session terminated for student {$session->student?->name} (ID: {$session->student_id}). Reason: {$reason}",
+            'ip_address'    => $request->ip(),
+            'user_agent'    => $request->userAgent(),
         ]);
 
         return response()->json([
@@ -276,32 +288,46 @@ class AssessmentSessionController extends Controller
 
     /**
      * Mark an active session as COMPLETED upon final submission.
+     * Requires the matching active session token to prevent cross-device hijack.
      */
     public function complete(Request $request)
     {
         $user = auth('api')->user();
-        abort_unless($user && $user->role === 'student', 403, 'Unauthorized.');
+        abort_unless($user && ProctorAccess::isStudent($user), 403, 'Unauthorized.');
 
         $token = $request->header('X-Assessment-Session-Token')
             ?? $request->input('session_token');
 
         $session = ActiveAssessmentSession::where('student_id', $user->id)
             ->where('status', 'ACTIVE')
+            ->latest('started_at')
             ->first();
 
-        if ($session) {
-            $session->update([
-                'status'   => 'COMPLETED',
-                'ended_at' => now(),
-            ]);
-
-            AuditLog::create([
-                'user_id'       => $user->id,
-                'action'        => 'session_completed',
-                'resource_type' => 'ActiveAssessmentSession',
-                'resource_id'   => $session->id,
-            ]);
+        if (!$session) {
+            return response()->json(['message' => 'No active assessment session to complete.']);
         }
+
+        if (!$token || !hash_equals((string) $session->session_token, (string) $token)) {
+            return response()->json([
+                'error'   => 'Invalid Assessment Session Token',
+                'message' => 'A valid active assessment session token is required to complete this session.',
+            ], 403);
+        }
+
+        $session->update([
+            'status'   => 'COMPLETED',
+            'ended_at' => now(),
+        ]);
+
+        AuditLog::create([
+            'user_id'       => $user->id,
+            'action'        => 'session_completed',
+            'resource_type' => 'ActiveAssessmentSession',
+            'resource_id'   => $session->id,
+            'exam_id'       => $session->exam_id,
+            'ip_address'    => $request->ip(),
+            'user_agent'    => $request->userAgent(),
+        ]);
 
         return response()->json(['message' => 'Assessment session completed.']);
     }

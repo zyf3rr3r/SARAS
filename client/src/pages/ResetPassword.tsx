@@ -11,15 +11,20 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { Link, useLocation } from "wouter";
+import { Link, useSearch } from "wouter";
 
 const inputClass =
   "h-[52px] w-full rounded-xl border border-[var(--saras-input-border)] bg-white pl-11 pr-12 text-sm text-[var(--saras-text)] outline-none transition-[border-color,box-shadow] placeholder:text-slate-400 focus:border-[var(--saras-primary-bright)] focus:ring-4 focus:ring-blue-100";
 
+export function parseResetTokenFromSearch(search: string): string {
+  const normalized = search.startsWith("?") ? search.slice(1) : search;
+  return new URLSearchParams(normalized).get("token")?.trim() ?? "";
+}
+
 export default function ResetPassword() {
-  const [location] = useLocation();
-  const params = new URLSearchParams(location.split("?")[1] ?? "");
-  const token = params.get("token") ?? "";
+  const search = useSearch();
+  const rawSearch = search || (typeof window !== "undefined" ? window.location.search : "");
+  const token = parseResetTokenFromSearch(rawSearch);
 
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -33,8 +38,8 @@ export default function ResetPassword() {
       toast.error("Passwords do not match.");
       return;
     }
-    if (password.length < 6) {
-      toast.error("Password must be at least 6 characters.");
+    if (password.length < 8) {
+      toast.error("Password must be at least 8 characters.");
       return;
     }
     if (!token) {
@@ -47,9 +52,10 @@ export default function ResetPassword() {
       await authApi.resetPassword(token, password, confirm);
       setDone(true);
     } catch (error: unknown) {
+      const data = (error as { response?: { data?: { error?: string; message?: string } } })
+        ?.response?.data;
       const message =
-        (error as { response?: { data?: { error?: string } } })?.response?.data
-          ?.error ?? "Reset failed. The link may have expired.";
+        data?.error ?? data?.message ?? "Reset failed. The link may have expired.";
       toast.error(message);
     } finally {
       setLoading(false);
@@ -128,8 +134,8 @@ export default function ResetPassword() {
                   value={password}
                   onChange={event => setPassword(event.target.value)}
                   required
-                  minLength={6}
-                  placeholder="Minimum 6 characters"
+                  minLength={8}
+                  placeholder="Minimum 8 characters"
                   className={inputClass}
                 />
                 <button
@@ -163,7 +169,7 @@ export default function ResetPassword() {
                   value={confirm}
                   onChange={event => setConfirm(event.target.value)}
                   required
-                  minLength={6}
+                  minLength={8}
                   placeholder="Re-enter your password"
                   aria-describedby={
                     confirm && password !== confirm

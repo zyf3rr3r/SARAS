@@ -38,16 +38,60 @@ export interface Course {
   program?: Program;
 }
 
+export interface EffectiveCapabilities {
+  canonical_role: "student" | "proctor" | "edp" | "dean" | string;
+  expanded_oversight_authority_enabled: boolean;
+  can_manage_users: boolean;
+  can_manage_exams: boolean;
+  can_manage_rosters: boolean;
+  can_manage_proctors: boolean;
+  can_manage_technical_config: boolean;
+  can_edit_rubrics: boolean;
+  can_approve_rubrics: boolean;
+  can_review_assessments: boolean;
+  can_modify_scores: boolean;
+  can_validate_scores: boolean;
+  can_release_results: boolean;
+  can_run_pipeline: boolean;
+  can_view_analytics: boolean;
+  can_view_audit_logs: boolean;
+  can_monitor_sessions: boolean;
+}
+
+export interface UserAccessScope {
+  id?: number;
+  department_id?: number | null;
+  program_id?: number | null;
+  course_id?: number | null;
+  revalida_cycle_id?: number | null;
+  scope_role?: string | null;
+  can_edit_rubrics?: boolean;
+  can_approve_rubrics?: boolean;
+  can_modify_scores?: boolean;
+  can_validate_scores?: boolean;
+  can_release_results?: boolean;
+  can_manage_exams?: boolean;
+  can_manage_rosters?: boolean;
+  can_manage_proctors?: boolean;
+  can_manage_technical_config?: boolean;
+  department?: Department | null;
+  program?: Program | null;
+  course?: Course | null;
+}
+
 export interface User {
   id: number;
   name: string;
   email: string;
-  role: "student" | "proctor" | "edp" | "admin" | "dean" | "program_chair";
+  role: "student" | "proctor" | "faculty" | "edp" | "admin" | "dean" | "program_chair";
+  canonical_role?: "student" | "proctor" | "edp" | "dean" | string;
   student_id?: string;
   department_id?: number | null;
   program_id?: number | null;
   department?: Department | null;
   program?: Program | null;
+  access_scopes?: UserAccessScope[];
+  capabilities?: EffectiveCapabilities;
 }
 
 export interface AuthResponse {
@@ -133,11 +177,12 @@ export interface Submission {
   student?: User;
   exam?: Exam;
   files?: SubmissionFile[];
-  ai_assessment?: AiAssessment;
-  final_score?: FinalScore;
+  ai_assessment?: AiAssessment | null;
+  final_score?: FinalScore | null;
   deterministic_checks?: DeterministicCheck[];
-  itemized_scoring?: ItemizedScoringPayload;
+  itemized_scoring?: ItemizedScoringPayload | null;
   criterion_scores?: ItemizedCriterionScore[];
+  is_officially_released?: boolean;
   score_adjustments_count?: number;
 }
 
@@ -581,7 +626,8 @@ export const adminApi = {
   deleteRoom: (id: number) => api.delete(`/admin/rooms/${id}`),
 
   // Audit logs
-  getAuditLog: () => api.get("/admin/audit-logs"),
+  getAuditLog: (params?: { action?: string; q?: string; page?: number }) =>
+    api.get("/admin/audit-logs", { params }),
   auditLog: (id: number) => api.get(`/admin/audit-logs/${id}`),
 
   // Users
@@ -748,6 +794,11 @@ export interface SystemHealthResponse {
     database_sandbox: string;
     web_runner: string;
     queue_connection: string;
+  };
+  features?: {
+    web_development?: boolean;
+    attendance?: boolean;
+    expanded_oversight_authority?: boolean;
   };
 }
 

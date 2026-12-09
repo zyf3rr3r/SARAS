@@ -22,7 +22,7 @@ class RoomAssignmentController extends Controller
 
     public function proctors()
     {
-        return response()->json(User::query()->whereIn('role', ['proctor', 'admin'])->orderBy('name')->get(['id', 'name', 'email', 'role']));
+        return response()->json(User::query()->whereIn('role', ['proctor', 'faculty'])->orderBy('name')->get(['id', 'name', 'email', 'role']));
     }
 
     public function proctorRosters(Request $request)
@@ -51,8 +51,8 @@ class RoomAssignmentController extends Controller
             'assignment_ids.*' => 'required|integer|distinct|exists:room_assignments,id',
         ]);
 
-        if (!empty($data['proctor_user_id']) && !User::whereKey($data['proctor_user_id'])->whereIn('role', ['proctor', 'admin'])->exists()) {
-            return response()->json(['message' => 'Choose an active Proctor or Administrator account.'], 422);
+        if (!empty($data['proctor_user_id']) && !User::whereKey($data['proctor_user_id'])->whereIn('role', ['proctor', 'faculty'])->exists()) {
+            return response()->json(['message' => 'Choose an active Proctor Evaluator account. Administrative (EDP) accounts cannot be assigned as Proctors.'], 422);
         }
 
         $exam = Exam::findOrFail($data['exam_id']);
@@ -140,7 +140,7 @@ class RoomAssignmentController extends Controller
         $query = RoomAssignment::with('room', 'exam', 'studentUser', 'proctor')
             ->whereNotNull('exam_id')
             ->whereNotNull('room_id');
-        if ($user?->role === 'proctor') {
+        if (ProctorAccess::isProctor($user)) {
             $query->where('proctor_user_id', $user->id);
         }
         if ($request->filled('exam_id')) $query->where('exam_id', $request->integer('exam_id'));
@@ -156,8 +156,10 @@ class RoomAssignmentController extends Controller
 
     public function lookup(Request $request, string $studentId)
     {
-        $user = $request->user();
-        if ($user?->role === 'student' && $user->student_id !== $studentId) {
+        $user = auth('api')->user() ?? $request->user();
+        abort_unless($user, 401, 'Unauthenticated.');
+
+        if (ProctorAccess::isStudent($user) && $user->student_id !== $studentId) {
             abort(403, 'Students may only view their own room assignment.');
         }
 
@@ -165,15 +167,30 @@ class RoomAssignmentController extends Controller
             'exam_id' => 'nullable|integer|exists:exams,id',
         ]);
 
-        $query = RoomAssignment::with(['room', 'instructor', 'proctor:id,name'])
+        $query = RoomAssignment::with(['room', 'instructor', 'proctor:id,name', 'exam'])
             ->where('student_id', $studentId);
 
         if (!empty($validated['exam_id'])) {
             $query->where('exam_id', $validated['exam_id']);
         }
 
+        if (ProctorAccess::isProctor($user)) {
+            $query->where('proctor_user_id', $user->id)->whereNotNull('room_id');
+        } elseif (ProctorAccess::isOversightRole($user)) {
+            $examIds = ProctorAccess::examsFor($user)->select('exams.id');
+            $query->whereIn('exam_id', $examIds);
+        }
+
         $assignment = $query->latest('id')->first();
-        if (!$assignment) return response()->json(['error' => 'No assignment found'], 404);
+        if (!$assignment) {
+            if (!ProctorAccess::isAdministrator($user) && !ProctorAccess::isStudent($user)) {
+                $existsElsewhere = RoomAssignment::where('student_id', $studentId)->exists();
+                if ($existsElsewhere) {
+                    abort(403, 'This student assignment is outside your authorized academic scope.');
+                }
+            }
+            return response()->json(['error' => 'No assignment found'], 404);
+        }
 
         return response()->json([
             'id'           => $assignment->id,
@@ -319,11 +336,11 @@ class RoomAssignmentController extends Controller
         return response()->json($assignment->load('room', 'exam', 'studentUser', 'proctor'));
     }
 
-    public function exportDoorSignagePdf($roomId)
+    public function exportDoorSignagePdf(Request $request, $roomId)
     {
         $room = Room::findOrFail($roomId);
         $assignments = RoomAssignment::where('room_id', $roomId)
-            ->with('instructor')
+            ->with(['instructor', 'proctor'])
             ->orderBy('student_name')
             ->get();
 
@@ -335,10 +352,22 @@ class RoomAssignmentController extends Controller
         try {
             $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.room_door_signage', $data);
             $pdf->setPaper('A4', 'portrait');
+            $pdf->output();
+
+            AuditLog::create([
+                'user_id'       => auth('api')->id(),
+                'action'        => 'export_door_signage_pdf',
+                'resource_type' => 'Room',
+                'resource_id'   => $room->id,
+                'new_values'    => ['room_name' => $room->name, 'assignment_count' => $assignments->count()],
+                'ip_address'    => $request->ip(),
+                'user_agent'    => $request->userAgent(),
+            ]);
+
             $cleanName = preg_replace('/[^A-Za-z0-9_\-]/', '_', $room->name);
             $fileName = "SMCC_Door_Signage_{$cleanName}.pdf";
 
-            if (request()->boolean('preview') || request()->boolean('stream') || request()->boolean('inline')) {
+            if ($request->boolean('preview') || $request->boolean('stream') || $request->boolean('inline')) {
                 return $pdf->stream($fileName);
             }
 
@@ -346,12 +375,10 @@ class RoomAssignmentController extends Controller
         } catch (\Throwable $e) {
             \Illuminate\Support\Facades\Log::error('PDF Room Door Signage Export Error: ' . $e->getMessage(), [
                 'room_id' => $room->id,
-                'trace'   => $e->getTraceAsString(),
             ]);
 
             return response()->json([
-                'error'   => 'Failed to generate Door Signage PDF document: ' . $e->getMessage(),
-                'details' => config('app.debug') ? $e->getTraceAsString() : null,
+                'error' => 'Failed to generate Door Signage PDF document.',
             ], 500);
         }
     }

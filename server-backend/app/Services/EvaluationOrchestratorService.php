@@ -10,6 +10,7 @@ use App\Models\FinalScore;
 use App\Models\Rubric;
 use App\Models\RubricCriterion;
 use App\Models\Submission;
+use App\Support\StudentResultVisibility;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -75,7 +76,12 @@ class EvaluationOrchestratorService
     public function runDeterministicChecks(Submission $submission, ?int $actorId = null): array
     {
         $startDetPhase = microtime(true);
-        $submission->loadMissing(['files', 'exam']);
+        $submission->loadMissing(['files', 'exam', 'finalScore']);
+        abort_if(
+            StudentResultVisibility::isSubmissionLockedForAutomatedReprocessing($submission),
+            403,
+            'Confirmed or officially released submissions cannot be overwritten by deterministic reprocessing.'
+        );
         $submission->update(['status' => 'checking']);
         $this->broadcastStatus($submission);
 
@@ -150,7 +156,12 @@ class EvaluationOrchestratorService
      */
     public function runAiAssessment(Submission $submission, ?int $actorId = null): AiAssessment
     {
-        $submission->loadMissing(['files', 'deterministicChecks', 'exam']);
+        $submission->loadMissing(['files', 'deterministicChecks', 'exam', 'finalScore']);
+        abort_if(
+            StudentResultVisibility::isSubmissionLockedForAutomatedReprocessing($submission),
+            403,
+            'Confirmed or officially released submissions cannot be overwritten by automated AI reprocessing.'
+        );
         if ($submission->deterministicChecks->isEmpty() && $submission->files->isNotEmpty()) {
             $this->runDeterministicChecks($submission, $actorId);
             $submission->load('deterministicChecks');

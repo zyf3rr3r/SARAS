@@ -62,7 +62,7 @@ export const removeAssessmentSessionToken = (): void => {
 api.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
     const token = getToken();
-    if (token && !token.startsWith('demo-token-')) {
+    if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     const sessionToken = getAssessmentSessionToken();
@@ -110,7 +110,6 @@ api.interceptors.response.use(
     if (
       error.response?.status === 401 &&
       storedToken &&
-      !storedToken.startsWith('demo-token-') &&
       !originalRequest._retry &&
       !isPublicAuthRequest &&
       requestUrl !== '/auth/refresh'

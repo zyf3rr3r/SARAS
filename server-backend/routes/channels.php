@@ -1,14 +1,16 @@
 <?php
 
 use App\Models\Submission;
+use App\Support\ProctorAccess;
 use Illuminate\Support\Facades\Broadcast;
 
-// Grading pipeline updates for a single submission: the owning student,
-// or faculty/admin/proctor who review submissions.
+// Grading pipeline updates for a single submission: authorized owner, assigned Proctor,
+// scoped Dean/Program Chair, or EDP Administrator.
 Broadcast::channel('submissions.{submissionId}', function ($user, $submissionId) {
-    if (in_array($user->role, ['faculty', 'admin', 'proctor'], true)) {
-        return true;
+    $submission = Submission::with('exam')->find($submissionId);
+    if (!$submission || !$user) {
+        return false;
     }
 
-    return (int) $user->id === (int) Submission::find($submissionId)?->student_id;
+    return ProctorAccess::canAccessSubmission($user, $submission);
 });

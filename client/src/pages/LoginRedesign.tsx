@@ -26,6 +26,7 @@ export default function LoginRedesign() {
       const roleRoutes: Record<string, string> = {
         student: "/student",
         proctor: "/proctor",
+        faculty: "/proctor",
         edp: "/admin",
         admin: "/admin",
         dean: "/proctor/analytics",
@@ -40,9 +41,10 @@ export default function LoginRedesign() {
       toast.success(`Welcome to SARAS, ${loggedInUser.name}!`);
       navigate(destination);
     } catch (error: unknown) {
+      const data = (error as { response?: { data?: { error?: string; message?: string } } })
+        ?.response?.data;
       const message =
-        (error as { response?: { data?: { message?: string } } })?.response
-          ?.data?.message || "Invalid credentials. Please try again.";
+        data?.error || data?.message || "Invalid credentials. Please try again.";
       toast.error(message);
     } finally {
       setIsSubmitting(false);

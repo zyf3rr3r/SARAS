@@ -25,8 +25,16 @@ class CriterionScoringService
         Request $request,
         int $evaluatorId,
         string $auditAction = 'proctor_validation',
-        bool $isUpdate = false
+        bool $isUpdate = false,
+        bool $allowValidation = true
     ): FinalScore {
+        $existingFinal = FinalScore::where('submission_id', $submission->id)->first();
+        abort_if(
+            (bool) ($existingFinal?->is_released ?? false),
+            409,
+            'Officially released academic results are locked and cannot be overwritten directly.'
+        );
+
         $hasMissingRubricCheck = $submission->deterministicChecks()->where('criterion_code', 'RUBRIC-MISSING')->exists();
         abort_if(
             $hasMissingRubricCheck,
@@ -49,12 +57,17 @@ class CriterionScoringService
             abort(422, 'Cannot confirm evaluation: mandatory rubric criteria are not configured for this examination competency.');
         }
 
-        return DB::transaction(function () use ($submission, $request, $evaluatorId, $auditAction, $isUpdate) {
+        return DB::transaction(function () use ($submission, $request, $evaluatorId, $auditAction, $isUpdate, $allowValidation) {
             FinalScore::firstOrCreate(
                 ['submission_id' => $submission->id],
                 ['status' => 'provisional']
             );
             $finalScore = FinalScore::where('submission_id', $submission->id)->lockForUpdate()->firstOrFail();
+            abort_if(
+                (bool) $finalScore->is_released,
+                409,
+                'Officially released academic results are locked and cannot be overwritten directly.'
+            );
             $criterionRows = ItemizedScores::ensureForSubmission($submission);
 
             $globalJustification = trim((string) ($request->input('justification') ?? $request->input('remark') ?? ''));
@@ -266,9 +279,13 @@ class CriterionScoringService
             $derivedTotal = $derived['calculated_total'] ?? $derived['awarded_points'];
             abort_if($derivedTotal === null && !$isUpdate, 422, 'A score must exist before a Proctor can confirm it.');
 
-            $status = ($anyCriterionChanged || $isUpdate) ? 'overridden' : 'confirmed';
-            if ($auditAction === 'proctor_validation' && !$isUpdate) {
-                $status = 'confirmed';
+            if ($allowValidation) {
+                $status = ($anyCriterionChanged || $isUpdate) ? 'overridden' : 'confirmed';
+                if ($auditAction === 'proctor_validation' && !$isUpdate) {
+                    $status = 'confirmed';
+                }
+            } else {
+                $status = 'provisional';
             }
 
             $updatePayload = [
@@ -284,7 +301,7 @@ class CriterionScoringService
                 'percentage_score'  => $derived['percentage_score'] ?? $derivedTotal,
                 'reviewed_by'       => $evaluatorId,
                 'status'            => $status,
-                'confirmed_at'      => now(),
+                'confirmed_at'      => $allowValidation ? now() : null,
                 'is_released'       => false,
                 'released_at'       => null,
                 'released_by'       => null,
@@ -296,7 +313,7 @@ class CriterionScoringService
             }
 
             $finalScore->update($updatePayload);
-            $submission->update(['status' => 'graded']);
+            $submission->update(['status' => $allowValidation ? 'graded' : 'provisional']);
 
             AuditLog::create([
                 'user_id'             => $evaluatorId,

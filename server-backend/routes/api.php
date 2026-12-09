@@ -75,7 +75,7 @@ Route::middleware(['auth:api', 'single.session'])->group(function () {
     Route::get('results/student/{studentId}/summary',  [ResultPdfController::class, 'getSummary']);
     Route::get('results/student/{studentId}/pdf',      [ResultPdfController::class, 'downloadPdf']);
 
-    Route::middleware('role:proctor,admin')->group(function () {
+    Route::middleware('role:proctor,admin,dean,program_chair')->group(function () {
         Route::post('proctor/students/{studentId}/release', [ResultPdfController::class, 'releaseResults']);
     });
 
@@ -125,14 +125,15 @@ Route::middleware(['auth:api', 'single.session'])->group(function () {
                 'database'            => $dbOk ? 'online' : 'offline',
                 'docx_xlsx_parser'    => $zipOk ? 'online' : 'offline',
                 'ollama_ai'           => $ollamaAvailable ? 'online' : 'offline',
-                'programming_sandbox' => $progAvailable ? 'online' : 'fallback_syntax',
-                'database_sandbox'    => $dbSandboxAvailable ? 'online' : 'static_ast',
+                'programming_sandbox' => $progAvailable ? 'online' : 'offline',
+                'database_sandbox'    => $dbSandboxAvailable ? 'online' : 'offline',
                 'web_runner'          => $webRunnerConfigured ? 'configured' : 'proctor_review',
                 'queue_connection'    => (string) config('queue.default', 'sync'),
             ],
             'features'  => [
-                'web_development' => (bool) config('saras.enable_web_dev', false),
-                'attendance'      => (bool) config('saras.enable_attendance', false),
+                'web_development'              => (bool) config('saras.enable_web_dev', false),
+                'attendance'                   => (bool) config('saras.enable_attendance', false),
+                'expanded_oversight_authority' => (bool) config('saras.enable_expanded_oversight_authority', false),
             ],
         ]);
     });
@@ -167,17 +168,19 @@ Route::middleware(['auth:api', 'single.session'])->group(function () {
     Route::get('submissions/{id}/ai-assessment',        [GradingController::class, 'getAiAssessment']);
     Route::get('submissions/{id}/grading-status',       [GradingController::class, 'gradingStatus']);
 
-    Route::middleware('role:proctor,admin')->group(function () {
+    Route::middleware('role:proctor,admin,dean,program_chair')->group(function () {
         Route::post('submissions/{id}/run-checks',      [GradingController::class, 'runChecks']);
         Route::post('submissions/{id}/run-ai-assessment', [GradingController::class, 'runAiAssessment']);
         Route::post('submissions/{id}/grade',           [GradingController::class, 'startGrading']);
         Route::post('submissions/{id}/confirm-score',   [GradingController::class, 'confirmScore']);
     });
 
-    // Rubrics (Assigned Proctor Evaluators & explicitly authorized Deans/Chairs; EDP cannot approve academic rubrics)
-    Route::get('rubrics',                [RubricController::class, 'index']);
-    Route::get('rubrics/templates',      [RubricController::class, 'templates']);
-    Route::get('rubrics/{id}',           [RubricController::class, 'show']);
+    // Rubrics (Evaluator & Oversight roles only; Student Examinees are strictly blocked from hidden rubric rules and answer keys)
+    Route::middleware('role:proctor,admin,dean,program_chair')->group(function () {
+        Route::get('rubrics',                [RubricController::class, 'index']);
+        Route::get('rubrics/templates',      [RubricController::class, 'templates']);
+        Route::get('rubrics/{id}',           [RubricController::class, 'show']);
+    });
 
     Route::middleware('role:proctor,dean,program_chair')->group(function () {
         Route::post('rubrics',                    [RubricController::class, 'store']);

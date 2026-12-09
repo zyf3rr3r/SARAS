@@ -278,7 +278,8 @@ class ExamController extends Controller
     {
         $exam = Exam::findOrFail($id);
         ProctorAccess::requireExam(auth('api')->user(), $exam);
-        $exam->update($request->only([
+        $oldValues = $exam->only(['name', 'code', 'department_id', 'program_id', 'course_id', 'year_level', 'semester', 'track', 'date', 'deadline']);
+        $updates = $request->only([
             'name',
             'code',
             'department_id',
@@ -289,7 +290,23 @@ class ExamController extends Controller
             'track',
             'date',
             'deadline',
-        ]));
+        ]);
+        $exam->update($updates);
+
+        AuditLog::create([
+            'user_id'       => auth('api')->id(),
+            'action'        => 'update_exam',
+            'resource_type' => 'Exam',
+            'resource_id'   => $exam->id,
+            'exam_id'       => $exam->id,
+            'department_id' => $exam->department_id,
+            'program_id'    => $exam->program_id,
+            'old_values'    => $oldValues,
+            'new_values'    => $exam->fresh()->only(['name', 'code', 'department_id', 'program_id', 'course_id', 'year_level', 'semester', 'track', 'date', 'deadline']),
+            'ip_address'    => $request->ip(),
+            'user_agent'    => $request->userAgent(),
+        ]);
+
         return response()->json($exam->load('skills', 'department', 'program', 'course'));
     }
 
@@ -322,7 +339,7 @@ class ExamController extends Controller
             'semester'               => 'nullable|string|max:64',
         ]);
 
-        return DB::transaction(function () use ($validated) {
+        return DB::transaction(function () use ($request, $validated) {
             $department = Department::updateOrCreate(
                 ['code' => strtoupper(trim($validated['department_code']))],
                 [
@@ -360,6 +377,22 @@ class ExamController extends Controller
                 );
             }
 
+            AuditLog::create([
+                'user_id'       => auth('api')->id(),
+                'action'        => 'configure_academic_structure',
+                'resource_type' => 'Department',
+                'resource_id'   => $department->id,
+                'department_id' => $department->id,
+                'program_id'    => $program?->id,
+                'new_values'    => [
+                    'department_code' => $department->code,
+                    'program_code'    => $program?->code,
+                    'course_code'     => $course?->code,
+                ],
+                'ip_address'    => $request->ip(),
+                'user_agent'    => $request->userAgent(),
+            ]);
+
             return response()->json([
                 'department' => $department->load('programs.courses'),
                 'program'    => $program?->load('courses'),
@@ -368,15 +401,30 @@ class ExamController extends Controller
         });
     }
 
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
         $exam = Exam::findOrFail($id);
         ProctorAccess::requireExam(auth('api')->user(), $exam);
+        $snapshot = $exam->only(['id', 'name', 'code', 'status', 'department_id', 'program_id']);
         $exam->delete();
+
+        AuditLog::create([
+            'user_id'       => auth('api')->id(),
+            'action'        => 'delete_exam',
+            'resource_type' => 'Exam',
+            'resource_id'   => $snapshot['id'],
+            'exam_id'       => $snapshot['id'],
+            'department_id' => $snapshot['department_id'],
+            'program_id'    => $snapshot['program_id'],
+            'old_values'    => $snapshot,
+            'ip_address'    => $request->ip(),
+            'user_agent'    => $request->userAgent(),
+        ]);
+
         return response()->json(['message' => 'Exam deleted']);
     }
 
-    public function activate($id)
+    public function activate(Request $request, $id)
     {
         $exam = Exam::findOrFail($id);
         ProctorAccess::requireExam(auth('api')->user(), $exam);
@@ -397,15 +445,47 @@ class ExamController extends Controller
                 'missing_skills' => $missing,
             ], 422);
         }
+        $oldStatus = $exam->status;
         $exam->update(['status' => 'active']);
+
+        AuditLog::create([
+            'user_id'       => auth('api')->id(),
+            'action'        => 'activate_exam',
+            'resource_type' => 'Exam',
+            'resource_id'   => $exam->id,
+            'exam_id'       => $exam->id,
+            'department_id' => $exam->department_id,
+            'program_id'    => $exam->program_id,
+            'old_values'    => ['status' => $oldStatus],
+            'new_values'    => ['status' => 'active'],
+            'ip_address'    => $request->ip(),
+            'user_agent'    => $request->userAgent(),
+        ]);
+
         return response()->json(['message' => 'Exam activated', 'exam' => $exam]);
     }
 
-    public function close($id)
+    public function close(Request $request, $id)
     {
         $exam = Exam::findOrFail($id);
         ProctorAccess::requireExam(auth('api')->user(), $exam);
+        $oldStatus = $exam->status;
         $exam->update(['status' => 'closed']);
+
+        AuditLog::create([
+            'user_id'       => auth('api')->id(),
+            'action'        => 'close_exam',
+            'resource_type' => 'Exam',
+            'resource_id'   => $exam->id,
+            'exam_id'       => $exam->id,
+            'department_id' => $exam->department_id,
+            'program_id'    => $exam->program_id,
+            'old_values'    => ['status' => $oldStatus],
+            'new_values'    => ['status' => 'closed'],
+            'ip_address'    => $request->ip(),
+            'user_agent'    => $request->userAgent(),
+        ]);
+
         return response()->json(['message' => 'Exam closed', 'exam' => $exam]);
     }
 

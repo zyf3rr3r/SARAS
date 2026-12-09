@@ -156,7 +156,15 @@ class ExamRubricApprovalTest extends TestCase
             'can_approve_rubrics' => true,
         ]);
 
-        // Can approve BSIT rubric
+        // Institutional activation lock is FALSE by default: individual scope flags alone cannot bypass it
+        $this->actingAs($chairBsit, 'api')
+            ->postJson("/api/rubrics/{$bsitRubric->id}/approve")
+            ->assertForbidden();
+
+        // Enable centralized institutional activation for synthetic verification
+        config(['saras.enable_expanded_oversight_authority' => true]);
+
+        // Can approve BSIT rubric once institutionally activated and explicitly scoped
         $this->actingAs($chairBsit, 'api')
             ->postJson("/api/rubrics/{$bsitRubric->id}/approve")
             ->assertOk()

@@ -193,21 +193,25 @@ class OfficialResultService
                 && $finalScore->final_score !== null
                 && in_array($finalScore->status, ['confirmed', 'overridden'], true)
                 && $finalScore->confirmed_at !== null
-                && in_array($finalScore->reviewer?->role, ['proctor', 'faculty'], true);
+                && ProctorAccess::isAuthorizedAcademicAuthority($finalScore->reviewer, $exam, 'can_validate_scores');
 
             if ($submission && !$isConfirmed && (!$finalScore || !$finalScore->is_released)) {
                 $blockers[] = $this->blocker(
                     'unconfirmed_competency',
-                    "The assigned competency {$skillType} has not been confirmed by an authorized Proctor Evaluator.",
+                    "The assigned competency {$skillType} has not been confirmed by an authorized academic evaluator.",
                     $skillType
                 );
             }
 
+            $releaserAuthorized = $finalScore
+                && ($finalScore->released_by === null
+                    || ProctorAccess::isAuthorizedAcademicAuthority($finalScore->releasedBy, $exam, 'can_release_results'));
+
             $isReleased = ($isConfirmed
                 && (bool) $finalScore->is_released
                 && $finalScore->released_at !== null
-                && in_array($finalScore->releasedBy?->role, ['proctor', 'faculty'], true))
-                || ($finalScore && (bool) $finalScore->is_released && in_array($finalScore->releasedBy?->role, ['proctor', 'faculty', null], true));
+                && ProctorAccess::isAuthorizedAcademicAuthority($finalScore->releasedBy, $exam, 'can_release_results'))
+                || ($finalScore && (bool) $finalScore->is_released && $releaserAuthorized);
 
             $itemized = $submission
                 ? ItemizedScores::formatForSubmission($submission, $cycle->school_year_label)
@@ -295,7 +299,7 @@ class OfficialResultService
             ->where('exam_id', $exam->id)
             ->whereNotNull('student_user_id')
             ->when(
-                $viewer?->role === 'proctor',
+                ProctorAccess::isProctor($viewer),
                 fn (Builder $query) => $query->where('proctor_user_id', $viewer->id)
             )
             ->get()

@@ -244,26 +244,26 @@
         <table class="info-table">
             <tr>
                 <td class="info-label">Student Name:</td>
-                <td class="info-val"><strong>{{ $student->name ?? 'N/A' }}</strong></td>
+                <td class="info-val"><strong>{{ $student->name ?? 'Not recorded' }}</strong></td>
                 <td class="info-label">Student ID:</td>
-                <td class="info-val"><strong>{{ $roomAssignment->student_id ?? ($student->student_id ?? '2022-01438') }}</strong></td>
+                <td class="info-val"><strong>{{ $roomAssignment->student_id ?? ($student->student_id ?? 'Not recorded') }}</strong></td>
             </tr>
             <tr>
                 <td class="info-label">Program & Year:</td>
-                <td class="info-val">Bachelor of Science in Information Technology (BSIT 4)</td>
+                <td class="info-val">{{ $exam->program?->name ?? 'Not recorded' }} {{ $exam->year_level ? '(' . $exam->year_level . ')' : '' }}</td>
                 <td class="info-label">Class Section:</td>
-                <td class="info-val">{{ $roomAssignment->section ?? 'BSIT 4-A' }}</td>
+                <td class="info-val">{{ $roomAssignment->section ?? 'Not recorded' }}</td>
             </tr>
             <tr>
                 <td class="info-label">Assessment Area:</td>
                 <td class="info-val"><strong style="color: #1e3a8a; text-transform: uppercase;">{{ strtoupper($submission->skill_area) }} COMPETENCY</strong></td>
                 <td class="info-label">Exam Code / Title:</td>
-                <td class="info-val">{{ $exam->code ?? 'REV-2026' }} — {{ $exam->name ?? 'Practical Revalida Exam' }}</td>
+                <td class="info-val">{{ $exam->code ?? 'Not recorded' }} - {{ $exam->name ?? 'Practical Revalida Exam' }}</td>
             </tr>
             <tr>
                 <td class="info-label">Assigned Venue:</td>
-                <td class="info-val">{{ $room->name ?? 'CCIS Computer Lab 3' }} ({{ $roomAssignment->time_slot ?? '08:00 AM - 10:00 AM' }})</td>
-                <td class="info-label">Date Evaluated:</td>
+                <td class="info-val">{{ $room->name ?? 'Not recorded' }}{{ $roomAssignment?->time_slot ? ' (' . $roomAssignment->time_slot . ')' : '' }}</td>
+                <td class="info-label">Date Generated:</td>
                 <td class="info-val">{{ now()->format('F d, Y · h:i A') }}</td>
             </tr>
         </table>
@@ -271,38 +271,45 @@
 
     <!-- Official Score Banner -->
     @php
-        $finalScoreVal = $finalScore->final_score ?? ($aiAssessment->score ?? 0);
+        $finalScoreVal = $finalScore?->final_score;
         $maxPointsVal = ($finalScore && (float) ($finalScore->max_points ?? 0.0) > 0.0) ? (float) $finalScore->max_points : 100.0;
-        $pctVal = $maxPointsVal > 0 ? round(($finalScoreVal / $maxPointsVal) * 100.0, 1) : 0.0;
-        $statusText = $pctVal >= 85 ? 'PASSED (EXEMPLARY)' : ($pctVal >= 75 ? 'PASSED (COMPETENT)' : 'CONDITIONAL / RETAKE');
-        $statusClass = $pctVal >= 75 ? 'score-status-passed' : 'score-status-conditional';
+        $pctVal = ($finalScoreVal !== null && $maxPointsVal > 0) ? round(((float) $finalScoreVal / $maxPointsVal) * 100.0, 1) : null;
+        $isReleasedFlag = (bool) ($finalScore?->is_released ?? false);
+        $statusText = $isReleasedFlag
+            ? 'OFFICIALLY RELEASED'
+            : strtoupper((string) ($finalScore?->status ?? 'PENDING REVIEW'));
+        $statusClass = $isReleasedFlag ? 'score-status-passed' : 'score-status-conditional';
+        $detEarned = $deterministicChecks->sum(fn ($c) => is_numeric($c->score) ? (float) $c->score : 0.0);
+        $detMax = $deterministicChecks->sum(fn ($c) => is_numeric($c->max_score) ? (float) $c->max_score : 0.0);
     @endphp
 
     <table class="score-banner">
         <tr>
             <td style="width: 35%; padding-right: 8px;">
                 <div class="score-card">
-                    <div style="font-size: 10px; font-weight: bold; color: #475569; text-transform: uppercase;">Official Revalida Score</div>
-                    <div class="score-big">{{ number_format($finalScoreVal, 1) }} / {{ number_format($maxPointsVal, 0) }}</div>
-                    <div style="font-size: 11px; font-weight: bold; color: #1e3a8a; margin-top: 2px;">{{ number_format($pctVal, 1) }}%</div>
+                    <div style="font-size: 10px; font-weight: bold; color: #475569; text-transform: uppercase;">Recorded Competency Score</div>
+                    <div class="score-big">{{ $finalScoreVal !== null ? number_format((float) $finalScoreVal, 1) . ' / ' . number_format($maxPointsVal, 0) : 'Pending' }}</div>
+                    <div style="font-size: 11px; font-weight: bold; color: #1e3a8a; margin-top: 2px;">{{ $pctVal !== null ? number_format($pctVal, 1) . '%' : 'N/A' }}</div>
                     <div class="{{ $statusClass }}">{{ $statusText }}</div>
                 </div>
             </td>
             <td style="width: 65%;">
                 <div class="section-box" style="margin-bottom: 0; padding: 6px 10px;">
-                    <div class="section-title" style="margin-bottom: 4px;">Evaluation Stream Summary</div>
+                    <div class="section-title" style="margin-bottom: 4px;">Evaluation Record Summary</div>
                     <table style="width: 100%; font-size: 9.5px;">
+                        @if(empty($isStudentView))
                         <tr>
-                            <td style="color: #64748b;">Deterministic Static Score:</td>
-                            <td><strong>{{ number_format($deterministicChecks->where('status', 'passed')->count() * 10, 1) }} pts</strong></td>
-                            <td style="color: #64748b;">AI Provisional Score:</td>
-                            <td><strong>{{ number_format($aiAssessment->score ?? $finalScoreVal, 1) }} pts</strong> ({{ $aiAssessment->confidence ?? 90 }}% conf.)</td>
+                            <td style="color: #64748b;">Deterministic Recorded Points:</td>
+                            <td><strong>{{ $detMax > 0 ? number_format($detEarned, 1) . ' / ' . number_format($detMax, 1) . ' pts' : 'N/A' }}</strong></td>
+                            <td style="color: #64748b;">AI Provisional Recommendation:</td>
+                            <td><strong>{{ $aiAssessment?->score !== null ? number_format((float) $aiAssessment->score, 1) . ' pts' : 'N/A' }}</strong></td>
                         </tr>
+                        @endif
                         <tr>
-                            <td style="color: #64748b;">Faculty Official Score:</td>
-                            <td><strong style="color: #1e3a8a;">{{ number_format($finalScoreVal, 1) }} pts</strong></td>
-                            <td style="color: #64748b;">Score Confirmation Status:</td>
-                            <td><strong style="text-transform: capitalize; color: #15803d;">{{ $finalScore->status ?? 'Confirmed' }}</strong></td>
+                            <td style="color: #64748b;">Approved Academic Score:</td>
+                            <td><strong style="color: #1e3a8a;">{{ $finalScoreVal !== null ? number_format((float) $finalScoreVal, 1) . ' pts' : 'Pending Validation' }}</strong></td>
+                            <td style="color: #64748b;">Academic Standing Policy:</td>
+                            <td><strong style="color: #475569;">Unconfigured</strong></td>
                         </tr>
                     </table>
                 </div>
@@ -310,15 +317,16 @@
         </tr>
     </table>
 
-    <!-- Objective Deterministic Evidence Table -->
-    <div class="section-title">1. Objective Deterministic Checks & Test Suite Evidence</div>
+    @if(empty($isStudentView))
+    <!-- Objective Deterministic Evidence Table (Evaluator-Only) -->
+    <div class="section-title">1. Objective Deterministic Checks &amp; Evidence (Evaluator Record)</div>
     <table class="data-table">
         <thead>
             <tr>
                 <th style="width: 25%;">Check Name</th>
-                <th style="width: 12%;">Status</th>
-                <th style="width: 10%;">Score</th>
-                <th style="width: 53%;">Assertion Evidence & Execution Logs</th>
+                <th style="width: 14%;">Status</th>
+                <th style="width: 12%;">Score</th>
+                <th style="width: 49%;">Assertion Evidence &amp; Execution Logs</th>
             </tr>
         </thead>
         <tbody>
@@ -331,18 +339,22 @@
                 <tr>
                     <td><strong>{{ ucwords(str_replace('_', ' ', $check->check_type)) }}</strong></td>
                     <td>
-                        @if($check->status === 'passed')
-                            <span class="badge-pass">✓ PASSED</span>
+                        @if($check->evaluation_status === 'MET' || $check->status === 'passed')
+                            <span class="badge-pass">MET</span>
+                        @elseif($check->evaluation_status === 'ERROR')
+                            <span class="badge-fail">ERROR</span>
+                        @elseif($check->evaluation_status === 'NEEDS_REVIEW')
+                            <span style="color: #b45309; font-weight: bold;">NEEDS REVIEW</span>
                         @else
-                            <span class="badge-fail">✗ FAILED</span>
+                            <span class="badge-fail">NOT MET</span>
                         @endif
                     </td>
-                    <td><strong>+{{ number_format($check->score ?? 10, 1) }}</strong></td>
+                    <td><strong>{{ $check->score !== null ? number_format((float) $check->score, 1) . ($check->max_score ? ' / ' . number_format((float) $check->max_score, 1) : '') : 'Unresolved' }}</strong></td>
                     <td>
                         <div>{{ $msg }}</div>
                         @if(!empty($testResults))
                             <div style="margin-top: 2px; font-size: 8.5px; color: #475569; font-family: monospace;">
-                                Test cases executed: {{ $details['passed_tests'] ?? 0 }}/{{ $details['total_tests'] ?? 0 }} passed ({{ $details['pass_rate'] ?? 100 }}%)
+                                Test cases executed: {{ $details['passed_tests'] ?? 0 }}/{{ $details['total_tests'] ?? 0 }} passed
                             </div>
                         @endif
                         @if(!empty($details['used']))
@@ -364,9 +376,10 @@
             @endforelse
         </tbody>
     </table>
+    @endif
 
     <div class="section-title" style="margin-top: 8px;">Recorded Criteria and Itemized Points</div>
-    @if($itemizedScores)
+    @if($itemizedScores && $finalScoreVal !== null)
         <table class="data-table">
             <thead>
                 <tr><th>Criterion</th><th style="width: 25%; text-align: right;">Points earned</th></tr>
@@ -375,56 +388,31 @@
                 @foreach($itemizedScores as $item)
                     <tr>
                         <td>{{ $item['criterion'] }}</td>
-                        <td style="text-align: right;">{{ number_format($item['points'], 1) }} pts</td>
+                        <td style="text-align: right;">{{ number_format((float) $item['points'], 1) }} pts</td>
                     </tr>
                 @endforeach
                 <tr>
-                    <td><strong>Overall score</strong></td>
-                    <td style="text-align: right;"><strong>{{ number_format($finalScore->final_score, 1) }} / {{ number_format($maxPointsVal, 0) }} pts ({{ number_format($pctVal, 1) }}%)</strong></td>
+                    <td><strong>Recorded total</strong></td>
+                    <td style="text-align: right;"><strong>{{ number_format((float) $finalScoreVal, 1) }} / {{ number_format($maxPointsVal, 0) }} pts ({{ $pctVal !== null ? number_format($pctVal, 1) . '%' : 'N/A' }})</strong></td>
                 </tr>
             </tbody>
         </table>
     @else
-        <p style="font-size: 9px; color: #64748b;">Itemized criterion points are unavailable for this final score.</p>
-    @endif
-
-    <!-- Rubric Criteria Breakdown -->
-    @if(!empty($rubricCriteria) && $rubricCriteria->isNotEmpty())
-        <div class="section-title" style="margin-top: 8px;">2. Competency Rubric Criteria and Maximum Points</div>
-        <table class="data-table">
-            <thead>
-                <tr>
-                    <th style="width: 30%;">Competency Dimension</th>
-                    <th style="width: 15%;">Evaluation Method</th>
-                    <th style="width: 15%;">Weight (%)</th>
-                    <th style="width: 40%;">Requirement Description</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach($rubricCriteria as $crit)
-                    <tr>
-                        <td><strong>{{ $crit->criteria }}</strong></td>
-                        <td style="text-transform: capitalize; color: #2563eb;">{{ str_replace('_', ' ', $crit->eval_type ?? 'deterministic') }}</td>
-                        <td><strong>{{ $crit->weight }}%</strong> (Max: {{ $crit->max_points }} pts)</td>
-                        <td style="color: #475569;">{{ $crit->description ?? 'Demonstrates required competency level.' }}</td>
-                    </tr>
-                @endforeach
-            </tbody>
-        </table>
+        <p style="font-size: 9px; color: #64748b;">Itemized criterion points are unavailable for this score record.</p>
     @endif
 
     <!-- Evaluator Remarks -->
-    <div class="section-title" style="margin-top: 8px;">3. Qualitative Diagnostic & Faculty Evaluator Remarks</div>
-    @if(!empty($aiAssessment->feedback))
+    <div class="section-title" style="margin-top: 8px;">Approved Evaluator Remarks</div>
+    @if(empty($isStudentView) && !empty($aiAssessment?->feedback))
         <div class="feedback-box">
-            <strong>AI Diagnostic Evaluation ({{ $aiAssessment->model_used ?? 'Local LLM' }}):</strong><br>
+            <strong>AI Provisional Diagnostic Notes ({{ $aiAssessment->model_used ?? 'Local LLM' }}):</strong><br>
             {{ $aiAssessment->feedback }}
         </div>
     @endif
 
     <div class="feedback-box" style="border-left-color: #1e3a8a; background-color: #f8fafc;">
-        <strong>Official Faculty Notes:</strong><br>
-        {{ $finalScore->faculty_feedback ?? 'Student demonstrated solid understanding of core practical concepts. Meets the rigorous standards required for graduating IT professionals.' }}
+        <strong>Official Evaluator Feedback:</strong><br>
+        {{ $finalScore?->proctor_feedback ?? $finalScore?->faculty_feedback ?? 'No official evaluator remarks recorded.' }}
     </div>
 
     <!-- Official Signatures Block -->
@@ -432,18 +420,18 @@
         <tr>
             <td>
                 <div class="sig-line"></div>
-                <div class="sig-name">Prof. Rowena Dela Cruz, MIT</div>
-                <div class="sig-title">Assigned Faculty Evaluator</div>
+                <div class="sig-name">{{ $reviewerName ?? 'Assigned Proctor Evaluator' }}</div>
+                <div class="sig-title">Assigned Proctor Evaluator</div>
             </td>
             <td>
                 <div class="sig-line"></div>
-                <div class="sig-name">Revalida Panel Chair</div>
-                <div class="sig-title">CCIS Examination Committee</div>
+                <div class="sig-name">Program Chair</div>
+                <div class="sig-title">{{ $exam->program?->name ?? 'Academic Program' }}</div>
             </td>
             <td>
                 <div class="sig-line"></div>
-                <div class="sig-name">Dean, CCIS Department</div>
-                <div class="sig-title">Saint Michael College of Caraga</div>
+                <div class="sig-name">Dean</div>
+                <div class="sig-title">{{ $exam->department?->name ?? 'Saint Michael College of Caraga' }}</div>
             </td>
         </tr>
     </table>

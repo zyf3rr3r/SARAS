@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\AuditLog;
 use App\Models\RevalidaCycle;
 use App\Models\StudentRevalidaAssignment;
+use App\Support\ProctorAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
 
@@ -37,13 +38,17 @@ class RevalidaCycleController extends Controller
             return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
-        if (in_array($user->role, ['proctor', 'admin'])) {
+        if (ProctorAccess::isStaff($user)) {
             return response()->json(
                 RevalidaCycle::query()->orderBy('start_date', 'desc')->orderBy('id', 'desc')->get()
             );
         }
 
-        // Student role: only assigned cycles or historical cycles with submissions
+        if (!ProctorAccess::isStudent($user)) {
+            return response()->json([]);
+        }
+
+        // Student role: read-only lookup of assigned cycles (never mutates database on GET)
         $assignedCycleIds = StudentRevalidaAssignment::where('student_id', $user->id)
             ->pluck('revalida_cycle_id')
             ->toArray();
@@ -51,23 +56,6 @@ class RevalidaCycleController extends Controller
         $cycles = RevalidaCycle::whereIn('id', $assignedCycleIds)
             ->orderBy('start_date', 'desc')
             ->get();
-
-        // If no explicit assignment exists yet, fall back to the currently active cycle
-        if ($cycles->isEmpty()) {
-            $activeCycle = RevalidaCycle::activeCycle();
-            if ($activeCycle) {
-                StudentRevalidaAssignment::firstOrCreate(
-                    [
-                        'student_id'        => $user->id,
-                        'revalida_cycle_id' => $activeCycle->id,
-                    ],
-                    [
-                        'status' => 'assigned',
-                    ]
-                );
-                $cycles = collect([$activeCycle]);
-            }
-        }
 
         return response()->json($cycles);
     }
@@ -100,8 +88,8 @@ class RevalidaCycleController extends Controller
             ], 404);
         }
 
-        // Proctors and Admins are always authorized
-        if (in_array($user->role, ['proctor', 'admin'])) {
+        // Institutional staff roles (Proctor/Faculty, EDP/Admin, Dean/Program Chair) are authorized
+        if (ProctorAccess::isStaff($user)) {
             return response()->json([
                 'authorized' => true,
                 'cycle'      => $cycle,
@@ -119,7 +107,9 @@ class RevalidaCycleController extends Controller
                 'action'        => 'school_year_access_denied',
                 'resource_type' => 'RevalidaCycle',
                 'resource_id'   => $cycle->id,
-                'details'       => 'Unauthorized attempt to access ' . $cycle->school_year_label,
+                'remark'        => 'Unauthorized attempt to access ' . $cycle->school_year_label,
+                'ip_address'    => $request->ip(),
+                'user_agent'    => $request->userAgent(),
             ]);
 
             return response()->json([
@@ -139,7 +129,7 @@ class RevalidaCycleController extends Controller
      */
     public function store(Request $request)
     {
-        abort_unless(auth('api')->user()?->role === 'admin', 403, 'Administrator access required.');
+        abort_unless(ProctorAccess::isAdministrator(auth('api')->user()), 403, 'Administrator access required.');
 
         $validator = Validator::make($request->all(), [
             'school_year_label' => 'required|string|unique:revalida_cycles,school_year_label|max:100',
@@ -178,7 +168,7 @@ class RevalidaCycleController extends Controller
      */
     public function update(Request $request, $id)
     {
-        abort_unless(auth('api')->user()?->role === 'admin', 403, 'Administrator access required.');
+        abort_unless(ProctorAccess::isAdministrator(auth('api')->user()), 403, 'Administrator access required.');
 
         $cycle = RevalidaCycle::findOrFail($id);
 
@@ -219,7 +209,7 @@ class RevalidaCycleController extends Controller
      */
     public function destroy($id)
     {
-        abort_unless(auth('api')->user()?->role === 'admin', 403, 'Administrator access required.');
+        abort_unless(ProctorAccess::isAdministrator(auth('api')->user()), 403, 'Administrator access required.');
 
         $cycle = RevalidaCycle::findOrFail($id);
 

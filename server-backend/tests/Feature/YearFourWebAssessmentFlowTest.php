@@ -102,7 +102,17 @@ class YearFourWebAssessmentFlowTest extends TestCase
         }
         $this->assertSame(0, DB::table('jobs')->count());
 
-        $webStatus = $this->getJson("/api/submissions/{$webId}/grading-status")
+        // Student sees confidential redacted status before official release
+        $this->actingAs($student, 'api')->getJson("/api/submissions/{$webId}/grading-status")
+            ->assertOk()
+            ->assertJsonPath('status', 'flagged')
+            ->assertJsonPath('is_released', false)
+            ->assertJsonPath('checks', [])
+            ->assertJsonPath('ai', null)
+            ->assertJsonPath('final_score', null);
+
+        // Assigned Proctor sees full deterministic checks and unresolved points
+        $webStatus = $this->actingAs($proctor, 'api')->getJson("/api/submissions/{$webId}/grading-status")
             ->assertOk()->json();
         $this->assertSame('flagged', $webStatus['status']);
         $this->assertCount(5, $webStatus['checks']);
@@ -110,7 +120,7 @@ class YearFourWebAssessmentFlowTest extends TestCase
         $this->assertSame(45.0, (float) $webStatus['final_score']['unresolved_points']);
         $this->assertNull($webStatus['final_score']['final_score']);
 
-        $spreadsheetStatus = $this->getJson("/api/submissions/{$spreadsheetId}/grading-status")
+        $spreadsheetStatus = $this->actingAs($proctor, 'api')->getJson("/api/submissions/{$spreadsheetId}/grading-status")
             ->assertOk()->json();
         $this->assertSame('flagged', $spreadsheetStatus['status']);
         $this->assertGreaterThan(0, (float) $spreadsheetStatus['final_score']['unresolved_points']);

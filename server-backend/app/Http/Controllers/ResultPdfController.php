@@ -217,14 +217,14 @@ class ResultPdfController extends Controller
     public function releaseResults(Request $request, $studentId)
     {
         $authUser = auth('api')->user();
-        abort_unless(
-            ProctorAccess::canAwardGrades($authUser),
-            403,
-            'Only an authorized Proctor Evaluator can release academic results. EDP personnel and Deans/Chairs do not independently award or release grades.'
-        );
+        abort_unless($authUser, 401, 'Unauthenticated.');
 
         [$student, $cycle, $exam] = $this->resolveScope($request, $studentId);
-        $this->authorizeProctor($authUser, $student, $exam);
+        abort_unless(
+            ProctorAccess::canReleaseResultsForExam($authUser, $student, $exam),
+            403,
+            'Only an assigned Proctor Evaluator or an institutionally authorized Dean/Program Chair with result-release authority can officially release results. EDP System Administrators cannot release academic scores.'
+        );
 
         $outcome = DB::transaction(function () use ($request, $authUser, $student, $cycle, $exam) {
             $state = $this->officialResults->evaluate($student, $cycle, $exam, true);

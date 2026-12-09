@@ -7,7 +7,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useEffect } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
-import { AuthProvider, useAuth } from "./contexts/AuthContext";
+import { AuthProvider, useAuth, type BooleanCapabilityKey } from "./contexts/AuthContext";
 import Login from "./pages/LoginRedesign";
 import Register from "./pages/RegisterRedesign";
 import ForgotPassword from "./pages/ForgotPassword";
@@ -33,8 +33,9 @@ import ProctorRoster from "./pages/proctor/Roster";
 const ProtectedRoute: React.FC<{
   component: React.ComponentType;
   roles?: string[];
-}> = ({ component: Component, roles }) => {
-  const { isAuthenticated, isLoading, hasRole } = useAuth();
+  capability?: BooleanCapabilityKey;
+}> = ({ component: Component, roles, capability }) => {
+  const { isAuthenticated, isLoading, hasRole, can } = useAuth();
   if (isLoading) {
     return (
       <div role="status" aria-live="polite" className="flex items-center justify-center min-h-screen">
@@ -46,7 +47,9 @@ const ProtectedRoute: React.FC<{
     );
   }
   if (!isAuthenticated) return <Redirect to="/" />;
-  if (roles && !hasRole(roles)) return <Redirect to="/" />;
+  const roleAllowed = roles ? hasRole(roles) : true;
+  const capabilityAllowed = capability ? can(capability) : false;
+  if (!roleAllowed && !capabilityAllowed) return <Redirect to="/" />;
   return <Component />;
 };
 
@@ -105,7 +108,7 @@ function Router() {
         <ProtectedRoute component={ReviewScreen} roles={["proctor", "dean", "program_chair"]} />
       </Route>
       <Route path={"/proctor/rubrics"}>
-        <ProtectedRoute component={RubricConfig} roles={["proctor", "dean", "program_chair"]} />
+        <ProtectedRoute component={RubricConfig} roles={["proctor", "dean", "program_chair", "edp", "admin"]} />
       </Route>
       <Route path={"/proctor/analytics"}>
         <ProtectedRoute component={Analytics} roles={["proctor", "dean", "program_chair"]} />
@@ -123,7 +126,7 @@ function Router() {
         <ProtectedRoute component={Analytics} roles={["proctor", "dean", "program_chair"]} />
       </Route>
       <Route path={"/admin"}>
-        <ProtectedRoute component={ExamManagement} roles={["edp", "admin"]} />
+        <ProtectedRoute component={ExamManagement} roles={["edp", "admin"]} capability="can_manage_exams" />
       </Route>
       <Route path={"/admin/analytics"}>
         <ProtectedRoute component={Analytics} roles={["edp", "admin", "dean", "program_chair"]} />
@@ -138,6 +141,7 @@ function Router() {
         <ProtectedRoute
           component={RoomAssignments}
           roles={["edp", "admin"]}
+          capability="can_manage_rosters"
         />
       </Route>
       <Route path={"/404"} component={NotFound} />

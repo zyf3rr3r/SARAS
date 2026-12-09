@@ -42,19 +42,57 @@ interface ReviewItem {
   ai_assessment?: { score: number | null; confidence: number | null };
 }
 
-interface KpiData {
+export interface OverviewKpiData {
+  total?: number;
   total_submissions?: number;
   graded?: number;
   avg_score?: number | string | null;
 }
 
+export async function fetchOverviewResources(options: {
+  cycleId?: number;
+  canMonitorSessions: boolean;
+  getReviewQueue?: typeof proctorApi.getReviewQueue;
+  listExams?: typeof examsApi.list;
+  listActiveSessions?: typeof sessionApi.listActive;
+}) {
+  const getReviewQueue = options.getReviewQueue ?? proctorApi.getReviewQueue;
+  const listExams = options.listExams ?? examsApi.list;
+  const listActiveSessions = options.listActiveSessions ?? sessionApi.listActive;
+
+  return Promise.all([
+    getReviewQueue(),
+    listExams(),
+    options.canMonitorSessions
+      ? listActiveSessions({ school_year_id: options.cycleId }).catch(() => ({ data: [] }))
+      : Promise.resolve({ data: [] as ActiveAssessmentSession[] }),
+  ]);
+}
+
+export function computeOverviewMetrics(
+  kpis: OverviewKpiData | null,
+  filteredQueue: Array<{ status: string }>
+) {
+  const total = kpis?.total ?? kpis?.total_submissions ?? filteredQueue.length;
+  const graded = kpis?.graded ?? 0;
+  const pending = filteredQueue.filter(
+    (s) => !["graded", "confirmed"].includes(s.status)
+  ).length;
+  const avg = kpis?.avg_score != null ? Number(kpis.avg_score).toFixed(1) : "-";
+  const progressPct = total > 0 ? Math.round((graded / total) * 100) : 0;
+  return { total, graded, pending, avg, progressPct };
+}
+
 export default function ProctorOverview() {
-  const { user } = useAuth();
+  const { user, can } = useAuth();
   const { selectedCycle } = useSchoolYear();
+  const canMonitorSessions = can("can_monitor_sessions");
+  const isOversight = user?.role === "dean" || user?.role === "program_chair";
+  const isAdmin = user?.role === "admin" || user?.role === "edp";
 
   const [queue, setQueue] = useState<ReviewItem[]>([]);
   const [activeSessions, setActiveSessions] = useState<ActiveAssessmentSession[]>([]);
-  const [kpis, setKpis] = useState<KpiData | null>(null);
+  const [kpis, setKpis] = useState<OverviewKpiData | null>(null);
   const [availableExams, setAvailableExams] = useState<Exam[]>([]);
   const [activeExam, setActiveExam] = useState<Exam | null>(null);
   const activeExamIdRef = useRef<number | null>(null);
@@ -82,11 +120,10 @@ export default function ProctorOverview() {
     try {
       const cycleId = selectedCycle?.id;
 
-      const [queueRes, examsRes, sessionsRes] = await Promise.all([
-        proctorApi.getReviewQueue(),
-        examsApi.list(),
-        sessionApi.listActive({ school_year_id: cycleId }),
-      ]);
+      const [queueRes, examsRes, sessionsRes] = await fetchOverviewResources({
+        cycleId,
+        canMonitorSessions,
+      });
 
       const rawQueue = queueRes?.data;
       const queueList: ReviewItem[] = Array.isArray(rawQueue)
@@ -122,7 +159,7 @@ export default function ProctorOverview() {
       if (resolvedExam) {
         try {
           const analyticsRes = await analyticsApi.examOverview(resolvedExam.id);
-          setKpis(analyticsRes?.data as KpiData);
+          setKpis(analyticsRes?.data as OverviewKpiData);
         } catch {
           setKpis({ total_submissions: queueList.length, graded: 0, avg_score: null });
         }
@@ -139,7 +176,7 @@ export default function ProctorOverview() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [selectedCycle]);
+  }, [selectedCycle, canMonitorSessions]);
 
   const handleExamChange = async (examId: number) => {
     const selected = availableExams.find((e) => e.id === examId) ?? null;
@@ -147,7 +184,7 @@ export default function ProctorOverview() {
     if (selected) {
       try {
         const analyticsRes = await analyticsApi.examOverview(selected.id);
-        setKpis(analyticsRes?.data as KpiData);
+        setKpis(analyticsRes?.data as OverviewKpiData);
       } catch {
         setKpis({ total_submissions: queue.length, graded: 0, avg_score: null });
       }
@@ -239,14 +276,24 @@ export default function ProctorOverview() {
     ? queue.filter((s) => !s.exam_id || Number(s.exam_id) === Number(activeExam.id))
     : queue;
 
-  const total = kpis?.total_submissions ?? filteredQueue.length;
-  const graded = kpis?.graded ?? 0;
-  const pending = filteredQueue.length;
-  const avg = kpis?.avg_score ? Number(kpis.avg_score).toFixed(1) : "-";
-  const progressPct = total > 0 ? Math.round((graded / total) * 100) : 0;
+  const { total, graded, pending, avg, progressPct } = computeOverviewMetrics(
+    kpis,
+    filteredQueue
+  );
+
+  const pageTitle = isAdmin
+    ? "Supervision Overview"
+    : isOversight
+      ? "Academic Oversight Overview"
+      : "Proctor Overview";
+  const roleBadge = isAdmin
+    ? "EDP Administrator"
+    : isOversight
+      ? "Dean / Program Chair"
+      : "Proctor Evaluator";
 
   return (
-    <AppShell title={user?.role === "admin" ? "Supervision Overview" : "Proctor Overview"}>
+    <AppShell title={pageTitle}>
       {/* Header Greeting & Session Context */}
       <div className="mb-6 flex flex-col justify-between gap-4 rounded-2xl border border-[#2A4AA8]/40 bg-gradient-to-br from-[#1E3576] via-[#1B3270] to-[#2A4AA8] p-5 sm:p-6 shadow-sm md:flex-row md:items-center min-w-0 w-full max-w-full text-white">
         <div>
@@ -255,7 +302,7 @@ export default function ProctorOverview() {
               Welcome, {user?.name ?? "Proctor"}
             </h2>
             <span className="rounded-full bg-[#10B981]/25 px-2.5 py-0.5 text-xs font-bold text-[#34D399] border border-[#10B981]/40">
-              {user?.role === "admin" ? "Administrator" : "Proctor"}
+              {roleBadge}
             </span>
           </div>
           <p className="mt-1 text-xs text-white/75">
@@ -365,7 +412,8 @@ export default function ProctorOverview() {
         </div>
       </div>
 
-      {/* Active Exam Sessions Monitoring */}
+      {/* Active Exam Sessions Monitoring (Proctors & EDP only) */}
+      {canMonitorSessions && (
       <div className="mb-6 rounded-xl border border-[#E4E7EE] bg-white shadow-xs overflow-hidden">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[#E4E7EE] px-5 py-3.5 bg-[#F8FAFC] gap-2">
           <div className="flex items-center gap-2.5">
@@ -456,6 +504,7 @@ export default function ProctorOverview() {
           </div>
         )}
       </div>
+      )}
 
       {/* Proctor Review Queue Table */}
       <div className="rounded-xl border border-[#E4E7EE] bg-white shadow-xs overflow-hidden">

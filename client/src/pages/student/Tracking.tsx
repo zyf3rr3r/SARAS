@@ -64,11 +64,11 @@ const ASSESSMENT_DOMAINS: Record<
   },
   programming: {
     name: "Programming & Logic",
-    badge: "Code / ZIP",
+    badge: "PY / JAVA / C",
     icon: Code2,
     taskNo: 4,
     taskTitle: "Algorithmic Implementation & Test Suite",
-    description: "Modular code tested against Judge0 sandbox automated test cases.",
+    description: "Single-file Python, Java, or C solution tested against approved test cases.",
   },
   web_development: {
     name: "Full-Stack Web Development",
@@ -95,17 +95,27 @@ function stepIndex(status: string) {
   return idx === -1 ? 0 : idx;
 }
 
-function getConfirmedScore(submission: any): number | null {
-  const pipelineIsConfirmed = ["graded", "confirmed"].includes(submission?.status);
-  const scoreIsConfirmed = ["confirmed", "overridden"].includes(
-    submission?.final_score?.status
+export function getReleasedScore(submission: any): number | null {
+  const isOfficiallyReleased = Boolean(
+    submission?.is_officially_released ??
+      submission?.is_released ??
+      submission?.final_score?.is_released
   );
-  const rawScore = submission?.final_score?.final_score;
+  if (!isOfficiallyReleased) return null;
+
+  const rawScore =
+    submission?.final_score?.awarded_points ?? submission?.final_score?.final_score;
   const score = Number(rawScore);
 
-  return rawScore != null && pipelineIsConfirmed && scoreIsConfirmed && Number.isFinite(score)
-    ? score
-    : null;
+  return rawScore != null && Number.isFinite(score) ? score : null;
+}
+
+export function isSubmissionOfficiallyReleased(submission: any): boolean {
+  return Boolean(
+    submission?.is_officially_released ??
+      submission?.is_released ??
+      submission?.final_score?.is_released
+  );
 }
 
 export default function TrackingPage() {
@@ -167,8 +177,27 @@ export default function TrackingPage() {
     setSubmissionError(null);
     setListError(null);
     try {
-      const { data } = await gradingApi.getStatus(Number(id));
-      setSubmission(data);
+      const [statusRes, detailRes] = await Promise.all([
+        gradingApi.getStatus(Number(id)),
+        submissionsApi.get(Number(id)).catch(() => null),
+      ]);
+      const statusData = (statusRes.data ?? {}) as Record<string, any>;
+      const detailData = (detailRes?.data ?? {}) as Record<string, any>;
+      setSubmission({
+        ...detailData,
+        ...statusData,
+        skill_area: detailData.skill_area ?? statusData.skill_area,
+        files: detailData.files ?? statusData.files,
+        deterministic_checks: statusData.checks ?? statusData.deterministic_checks ?? [],
+        ai_assessment: statusData.ai ?? statusData.ai_assessment ?? null,
+        final_score: statusData.final_score ?? detailData.final_score ?? null,
+        is_officially_released: Boolean(
+          statusData.is_officially_released ??
+            statusData.is_released ??
+            detailData.is_officially_released ??
+            statusData.final_score?.is_released
+        ),
+      });
     } catch {
       setSubmission(null);
       setSubmissionError("Could not load this submission's status. Check your connection and try again.");
@@ -326,7 +355,9 @@ export default function TrackingPage() {
               </span>
             </button>
 
-            {Object.entries(ASSESSMENT_DOMAINS).map(([key, domain]) => {
+            {Object.entries(ASSESSMENT_DOMAINS)
+              .filter(([key]) => key !== "web_development" || (filterCounts.web_development ?? 0) > 0)
+              .map(([key, domain]) => {
               const count = filterCounts[key] ?? 0;
               const active = activeFilter === key;
               return (
@@ -394,8 +425,8 @@ export default function TrackingPage() {
                   description: "",
                 };
                 const file = s.files?.[0];
-                const confirmedScore = getConfirmedScore(s);
-                const isGraded = ["graded", "confirmed"].includes(s.status);
+                const releasedScore = getReleasedScore(s);
+                const isReleased = isSubmissionOfficiallyReleased(s);
 
                 return (
                   <div
@@ -434,20 +465,24 @@ export default function TrackingPage() {
                     </div>
 
                     <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0 border-t sm:border-t-0 pt-3 sm:pt-0 border-[#F1F5F9]">
-                      {confirmedScore !== null && (
+                      {releasedScore !== null ? (
                         <div className="text-left sm:text-right">
                           <div className="text-[11px] text-[#667085] font-semibold">
-                            Confirmed Score
+                            Official Score
                           </div>
                           <div className="font-mono text-base font-extrabold text-[#0A6B0A] tabular-nums">
-                            {confirmedScore.toFixed(1)}{" "}
+                            {releasedScore.toFixed(1)}{" "}
                             <span className="text-xs text-[#64748B]">/ {maxPointsOf(s.final_score)}</span>
                           </div>
                         </div>
-                      )}
+                      ) : ["provisional", "graded", "confirmed"].includes(s.status) ? (
+                        <span className="rounded-full bg-amber-50 border border-amber-200 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
+                          Awaiting Official Release
+                        </span>
+                      ) : null}
 
                       <div className="flex items-center gap-2">
-                        {isGraded && (
+                        {isReleased && (
                           <Link
                             href={`/student/results?id=${s.id}`}
                             className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#2A4AA8] bg-white px-3.5 py-2 text-xs font-bold text-[#2A4AA8] hover:bg-[#2A4AA8]/5 transition-colors"
@@ -478,7 +513,8 @@ export default function TrackingPage() {
 
   const currentStep = stepIndex(submission?.status ?? "submitted");
   const domainInfo = submission?.skill_area ? ASSESSMENT_DOMAINS[submission.skill_area] : null;
-  const confirmedScore = getConfirmedScore(submission);
+  const releasedScore = getReleasedScore(submission);
+  const isOfficiallyReleased = isSubmissionOfficiallyReleased(submission);
 
   return (
     <AppShell role="student" title="Submission Tracking">
@@ -617,63 +653,36 @@ export default function TrackingPage() {
                 <span className="text-[#667085]">Status</span>
                 <StatusChip status={submission?.status} />
               </div>
-              {confirmedScore !== null && (
+              {releasedScore !== null ? (
                 <div className="flex justify-between items-center">
-                  <span className="text-[#667085]">Confirmed Score</span>
+                  <span className="text-[#667085]">Official Score</span>
                   <span className="font-mono font-extrabold text-[#0A6B0A]">
-                    {confirmedScore} <span className="text-xs text-[#94A3B8]">/{maxPointsOf(submission?.final_score)}</span>
+                    {releasedScore} <span className="text-xs text-[#94A3B8]">/{maxPointsOf(submission?.final_score)}</span>
                   </span>
                 </div>
-              )}
+              ) : ["provisional", "graded", "confirmed"].includes(submission?.status) ? (
+                <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] font-medium text-amber-900">
+                  Evaluation is under academic review. Official scores and approved feedback will appear after formal release.
+                </div>
+              ) : null}
             </div>
           </div>
 
-          {submission?.deterministic_checks && submission.deterministic_checks.length > 0 && (
+          {isOfficiallyReleased && submission?.final_score?.proctor_feedback && (
             <div className="rounded-xl border border-[#E4E7EE] bg-white p-5 shadow-xs">
-              <h3 className="text-sm font-bold text-[#1D2433]">Automated Checks</h3>
-              <ul className="mt-3 space-y-2 border-t border-[#F1F5F9] pt-3">
-                {submission.deterministic_checks.map((c: any) => (
-                  <li key={c.id ?? c.check_name} className="flex items-center justify-between text-xs">
-                    <span className="capitalize text-[#475569]">{c.check_name ?? c.check_type?.replace(/_/g, " ")}</span>
-                    <span className={`inline-flex items-center gap-1 font-semibold ${c.passed || c.status === "passed" ? "text-[#0A6B0A]" : "text-[#D92D20]"}`}>
-                      {c.passed || c.status === "passed" ? (
-                        <>
-                          <CheckCircle2 size={13} />
-                          <span>Pass</span>
-                        </>
-                      ) : (
-                        <>
-                          <XCircle size={13} />
-                          <span>Fail</span>
-                        </>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          {submission?.ai_assessment?.feedback && (
-            <div className="rounded-xl border border-[#E4E7EE] bg-white p-5 shadow-xs">
-              <h3 className="text-sm font-bold text-[#1D2433]">Evaluation Notes</h3>
+              <h3 className="text-sm font-bold text-[#1D2433]">Approved Evaluator Feedback</h3>
               <p className="mt-2 text-xs leading-relaxed text-[#475569] bg-[#F8FAFC] p-3 rounded-lg border border-[#E2E8F0]">
-                {submission.ai_assessment.feedback}
+                {submission.final_score.proctor_feedback}
               </p>
-              {submission.ai_assessment.confidence != null && (
-                <div className="mt-2 text-xs text-[#64748B] tabular-nums">
-                  Confidence: {submission.ai_assessment.confidence}%
-                </div>
-              )}
             </div>
           )}
 
-          {submission?.status === "graded" && (
+          {isOfficiallyReleased && (
             <Link
               href={`/student/results?id=${submissionId}`}
               className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#2A4AA8] px-4 text-xs font-semibold text-white shadow-sm hover:bg-[#1E3576] transition-all"
             >
-              <span>View Full Results Sheet</span>
+              <span>View Official Results Sheet</span>
               <ChevronRight size={14} />
             </Link>
           )}

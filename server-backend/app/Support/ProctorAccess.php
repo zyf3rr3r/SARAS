@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\ActiveAssessmentSession;
 use App\Models\AuditLog;
 use App\Models\Exam;
 use App\Models\FinalScore;
@@ -14,22 +15,68 @@ use Illuminate\Database\Eloquent\Builder;
 
 class ProctorAccess
 {
-    public static function isAdministrator(User $user): bool
+    public const OVERSIGHT_CAPABILITIES = [
+        'can_edit_rubrics',
+        'can_approve_rubrics',
+        'can_modify_scores',
+        'can_validate_scores',
+        'can_release_results',
+        'can_manage_exams',
+        'can_manage_rosters',
+        'can_manage_proctors',
+        'can_manage_technical_config',
+    ];
+
+    public static function canonicalRole(?User $user): string
     {
-        return in_array($user->role, ['admin', 'edp'], true);
+        if (!$user) {
+            return 'guest';
+        }
+
+        return match ((string) $user->role) {
+            'student'              => 'student',
+            'proctor', 'faculty'   => 'proctor',
+            'admin', 'edp'         => 'edp',
+            'dean', 'program_chair'=> 'dean',
+            default                => (string) $user->role,
+        };
     }
 
-    public static function isOversightRole(User $user): bool
+    public static function isStudent(?User $user): bool
     {
-        return in_array($user->role, ['dean', 'program_chair'], true);
+        return $user !== null && $user->role === 'student';
     }
 
-    public static function isProctor(User $user): bool
+    public static function isAdministrator(?User $user): bool
     {
-        return in_array($user->role, ['proctor', 'faculty'], true);
+        return $user !== null && in_array($user->role, ['admin', 'edp'], true);
     }
 
-    public static function canAwardGrades(User $user): bool
+    public static function isOversightRole(?User $user): bool
+    {
+        return $user !== null && in_array($user->role, ['dean', 'program_chair'], true);
+    }
+
+    public static function isProctor(?User $user): bool
+    {
+        return $user !== null && in_array($user->role, ['proctor', 'faculty'], true);
+    }
+
+    public static function isStaff(?User $user): bool
+    {
+        return self::isAdministrator($user) || self::isProctor($user) || self::isOversightRole($user);
+    }
+
+    /**
+     * Centralized institutional activation switch (disabled by default).
+     * Individual UserAccessScope capability flags cannot bypass this gate.
+     */
+    public static function isExpandedOversightAuthorityEnabled(): bool
+    {
+        return (bool) config('saras.enable_expanded_oversight_authority', false);
+    }
+
+    public static function canAwardGrades(?User $user): bool
     {
         return self::isProctor($user);
     }
@@ -67,22 +114,19 @@ class ProctorAccess
 
     /**
      * Check whether a Dean/Program Chair has an explicitly authorized granular capability
-     * for the given Exam. Disabled by default unless a matching UserAccessScope sets it true.
+     * for the given Exam. Requires BOTH institutional activation AND a matching scope flag.
      */
-    public static function hasOversightCapability(User $user, Exam $exam, string $capability): bool
+    public static function hasOversightCapability(?User $user, Exam $exam, string $capability): bool
     {
         if (!self::isOversightRole($user)) {
             return false;
         }
 
-        $allowedCapabilities = [
-            'can_edit_rubrics',
-            'can_approve_rubrics',
-            'can_modify_scores',
-            'can_validate_scores',
-            'can_release_results',
-        ];
-        if (!in_array($capability, $allowedCapabilities, true)) {
+        if (!self::isExpandedOversightAuthorityEnabled()) {
+            return false;
+        }
+
+        if (!in_array($capability, self::OVERSIGHT_CAPABILITIES, true)) {
             return false;
         }
 
@@ -97,11 +141,69 @@ class ProctorAccess
     }
 
     /**
+     * Check whether a Dean/Program Chair holds a capability on at least one bounded scope
+     * while institutional activation is enabled.
+     */
+    public static function hasAnyOversightCapability(?User $user, string $capability): bool
+    {
+        if (!self::isOversightRole($user) || !self::isExpandedOversightAuthorityEnabled()) {
+            return false;
+        }
+
+        if (!in_array($capability, self::OVERSIGHT_CAPABILITIES, true)) {
+            return false;
+        }
+
+        return UserAccessScope::query()
+            ->where('user_id', $user->id)
+            ->where($capability, true)
+            ->where(function (Builder $q) {
+                $q->whereNotNull('department_id')
+                    ->orWhereNotNull('program_id')
+                    ->orWhereNotNull('course_id')
+                    ->orWhereNotNull('revalida_cycle_id');
+            })
+            ->exists();
+    }
+
+    /**
+     * Compute effective server-side capabilities exposed to the authenticated user profile.
+     * Raw role names must never be trusted alone on the client for privileged actions.
+     */
+    public static function effectiveCapabilities(User $user): array
+    {
+        $isAdmin = self::isAdministrator($user);
+        $isProctor = self::isProctor($user);
+        $isOversight = self::isOversightRole($user);
+        $expandedEnabled = self::isExpandedOversightAuthorityEnabled();
+
+        return [
+            'canonical_role'                       => self::canonicalRole($user),
+            'expanded_oversight_authority_enabled' => $expandedEnabled,
+            'can_manage_users'                     => $isAdmin,
+            'can_manage_exams'                     => $isAdmin || self::hasAnyOversightCapability($user, 'can_manage_exams'),
+            'can_manage_rosters'                   => $isAdmin || self::hasAnyOversightCapability($user, 'can_manage_rosters'),
+            'can_manage_proctors'                  => $isAdmin || self::hasAnyOversightCapability($user, 'can_manage_proctors'),
+            'can_manage_technical_config'          => $isAdmin || self::hasAnyOversightCapability($user, 'can_manage_technical_config'),
+            'can_edit_rubrics'                     => $isProctor || self::hasAnyOversightCapability($user, 'can_edit_rubrics'),
+            'can_approve_rubrics'                  => $isProctor || self::hasAnyOversightCapability($user, 'can_approve_rubrics'),
+            'can_review_assessments'               => $isProctor || $isOversight || $isAdmin,
+            'can_modify_scores'                    => $isProctor || self::hasAnyOversightCapability($user, 'can_modify_scores'),
+            'can_validate_scores'                  => $isProctor || self::hasAnyOversightCapability($user, 'can_validate_scores'),
+            'can_release_results'                  => $isProctor || self::hasAnyOversightCapability($user, 'can_release_results'),
+            'can_run_pipeline'                     => $isProctor || $isAdmin || self::hasAnyOversightCapability($user, 'can_manage_technical_config'),
+            'can_view_analytics'                   => $isProctor || $isOversight || $isAdmin,
+            'can_view_audit_logs'                  => $isAdmin || $isOversight,
+            'can_monitor_sessions'                 => $isProctor || $isAdmin,
+        ];
+    }
+
+    /**
      * Check whether a Proctor Evaluator is assigned to the given Exam for rubric workflows.
      * Draft exams allow roomless pre-assignments so Proctors can approve rubrics before seating;
      * non-draft exams strictly require a finalized room assignment (room_id IS NOT NULL).
      */
-    public static function isProctorAssignedToExam(User $user, Exam $exam): bool
+    public static function isProctorAssignedToExam(?User $user, Exam $exam): bool
     {
         if (!self::isProctor($user)) {
             return false;
@@ -123,6 +225,10 @@ class ProctorAccess
      */
     public static function rubricExamsFor(User $user): Builder
     {
+        if (self::isStudent($user)) {
+            return Exam::query()->whereRaw('1 = 0');
+        }
+
         if (self::isProctor($user)) {
             return Exam::query()->where(function (Builder $outer) use ($user) {
                 $outer->whereHas('roomAssignments', fn (Builder $assignments) =>
@@ -138,8 +244,12 @@ class ProctorAccess
         return self::examsFor($user);
     }
 
-    public static function canViewRubric(User $user, Exam $exam): bool
+    public static function canViewRubric(?User $user, Exam $exam): bool
     {
+        if (!$user || self::isStudent($user)) {
+            return false;
+        }
+
         if (self::isAdministrator($user)) {
             return true;
         }
@@ -155,13 +265,7 @@ class ProctorAccess
         return false;
     }
 
-    /**
-     * Provisional default academic rubric editing policy:
-     * - Assigned Proctor Evaluators may edit rubrics for their assigned exams.
-     * - Deans/Program Chairs require explicit granular `can_edit_rubrics` authorization in scope.
-     * - EDP Administrators may edit draft rubric technical configurations only if not approving academic criteria.
-     */
-    public static function canEditRubrics(User $user, Exam $exam): bool
+    public static function canEditRubrics(?User $user, Exam $exam): bool
     {
         if (self::isProctorAssignedToExam($user, $exam)) {
             return true;
@@ -174,13 +278,7 @@ class ProctorAccess
         return false;
     }
 
-    /**
-     * Provisional default academic rubric approval policy:
-     * - Assigned Proctor Evaluators are the provisional default approvers for their assigned exams.
-     * - Deans/Program Chairs require explicit granular `can_approve_rubrics` authorization in scope (disabled by default).
-     * - EDP System Administrators must NOT independently approve academic rubrics.
-     */
-    public static function canApproveRubrics(User $user, Exam $exam): bool
+    public static function canApproveRubrics(?User $user, Exam $exam): bool
     {
         if (self::isProctorAssignedToExam($user, $exam)) {
             return true;
@@ -193,7 +291,127 @@ class ProctorAccess
         return false;
     }
 
-    public static function canAccessExamByOversight(User $user, Exam $exam): bool
+    /**
+     * Academic scoring/modification check for a specific submission.
+     * EDP System Administrators are strictly prohibited from modifying or validating scores.
+     */
+    public static function canModifySubmissionScores(?User $user, Submission $submission): bool
+    {
+        if (!$user || self::isAdministrator($user) || self::isStudent($user)) {
+            return false;
+        }
+
+        if (!self::canAccessSubmission($user, $submission)) {
+            return false;
+        }
+
+        if (self::isProctor($user)) {
+            return true;
+        }
+
+        if (self::isOversightRole($user)) {
+            $exam = $submission->relationLoaded('exam') ? $submission->exam : Exam::find($submission->exam_id);
+            return $exam !== null && self::hasOversightCapability($user, $exam, 'can_modify_scores');
+        }
+
+        return false;
+    }
+
+    /**
+     * Academic validation/confirmation check for a specific submission.
+     */
+    public static function canValidateSubmissionScores(?User $user, Submission $submission): bool
+    {
+        if (!$user || self::isAdministrator($user) || self::isStudent($user)) {
+            return false;
+        }
+
+        if (!self::canAccessSubmission($user, $submission)) {
+            return false;
+        }
+
+        if (self::isProctor($user)) {
+            return true;
+        }
+
+        if (self::isOversightRole($user)) {
+            $exam = $submission->relationLoaded('exam') ? $submission->exam : Exam::find($submission->exam_id);
+            return $exam !== null && self::hasOversightCapability($user, $exam, 'can_validate_scores');
+        }
+
+        return false;
+    }
+
+    /**
+     * Official result release check for a specific student + exam.
+     * EDP System Administrators are strictly prohibited from releasing results.
+     */
+    public static function canReleaseResultsForExam(?User $user, User $student, Exam $exam): bool
+    {
+        if (!$user || self::isAdministrator($user) || self::isStudent($user)) {
+            return false;
+        }
+
+        if (self::isProctor($user)) {
+            return RoomAssignment::query()
+                ->where('proctor_user_id', $user->id)
+                ->where('student_user_id', $student->id)
+                ->where('exam_id', $exam->id)
+                ->whereNotNull('room_id')
+                ->exists();
+        }
+
+        if (self::isOversightRole($user)) {
+            return self::hasOversightCapability($user, $exam, 'can_release_results');
+        }
+
+        return false;
+    }
+
+    /**
+     * Verify whether a user account held valid academic validator/releaser role for an Exam.
+     * Used by OfficialResultService to accept both Proctors and institutionally authorized Oversight roles.
+     */
+    public static function isAuthorizedAcademicAuthority(?User $actor, Exam $exam, string $capability): bool
+    {
+        if (!$actor) {
+            return false;
+        }
+
+        if (self::isProctor($actor)) {
+            return true;
+        }
+
+        if (self::isOversightRole($actor)) {
+            return self::hasOversightCapability($actor, $exam, $capability);
+        }
+
+        return false;
+    }
+
+    public static function canRunPipelineForSubmission(?User $user, Submission $submission): bool
+    {
+        if (!$user || self::isStudent($user)) {
+            return false;
+        }
+
+        if (!self::canAccessSubmission($user, $submission)) {
+            return false;
+        }
+
+        if (self::isAdministrator($user) || self::isProctor($user)) {
+            return true;
+        }
+
+        if (self::isOversightRole($user)) {
+            $exam = $submission->relationLoaded('exam') ? $submission->exam : Exam::find($submission->exam_id);
+            return $exam !== null && self::hasOversightCapability($user, $exam, 'can_manage_technical_config');
+        }
+
+        return false;
+    }
+
+    public static function canAccessExamByOversight(?User $user, Exam $exam): bool
     {
         if (!self::isOversightRole($user)) {
             return false;
@@ -227,14 +445,19 @@ class ProctorAccess
         return false;
     }
 
-    public static function canAccessAssignment(User $user, RoomAssignment $assignment): bool
+    public static function canAccessAssignment(?User $user, RoomAssignment $assignment): bool
     {
+        if (!$user) {
+            return false;
+        }
+
         if (self::isAdministrator($user)) {
             return true;
         }
 
-        if (self::isOversightRole($user) && $assignment->exam) {
-            return self::canAccessExamByOversight($user, $assignment->exam);
+        if (self::isOversightRole($user)) {
+            $exam = $assignment->relationLoaded('exam') ? $assignment->exam : ($assignment->exam_id ? Exam::find($assignment->exam_id) : null);
+            return $exam !== null && self::canAccessExamByOversight($user, $exam);
         }
 
         if (self::isProctor($user)) {
@@ -243,16 +466,91 @@ class ProctorAccess
                 && (int) $assignment->proctor_user_id === (int) $user->id;
         }
 
-        return $user->role === 'student' && (int) $assignment->student_user_id === (int) $user->id;
+        return self::isStudent($user) && (int) $assignment->student_user_id === (int) $user->id;
     }
 
-    public static function canAccessSubmission(User $user, Submission $submission): bool
+    public static function canAccessStudentRecord(?User $user, int $studentUserId): bool
     {
+        if (!$user) {
+            return false;
+        }
+
         if (self::isAdministrator($user)) {
             return true;
         }
 
-        if ($user->role === 'student') {
+        if (self::isStudent($user)) {
+            return (int) $user->id === $studentUserId;
+        }
+
+        if (self::isProctor($user)) {
+            return RoomAssignment::query()
+                ->where('proctor_user_id', $user->id)
+                ->where('student_user_id', $studentUserId)
+                ->whereNotNull('room_id')
+                ->exists();
+        }
+
+        if (self::isOversightRole($user)) {
+            $examIds = self::examsFor($user)->pluck('exams.id');
+            if ($examIds->isNotEmpty()) {
+                $inScopedExam = RoomAssignment::query()
+                    ->where('student_user_id', $studentUserId)
+                    ->whereIn('exam_id', $examIds)
+                    ->exists()
+                    || Submission::query()
+                        ->where('student_id', $studentUserId)
+                        ->whereIn('exam_id', $examIds)
+                        ->exists();
+                if ($inScopedExam) {
+                    return true;
+                }
+            }
+
+            $student = User::select(['id', 'department_id', 'program_id'])->find($studentUserId);
+            if (!$student) {
+                return false;
+            }
+
+            $scopes = UserAccessScope::query()->where('user_id', $user->id)->get();
+            if ($scopes->isNotEmpty()) {
+                foreach ($scopes as $scope) {
+                    if ($scope->department_id === null && $scope->program_id === null) {
+                        continue;
+                    }
+                    if ($scope->department_id !== null && (int) $student->department_id !== (int) $scope->department_id) {
+                        continue;
+                    }
+                    if ($scope->program_id !== null && (int) $student->program_id !== (int) $scope->program_id) {
+                        continue;
+                    }
+                    return true;
+                }
+                return false;
+            }
+
+            if ($user->program_id !== null) {
+                return (int) $student->program_id === (int) $user->program_id
+                    && ($user->department_id === null || (int) $student->department_id === (int) $user->department_id);
+            }
+
+            return $user->department_id !== null && (int) $student->department_id === (int) $user->department_id;
+        }
+
+        return false;
+    }
+
+    public static function canAccessSubmission(?User $user, Submission $submission): bool
+    {
+        if (!$user) {
+            return false;
+        }
+
+        if (self::isAdministrator($user)) {
+            return true;
+        }
+
+        if (self::isStudent($user)) {
             return (int) $submission->student_id === (int) $user->id;
         }
 
@@ -278,7 +576,7 @@ class ProctorAccess
             return $query;
         }
 
-        if ($user->role === 'student') {
+        if (self::isStudent($user)) {
             return $query->where('student_id', $user->id);
         }
 
@@ -358,7 +656,7 @@ class ProctorAccess
                 $assignments->where('proctor_user_id', $user->id)->whereNotNull('room_id'));
         }
 
-        if ($user->role === 'student') {
+        if (self::isStudent($user)) {
             return $query->whereHas('roomAssignments', fn (Builder $assignments) =>
                 $assignments->where('student_user_id', $user->id)->whereNotNull('room_id'));
         }
@@ -374,37 +672,88 @@ class ProctorAccess
 
         if (self::isOversightRole($user)) {
             $examIds = self::examsFor($user)->pluck('exams.id');
-            if ($examIds->isEmpty()) {
-                return AuditLog::query()->whereRaw('1 = 0');
-            }
+            $scopes = UserAccessScope::query()->where('user_id', $user->id)->get();
 
-            $rubricIds = Rubric::query()->whereIn('exam_id', $examIds)->pluck('id');
-            $submissionIds = Submission::query()->whereIn('exam_id', $examIds)->pluck('id');
-            $assignmentIds = RoomAssignment::query()->whereIn('exam_id', $examIds)->pluck('id');
+            $rubricIds = $examIds->isEmpty() ? collect() : Rubric::query()->whereIn('exam_id', $examIds)->pluck('id');
+            $submissionIds = $examIds->isEmpty() ? collect() : Submission::query()->whereIn('exam_id', $examIds)->pluck('id');
+            $assignmentIds = $examIds->isEmpty() ? collect() : RoomAssignment::query()->whereIn('exam_id', $examIds)->pluck('id');
+            $sessionIds = $examIds->isEmpty() ? collect() : ActiveAssessmentSession::query()->whereIn('exam_id', $examIds)->pluck('id');
             $finalScoreIds = $submissionIds->isEmpty()
                 ? collect()
                 : FinalScore::query()->whereIn('submission_id', $submissionIds)->pluck('id');
 
             return AuditLog::query()->where(function (Builder $q) use (
+                $user,
+                $scopes,
                 $examIds,
                 $rubricIds,
                 $submissionIds,
                 $assignmentIds,
+                $sessionIds,
                 $finalScoreIds
             ) {
-                $q->where(fn (Builder $e) => $e->where('resource_type', 'Exam')->whereIn('resource_id', $examIds));
+                $matchedClause = false;
+
+                if ($examIds->isNotEmpty()) {
+                    $matchedClause = true;
+                    $q->whereIn('exam_id', $examIds)
+                      ->orWhere(fn (Builder $e) => $e->where('resource_type', 'Exam')->whereIn('resource_id', $examIds));
+                }
+
+                // Preserve visibility of audit logs whose underlying Exam/Submission was deleted
+                // by matching persisted department_id / program_id scope columns strictly for non-User academic resources.
+                if ($scopes->isNotEmpty()) {
+                    foreach ($scopes as $scope) {
+                        if ($scope->department_id === null && $scope->program_id === null) {
+                            continue;
+                        }
+                        $matchedClause = true;
+                        $q->orWhere(function (Builder $scopeQ) use ($scope) {
+                            $scopeQ->where('resource_type', '!=', 'User');
+                            if ($scope->department_id !== null) {
+                                $scopeQ->where('department_id', (int) $scope->department_id);
+                            }
+                            if ($scope->program_id !== null) {
+                                $scopeQ->where('program_id', (int) $scope->program_id);
+                            }
+                        });
+                    }
+                } elseif ($user->program_id !== null || $user->department_id !== null) {
+                    $matchedClause = true;
+                    $q->orWhere(function (Builder $scopeQ) use ($user) {
+                        $scopeQ->where('resource_type', '!=', 'User');
+                        if ($user->department_id !== null) {
+                            $scopeQ->where('department_id', (int) $user->department_id);
+                        }
+                        if ($user->program_id !== null) {
+                            $scopeQ->where('program_id', (int) $user->program_id);
+                        }
+                    });
+                }
 
                 if ($rubricIds->isNotEmpty()) {
+                    $matchedClause = true;
                     $q->orWhere(fn (Builder $r) => $r->where('resource_type', 'Rubric')->whereIn('resource_id', $rubricIds));
                 }
                 if ($submissionIds->isNotEmpty()) {
+                    $matchedClause = true;
                     $q->orWhere(fn (Builder $s) => $s->where('resource_type', 'Submission')->whereIn('resource_id', $submissionIds));
                 }
                 if ($assignmentIds->isNotEmpty()) {
+                    $matchedClause = true;
                     $q->orWhere(fn (Builder $a) => $a->where('resource_type', 'RoomAssignment')->whereIn('resource_id', $assignmentIds));
                 }
+                if ($sessionIds->isNotEmpty()) {
+                    $matchedClause = true;
+                    $q->orWhere(fn (Builder $as) => $as->where('resource_type', 'ActiveAssessmentSession')->whereIn('resource_id', $sessionIds));
+                }
                 if ($finalScoreIds->isNotEmpty()) {
+                    $matchedClause = true;
                     $q->orWhere(fn (Builder $f) => $f->where('resource_type', 'FinalScore')->whereIn('resource_id', $finalScoreIds));
+                }
+
+                if (!$matchedClause) {
+                    $q->whereRaw('1 = 0');
                 }
             });
         }

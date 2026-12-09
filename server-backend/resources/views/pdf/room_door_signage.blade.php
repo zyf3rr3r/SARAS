@@ -162,14 +162,14 @@
                 <td>
                     <div class="room-title">{{ $room->name ?? 'Computer Laboratory 1' }}</div>
                     <div class="room-meta">
-                        Time Window: <strong>{{ $room->time_slot ?? '08:00 AM – 11:00 AM' }}</strong> · 
-                        Capacity: <strong>{{ $room->capacity ?? 40 }} Workstations</strong>
+                        Time Window: <strong>{{ $room->time_slot ?? 'Not Scheduled' }}</strong> · 
+                        Capacity: <strong>{{ $room->capacity ?? 'N/A' }} Workstations</strong>
                     </div>
                 </td>
                 <td style="text-align: right; vertical-align: middle;">
                     <div style="font-size: 10px; color: #475569;">Assigned Proctor / Evaluator:</div>
                     <div style="font-size: 11px; font-weight: bold; color: #1e3a8a;">
-                        {{ $assignments->first()?->instructor?->name ?? 'Prof. Rowena Dela Cruz, MIT' }}
+                        {{ $assignments->first()?->proctor?->name ?? $assignments->first()?->instructor?->name ?? 'Assigned Proctor Evaluator' }}
                     </div>
                 </td>
             </tr>
@@ -194,7 +194,7 @@
                     <td><span class="badge-pc">{{ $index + 1 }}</span></td>
                     <td style="font-family: monospace; font-weight: bold;">{{ $a->student_id }}</td>
                     <td class="text-left"><strong>{{ $a->student_name }}</strong></td>
-                    <td>{{ $a->section ?? 'BSIT 4-A' }}</td>
+                    <td>{{ $a->section ?? 'Unassigned' }}</td>
                     <td style="font-family: monospace; font-weight: bold; color: #1e3a8a;">
                         {{ $a->seat_number ? 'Seat ' . $a->seat_number : 'Terminal ' . ($index + 1) }}
                     </td>
@@ -213,7 +213,7 @@
         <tr>
             <td>
                 <div class="sig-line"></div>
-                <div class="sig-name">{{ $assignments->first()?->instructor?->name ?? 'Prof. Rowena Dela Cruz, MIT' }}</div>
+                <div class="sig-name">{{ $assignments->first()?->proctor?->name ?? $assignments->first()?->instructor?->name ?? 'Assigned Laboratory Proctor' }}</div>
                 <div class="sig-title">Assigned Laboratory Proctor / Evaluator</div>
             </td>
             <td>

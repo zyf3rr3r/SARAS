@@ -504,7 +504,7 @@ PY;
             ];
         }
 
-        $tests = $decoded['tests'];
+        $tests = array_map(fn (array $row) => self::sanitizeTestResultRow($row), $decoded['tests']);
         $passed = count(array_filter($tests, fn ($t) => !empty($t['passed'])));
 
         return [
@@ -515,5 +515,31 @@ PY;
             'total_tests'   => count($tests),
             'passed_tests'  => $passed,
         ];
+    }
+
+    /**
+     * Mask hidden test case inputs and expected outputs so answer keys never leak into persisted results.
+     */
+    public static function sanitizeTestResultRow(array $row): array
+    {
+        if (empty($row['is_hidden'])) {
+            return $row;
+        }
+
+        $sanitized = $row;
+        if (array_key_exists('input', $sanitized)) {
+            $sanitized['input'] = '[HIDDEN]';
+        }
+        if (array_key_exists('values', $sanitized)) {
+            $sanitized['values'] = '[HIDDEN]';
+        }
+        if (array_key_exists('expected', $sanitized)) {
+            $sanitized['expected'] = '[HIDDEN]';
+        }
+        if (array_key_exists('expected_output', $sanitized)) {
+            $sanitized['expected_output'] = '[HIDDEN]';
+        }
+
+        return $sanitized;
     }
 }

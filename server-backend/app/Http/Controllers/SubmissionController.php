@@ -13,6 +13,7 @@ use App\Models\Submission;
 use App\Models\SubmissionFile;
 use App\Support\ProctorAccess;
 use App\Support\ItemizedScores;
+use App\Support\StudentResultVisibility;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -28,10 +29,10 @@ class SubmissionController extends Controller
     {
         $user = auth('api')->user();
         $submissions = ProctorAccess::submissionsFor($user)
-            ->with('files', 'exam.revalidaCycle', 'exam.department', 'exam.program', 'exam.course', 'student', 'finalScore', 'aiAssessment')
+            ->with('files', 'exam.revalidaCycle', 'exam.department', 'exam.program', 'exam.course', 'student', 'finalScore.reviewer', 'finalScore.releasedBy', 'aiAssessment')
             ->latest()
             ->get()
-            ->map(fn (Submission $submission) => $this->appendItemizedScoring($submission, $user));
+            ->map(fn (Submission $submission) => StudentResultVisibility::serializeSubmissionForViewer($submission, $user));
         return response()->json($submissions);
     }
 
@@ -76,14 +77,29 @@ class SubmissionController extends Controller
             ], 422);
         }
 
-        // 2b. Verify Active Assessment Session
+        // 2b. Verify Active Assessment Session integrity
         $sessionToken = $request->header('X-Assessment-Session-Token') ?? $request->input('session_token');
-        if ($sessionToken) {
-            $currentSession = \App\Models\ActiveAssessmentSession::where('session_token', $sessionToken)->first();
-            if ($currentSession && in_array($currentSession->status, ['RESET_BY_PROCTOR', 'RESET_BY_ADMIN', 'TERMINATED'])) {
+        $activeSession = \App\Models\ActiveAssessmentSession::where('student_id', auth('api')->id())
+            ->where('status', 'ACTIVE')
+            ->whereNull('ended_at')
+            ->latest('started_at')
+            ->first();
+
+        if ($activeSession) {
+            if (!$sessionToken || !hash_equals((string) $activeSession->session_token, (string) $sessionToken)) {
+                return response()->json([
+                    'error'   => 'Active Assessment Session Mismatch',
+                    'message' => 'An active assessment session exists on another workstation. Continue from your authorized workstation or contact your Proctor to reset the session.',
+                ], 403);
+            }
+        } elseif ($sessionToken) {
+            $currentSession = \App\Models\ActiveAssessmentSession::where('session_token', $sessionToken)
+                ->where('student_id', auth('api')->id())
+                ->first();
+            if (!$currentSession || in_array($currentSession->status, ['RESET_BY_PROCTOR', 'RESET_BY_ADMIN', 'TERMINATED', 'COMPLETED'], true)) {
                 return response()->json([
                     'error'   => 'Assessment Session Reset',
-                    'message' => 'Your active assessment session was reset by your Proctor. Please start a new session on your authorized device.',
+                    'message' => 'Your active assessment session is no longer active. Please start a new session on your authorized device.',
                 ], 403);
             }
         }
@@ -204,53 +220,77 @@ class SubmissionController extends Controller
     public function show($id)
     {
         $user = auth('api')->user();
-        $submission = Submission::with('files', 'exam.revalidaCycle', 'exam.department', 'exam.program', 'exam.course', 'student', 'deterministicChecks', 'aiAssessment', 'finalScore')->findOrFail($id);
+        $submission = Submission::with('files', 'exam.revalidaCycle', 'exam.department', 'exam.program', 'exam.course', 'student', 'deterministicChecks', 'aiAssessment', 'finalScore.reviewer', 'finalScore.releasedBy')->findOrFail($id);
         ProctorAccess::requireSubmission($user, $submission);
-        return response()->json($this->appendItemizedScoring($submission, $user));
-    }
-
-    private function appendItemizedScoring(Submission $submission, ?\App\Models\User $viewer): Submission
-    {
-        $canViewScores = $viewer?->role !== 'student' || (bool) ($submission->finalScore?->is_released ?? false);
-        $itemized = ItemizedScores::formatForSubmission($submission);
-
-        if (!$canViewScores) {
-            $itemized['calculated_total'] = null;
-            $itemized['awarded_points'] = null;
-            $itemized['percentage_score'] = null;
-            $itemized['criteria'] = array_map(fn (array $row) => [
-                ...$row,
-                'awarded_points'     => null,
-                'points'             => null,
-                'criterion_feedback' => null,
-            ], $itemized['criteria'] ?? []);
-        }
-
-        $submission->setAttribute('itemized_scoring', $itemized);
-        $submission->setAttribute('criterion_scores', $itemized['criteria'] ?? []);
-
-        return $submission;
+        return response()->json(StudentResultVisibility::serializeSubmissionForViewer($submission, $user));
     }
 
     public function update(Request $request, $id)
     {
-        $submission = Submission::findOrFail($id);
-        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
-        abort_unless(ProctorAccess::isAdministrator(auth('api')->user()), 403, 'Submission status is managed by the assessment workflow.');
-        $request->validate(['status' => 'required|in:submitted,queued,checking,checked,ai_grading,provisional,flagged,graded,confirmed,grading_failed']);
-        $submission->update($request->only(['status']));
-        return response()->json($submission);
+        $user = auth('api')->user();
+        $submission = Submission::with('finalScore')->findOrFail($id);
+        ProctorAccess::requireSubmission($user, $submission);
+        abort_unless(ProctorAccess::isAdministrator($user), 403, 'Submission status is managed by the assessment workflow.');
+
+        if (StudentResultVisibility::isSubmissionLockedForAutomatedReprocessing($submission)) {
+            abort(403, 'Confirmed or officially released academic submissions are protected and cannot be modified by administrative endpoints.');
+        }
+
+        // Administrative recovery is restricted to re-queuing failed/stuck technical evaluations only
+        $request->validate(['status' => 'required|in:queued']);
+        if (!in_array((string) $submission->status, ['submitted', 'grading_failed', 'queued'], true)) {
+            abort(422, 'Administrative status recovery is only permitted for ungraded or failed technical processing states.');
+        }
+
+        $oldStatus = $submission->status;
+        $submission->update(['status' => 'queued']);
+
+        AuditLog::create([
+            'user_id'       => $user->id,
+            'action'        => 'admin_requeue_submission',
+            'resource_type' => 'Submission',
+            'resource_id'   => $submission->id,
+            'exam_id'       => $submission->exam_id,
+            'old_values'    => ['status' => $oldStatus],
+            'new_values'    => ['status' => 'queued'],
+            'ip_address'    => $request->ip(),
+            'user_agent'    => $request->userAgent(),
+        ]);
+
+        return response()->json($submission->fresh());
     }
 
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
-        $submission = Submission::findOrFail($id);
-        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
-        abort_unless(ProctorAccess::isAdministrator(auth('api')->user()), 403, 'Only administrators can delete submissions.');
-        if ($submission->status !== 'submitted') {
-            return response()->json(['error' => 'Cannot delete a graded submission'], 403);
+        $user = auth('api')->user();
+        $submission = Submission::with('finalScore')->findOrFail($id);
+        ProctorAccess::requireSubmission($user, $submission);
+        abort_unless(ProctorAccess::isAdministrator($user), 403, 'Only administrators can delete ungraded submission stubs.');
+
+        $hasAcademicRecords = StudentResultVisibility::isSubmissionLockedForAutomatedReprocessing($submission)
+            || $submission->finalScore !== null
+            || $submission->deterministicChecks()->exists()
+            || $submission->aiAssessment()->exists()
+            || $submission->scoreAdjustments()->exists();
+
+        if ($submission->status !== 'submitted' || $hasAcademicRecords) {
+            return response()->json(['error' => 'Cannot delete a submission with evaluation or academic records.'], 403);
         }
+
+        $snapshot = $submission->only(['id', 'student_id', 'exam_id', 'skill_area', 'status']);
         $submission->delete();
+
+        AuditLog::create([
+            'user_id'       => $user->id,
+            'action'        => 'delete_submission',
+            'resource_type' => 'Submission',
+            'resource_id'   => (int) $id,
+            'exam_id'       => $snapshot['exam_id'],
+            'old_values'    => $snapshot,
+            'ip_address'    => $request->ip(),
+            'user_agent'    => $request->userAgent(),
+        ]);
+
         return response()->json(['message' => 'Submission deleted']);
     }
 
@@ -344,26 +384,29 @@ class SubmissionController extends Controller
     /**
      * Export official SMCC CCIS Revalida Assessment Sheet as a PDF.
      */
-    public function exportPdf($id)
+    public function exportPdf(Request $request, $id)
     {
         $user = auth('api')->user();
         $submission = Submission::with([
             'student',
-            'exam',
+            'exam.revalidaCycle',
+            'exam.department',
+            'exam.program',
+            'exam.course',
             'files',
             'deterministicChecks',
             'aiAssessment',
-            'finalScore',
+            'finalScore.reviewer',
+            'finalScore.releasedBy',
         ])->findOrFail($id);
         ProctorAccess::requireSubmission($user, $submission);
 
-        // Security requirement: Students cannot download unreleased results
-        if ($user->role === 'student') {
-            $isReleased = (bool) ($submission->finalScore?->is_released ?? false);
-            if (!$isReleased) {
+        // Enforce authoritative all-competency release gate for Student Examinees
+        if (ProctorAccess::isStudent($user)) {
+            if (!StudentResultVisibility::isOfficiallyReleasedForStudent($submission, $user)) {
                 return response()->json([
                     'error'   => 'Results Not Yet Released',
-                    'message' => 'Your Revalida results have not been officially released yet. Please check back after Proctor validation.',
+                    'message' => 'Your official Revalida results have not been completely validated and released yet.',
                 ], 403);
             }
         }
@@ -376,14 +419,16 @@ class SubmissionController extends Controller
 
         $room = $roomAssignment?->room;
 
-        $rubric = Rubric::where('exam_id', $submission->exam_id)
-            ->with(['criteria' => function ($q) use ($submission) {
-                $q->where('skill_type', $submission->skill_area);
-            }])
-            ->latest()
-            ->first();
+        $rubricQuery = Rubric::with(['criteria' => function ($q) use ($submission) {
+            $q->where('skill_type', $submission->skill_area);
+        }]);
+        $rubric = $submission->rubric_id
+            ? $rubricQuery->find($submission->rubric_id)
+            : $rubricQuery->where('exam_id', $submission->exam_id)->latest()->first();
 
         $rubricCriteria = $rubric ? $rubric->criteria : collect();
+        $isStudentView = ProctorAccess::isStudent($user);
+        $itemized = ItemizedScores::formatForSubmission($submission, $submission->exam?->revalidaCycle?->school_year_label);
 
         $data = [
             'submission'          => $submission,
@@ -391,40 +436,59 @@ class SubmissionController extends Controller
             'exam'                => $submission->exam,
             'roomAssignment'      => $roomAssignment,
             'room'                => $room,
-            'deterministicChecks' => $submission->deterministicChecks,
-            'aiAssessment'        => $submission->aiAssessment,
+            'deterministicChecks' => $isStudentView ? collect() : $submission->deterministicChecks,
+            'aiAssessment'        => $isStudentView ? null : $submission->aiAssessment,
             'finalScore'          => $submission->finalScore,
             'rubricCriteria'      => $rubricCriteria,
-            'itemizedScores'      => ItemizedScores::forFinalScore($submission->finalScore, $submission->aiAssessment),
+            'itemizedScoring'     => $isStudentView ? StudentResultVisibility::studentSafeItemizedScoring($itemized) : $itemized,
+            'itemizedScores'      => ItemizedScores::forFinalScore($submission->finalScore, $isStudentView ? null : $submission->aiAssessment),
+            'isStudentView'       => $isStudentView,
+            'reviewerName'        => $submission->finalScore?->reviewer?->name
+                ?? $roomAssignment?->proctor?->name
+                ?? $roomAssignment?->instructor?->name
+                ?? 'Assigned Proctor Evaluator',
         ];
-
-        AuditLog::create([
-            'user_id'       => $user?->id ?? $submission->student_id,
-            'action'        => 'export_pdf',
-            'resource_type' => 'Submission',
-            'resource_id'   => $submission->id,
-        ]);
 
         try {
             $pdf = Pdf::loadView('pdf.assessment_sheet', $data);
             $pdf->setPaper('A4', 'portrait');
+            $pdf->output();
+
+            AuditLog::create([
+                'user_id'       => $user?->id ?? $submission->student_id,
+                'action'        => 'export_pdf',
+                'resource_type' => 'Submission',
+                'resource_id'   => $submission->id,
+                'exam_id'       => $submission->exam_id,
+                'ip_address'    => $request->ip(),
+                'user_agent'    => $request->userAgent(),
+            ]);
+
             $cleanName = preg_replace('/[^A-Za-z0-9_\-]/', '_', $submission->student->name ?? 'Student');
             $fileName = "SMCC_Revalida_{$cleanName}_" . strtoupper($submission->skill_area) . ".pdf";
 
-            if (request()->boolean('preview') || request()->boolean('stream') || request()->boolean('inline')) {
+            if ($request->boolean('preview') || $request->boolean('stream') || $request->boolean('inline')) {
                 return $pdf->stream($fileName);
             }
 
             return $pdf->download($fileName);
         } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::error('PDF Assessment Sheet Export Error: ' . $e->getMessage(), [
+            AuditLog::create([
+                'user_id'       => $user?->id ?? $submission->student_id,
+                'action'        => 'export_pdf_failed',
+                'resource_type' => 'Submission',
+                'resource_id'   => $submission->id,
+                'exam_id'       => $submission->exam_id,
+                'ip_address'    => $request->ip(),
+                'user_agent'    => $request->userAgent(),
+            ]);
+
+            Log::error('PDF Assessment Sheet Export Error: ' . $e->getMessage(), [
                 'submission_id' => $submission->id,
-                'trace'         => $e->getTraceAsString(),
             ]);
 
             return response()->json([
-                'error'   => 'Failed to generate PDF document: ' . $e->getMessage(),
-                'details' => config('app.debug') ? $e->getTraceAsString() : null,
+                'error' => 'Failed to generate PDF document.',
             ], 500);
         }
     }

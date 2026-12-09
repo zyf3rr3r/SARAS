@@ -42,6 +42,7 @@ import {
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { toast } from "sonner";
 import { downloadBlob } from "@/lib/utils";
+import { maxPointsOf } from "@/lib/scoreFormat";
 import FilePreviewModal from "@/components/saras/FilePreviewModal";
 import {
   Dialog,
@@ -70,9 +71,39 @@ function formatDomainName(domain?: string | null): string {
   return domain.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+export function formatEvaluatorRole(role?: string | null): string {
+  if (!role) return "Evaluator";
+  if (role === "proctor" || role === "faculty") return "Proctor Evaluator";
+  if (role === "dean") return "College Dean";
+  if (role === "program_chair") return "Program Chair";
+  if (role === "admin" || role === "edp") return "EDP Administrator";
+  return role.replace(/_/g, " ");
+}
+
+export function resolveReviewPermissions(
+  can: (cap: any) => boolean,
+  isReleased: boolean
+) {
+  const canValidateScores = can("can_validate_scores");
+  const canModifyScores = can("can_modify_scores");
+  const canReleaseResults = can("can_release_results");
+  const canRunPipeline = can("can_run_pipeline");
+  return {
+    canValidateScores,
+    canModifyScores,
+    canReleaseResults,
+    canRunPipeline,
+    canEditScoringForm: (canValidateScores || canModifyScores) && !isReleased,
+  };
+}
+
 export default function FacultyReview() {
-  const { user } = useAuth();
-  const canAwardGrades = user?.role === "proctor";
+  const { user, can } = useAuth();
+  const canValidateScores = can("can_validate_scores");
+  const canModifyScores = can("can_modify_scores");
+  const canReleaseResults = can("can_release_results");
+  const canRunPipeline = can("can_run_pipeline");
+  const canEditScoringForm = canValidateScores || canModifyScores;
   const [searchParams, setSearchParams] = useSearchParams();
   const queryId = searchParams.get("id") || (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("id") : null);
   const [submissionId, setSubmissionId] = useState<string | null>(queryId);
@@ -447,8 +478,12 @@ export default function FacultyReview() {
 
   const handleConfirm = async (override: boolean) => {
     if (!submissionId) return;
-    if (!canAwardGrades) {
-      toast.error("Only the assigned Proctor Evaluator can confirm or adjust academic scores.");
+    if (override ? !canModifyScores : !canValidateScores) {
+      toast.error(
+        override
+          ? "You do not have permission to modify criterion scores."
+          : "You do not have permission to validate academic scores."
+      );
       return;
     }
 
@@ -948,7 +983,7 @@ export default function FacultyReview() {
                             {c.officialAvgScore != null ? (
                               <div>
                                 <div className="font-mono font-bold text-sm text-[#0A6B0A] tabular-nums">
-                                  {c.officialAvgScore} <span className="text-xs font-normal text-[#64748B]">/ 100</span>
+                                  {c.officialAvgScore} <span className="text-xs font-normal text-[#64748B]">pts avg</span>
                                 </div>
                                 <span className="text-[10px] font-semibold text-[#0A6B0A]">
                                   Official Avg
@@ -957,7 +992,7 @@ export default function FacultyReview() {
                             ) : c.provisionalAvgScore != null ? (
                               <div>
                                 <div className="font-mono font-bold text-sm text-[#1D2433] tabular-nums">
-                                  {c.provisionalAvgScore} <span className="text-xs font-normal text-[#94A3B8]">/ 100</span>
+                                  {c.provisionalAvgScore} <span className="text-xs font-normal text-[#94A3B8]">pts avg</span>
                                 </div>
                                 <span className="text-[10px] text-[#64748B]">
                                   AI Provisional
@@ -1030,14 +1065,14 @@ export default function FacultyReview() {
                   {selectedCandidateForModal?.officialAvgScore != null ? (
                     <div className="rounded-xl border border-[#0A6B0A]/20 bg-[#BFF5D9]/30 px-3 py-1.5 text-right">
                       <div className="font-mono font-bold text-sm text-[#0A6B0A] tabular-nums leading-none">
-                        {selectedCandidateForModal.officialAvgScore} <span className="text-[11px] font-normal text-[#64748B]">/ 100</span>
+                        {selectedCandidateForModal.officialAvgScore} <span className="text-[11px] font-normal text-[#64748B]">pts avg</span>
                       </div>
                       <span className="text-[10px] font-semibold text-[#0A6B0A]">Official Avg</span>
                     </div>
                   ) : selectedCandidateForModal?.provisionalAvgScore != null ? (
                     <div className="rounded-xl border border-[#CBD5E1] bg-white px-3 py-1.5 text-right">
                       <div className="font-mono font-bold text-sm text-[#1D2433] tabular-nums leading-none">
-                        {selectedCandidateForModal.provisionalAvgScore} <span className="text-[11px] font-normal text-[#64748B]">/ 100</span>
+                        {selectedCandidateForModal.provisionalAvgScore} <span className="text-[11px] font-normal text-[#64748B]">pts avg</span>
                       </div>
                       <span className="text-[10px] text-[#64748B]">AI Provisional</span>
                     </div>
@@ -1102,7 +1137,7 @@ export default function FacultyReview() {
 
                           <td className="py-3.5 px-3">
                             <div className="font-mono font-bold text-xs text-[#1D2433] tabular-nums">
-                              {sub.ai_assessment?.score ?? "-"} <span className="text-[10px] font-normal text-[#94A3B8]">/ {sub.final_score?.max_score ?? 20}</span>
+                              {sub.ai_assessment?.score ?? "-"} <span className="text-[10px] font-normal text-[#94A3B8]">/ {maxPointsOf(sub.final_score)}</span>
                             </div>
                           </td>
 
@@ -1115,7 +1150,7 @@ export default function FacultyReview() {
                               <div>
                                 <div className="font-mono font-bold text-xs text-[#0A6B0A] tabular-nums">
                                   {officialScore != null ? officialScore : (sub.ai_assessment?.score ?? "-")}{" "}
-                                  <span className="text-[10px] font-normal text-[#64748B]">/ {sub.final_score?.max_score ?? 20}</span>
+                                  <span className="text-[10px] font-normal text-[#64748B]">/ {maxPointsOf(sub.final_score)}</span>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-1.5 mt-1">
                                   <span className="inline-flex items-center gap-1 text-[9px] font-semibold text-[#0A6B0A] bg-[#BFF5D9]/50 border border-[#0A6B0A]/20 rounded px-1.5 py-0.5">
@@ -1291,7 +1326,9 @@ export default function FacultyReview() {
                         <div className="flex items-center gap-1.5">
                           <User size={12} className="text-[#2A4AA8]" />
                           <span className="font-semibold text-[#1D2433]">{evaluatorName}</span>
-                          <span className="text-[10px] bg-[#E4E7EE] px-1.5 py-0.2 rounded text-[#475569]">Proctor</span>
+                          <span className="text-[10px] bg-[#E4E7EE] px-1.5 py-0.2 rounded text-[#475569]">
+                            {formatEvaluatorRole(entry.evaluator?.role)}
+                          </span>
                         </div>
                         <div className="font-mono tabular-nums text-[10px] text-[#64748B]">
                           {timeStr ? new Date(timeStr).toLocaleString() : "Recent"}
@@ -1542,7 +1579,7 @@ export default function FacultyReview() {
                   : "Score History"}
               </span>
             </button>
-            {['submitted', 'grading_failed'].includes(submission?.status) && (
+            {canRunPipeline && ['submitted', 'grading_failed'].includes(submission?.status) && (
               <button
                 onClick={handleStartGrading}
                 disabled={startingGrading}
@@ -1603,7 +1640,7 @@ export default function FacultyReview() {
                   <h3 className="text-sm font-bold text-[#1D2433]">AI Provisional Score</h3>
                 </div>
                 <span className="text-xs font-mono text-[#64748B]">
-                  Model: {submission?.ai_assessment?.model_used ?? "qwen2.5-coder"}
+                  Model: {submission?.ai_assessment?.model_used ?? "Qwen3 8B (Local Ollama)"}
                 </span>
               </div>
 
@@ -1847,9 +1884,15 @@ export default function FacultyReview() {
                 </p>
               </div>
 
-              {!canAwardGrades && (
+              {!canEditScoringForm && (
                 <div className="rounded-xl border border-[#2A4AA8]/25 bg-[#F8FAFC] p-3 text-xs text-[#1E3576]">
-                  <strong>Oversight &amp; Technical View:</strong> Only the assigned Proctor Evaluator can award, adjust, or release academic grades.
+                  <strong>Oversight &amp; Technical View:</strong> You have read-only review access for this submission. Only authorized academic evaluators may validate, adjust, or release official scores.
+                </div>
+              )}
+
+              {submission?.final_score?.is_released && (
+                <div className="rounded-xl border border-[#0A6B0A]/25 bg-[#BFF5D9]/25 p-3 text-xs text-[#0A6B0A]">
+                  <strong>Officially Released Record:</strong> Criterion scores are locked against direct overwriting after official release.
                 </div>
               )}
 
@@ -1890,7 +1933,7 @@ export default function FacultyReview() {
                             min={0}
                             max={Number(crit.max_points)}
                             step={0.5}
-                            disabled={!canAwardGrades}
+                            disabled={!canEditScoringForm || Boolean(submission?.final_score?.is_released)}
                             value={crit.awarded_points ?? ""}
                             onChange={(e) => {
                               const val = e.target.value === "" ? 0 : Number(e.target.value);
@@ -1905,7 +1948,7 @@ export default function FacultyReview() {
                         </div>
                         <input
                           type="text"
-                          disabled={!canAwardGrades}
+                          disabled={!canEditScoringForm || Boolean(submission?.final_score?.is_released)}
                           value={crit.criterion_feedback ?? ""}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -1934,7 +1977,7 @@ export default function FacultyReview() {
                     min={0}
                     max={Number(submission?.final_score?.max_points || 100)}
                     step={0.5}
-                    disabled={!canAwardGrades}
+                    disabled={!canEditScoringForm || Boolean(submission?.final_score?.is_released)}
                     value={score}
                     onChange={(e) => setScore(e.target.value)}
                     placeholder={`0 to ${submission?.final_score?.max_points ?? 100}`}
@@ -1967,7 +2010,7 @@ export default function FacultyReview() {
                 </label>
                 <textarea
                   rows={3}
-                  disabled={!canAwardGrades}
+                  disabled={!canEditScoringForm || Boolean(submission?.final_score?.is_released)}
                   value={feedback}
                   onChange={(e) => setFeedback(e.target.value)}
                   placeholder="Add summary feedback for the student..."
@@ -1983,7 +2026,7 @@ export default function FacultyReview() {
                   id="score-change-remark"
                   rows={2}
                   maxLength={2000}
-                  disabled={!canAwardGrades}
+                  disabled={!canEditScoringForm || Boolean(submission?.final_score?.is_released)}
                   value={remark}
                   onChange={(event) => setRemark(event.target.value)}
                   placeholder="Explain why the criterion score was adjusted..."
@@ -1999,7 +2042,7 @@ export default function FacultyReview() {
                 <input
                   id="supporting-evidence-input"
                   type="text"
-                  disabled={!canAwardGrades}
+                  disabled={!canEditScoringForm || Boolean(submission?.final_score?.is_released)}
                   value={supportingEvidence}
                   onChange={(event) => setSupportingEvidence(event.target.value)}
                   placeholder="e.g., Worksheet cell range D12:D20, SQL query #3, or test case output"
@@ -2008,25 +2051,29 @@ export default function FacultyReview() {
               </div>
 
               {/* Action Buttons */}
-              {canAwardGrades && (
+              {canEditScoringForm && !submission?.final_score?.is_released && (
                 <div className="space-y-2.5 pt-2">
-                  <button
-                    onClick={() => handleConfirm(false)}
-                    disabled={saving}
-                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#0A6B0A] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#085508] disabled:opacity-50 transition-colors cursor-pointer"
-                  >
-                    {saving ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
-                    <span>Confirm Baseline Criterion Scores</span>
-                  </button>
+                  {canValidateScores && (
+                    <button
+                      onClick={() => handleConfirm(false)}
+                      disabled={saving}
+                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#0A6B0A] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#085508] disabled:opacity-50 transition-colors cursor-pointer"
+                    >
+                      {saving ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
+                      <span>Confirm Baseline Criterion Scores</span>
+                    </button>
+                  )}
 
-                  <button
-                    onClick={() => handleConfirm(true)}
-                    disabled={saving}
-                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#2A4AA8] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors cursor-pointer"
-                  >
-                    {saving ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
-                    <span>Save Adjusted Criterion Scores</span>
-                  </button>
+                  {canModifyScores && (
+                    <button
+                      onClick={() => handleConfirm(true)}
+                      disabled={saving}
+                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#2A4AA8] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors cursor-pointer"
+                    >
+                      {saving ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
+                      <span>Save Adjusted Criterion Scores</span>
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -2052,7 +2099,7 @@ export default function FacultyReview() {
                   </div>
 
                   <div className="pt-2 border-t border-[#E4E7EE] space-y-2">
-                    {canAwardGrades && (
+                    {canReleaseResults && (
                       <button
                         type="button"
                         onClick={handleReleaseStudentResults}

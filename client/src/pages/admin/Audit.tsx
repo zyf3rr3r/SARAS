@@ -22,7 +22,7 @@ import {
   Layers,
   Award,
 } from "lucide-react";
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { toast } from "sonner";
 
 interface AuditLogEntry {
@@ -31,11 +31,12 @@ interface AuditLogEntry {
   user?: { id: number; name: string; email: string; role: string };
   action: string;
   resource_type: string;
-  resource_id: number | string;
+  resource_id: number | string | null;
   details?: Record<string, any> | null;
-  old_values?: { final_score?: number | string | null; max_score?: number | string | null } | null;
-  new_values?: { final_score?: number | string | null; max_score?: number | string | null } | null;
+  old_values?: Record<string, any> | null;
+  new_values?: Record<string, any> | null;
   remark?: string | null;
+  ip_address?: string | null;
 }
 
 interface AuditKpis {
@@ -51,11 +52,15 @@ const ACTION_CONFIG: Record<string, { label: string; color: string; icon: any }>
   confirm_score: { label: "Score Confirmed", color: "bg-emerald-100 text-emerald-800", icon: Award },
   proctor_validation: { label: "Proctor Score Confirmed", color: "bg-emerald-100 text-emerald-800", icon: Award },
   proctor_review_update: { label: "Score Review Updated", color: "bg-blue-100 text-blue-800", icon: Award },
+  release_official_result: { label: "Official Result Released", color: "bg-emerald-100 text-emerald-800", icon: Award },
   export_pdf: { label: "Assessment PDF Export", color: "bg-purple-100 text-purple-800", icon: FileText },
+  generate_individual_result_pdf: { label: "Individual Result PDF", color: "bg-purple-100 text-purple-800", icon: FileText },
   export_exam_roster_pdf: { label: "Master Roster PDF Export", color: "bg-purple-100 text-purple-800", icon: Download },
   export_door_signage_pdf: { label: "Door Signage Export", color: "bg-purple-100 text-purple-800", icon: Download },
   create_exam: { label: "Exam Created", color: "bg-amber-100 text-amber-800", icon: Layers },
-  check_in: { label: "Proctor Check-In", color: "bg-teal-100 text-teal-800", icon: UserCheck },
+  permission_scope_updated: { label: "Permissions Updated", color: "bg-amber-100 text-amber-800", icon: UserCheck },
+  failed_login: { label: "Failed Sign-In", color: "bg-red-100 text-red-800", icon: ShieldAlert },
+  reset_password: { label: "Password Reset", color: "bg-slate-100 text-slate-800", icon: Lock },
   login: { label: "User Login", color: "bg-slate-100 text-slate-800", icon: Lock },
 };
 
@@ -72,16 +77,26 @@ export default function AdminAudit() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [category, setCategory] = useState<string>("all");
   const [q, setQ] = useState("");
+  const [page, setPage] = useState(1);
+  const [lastPage, setLastPage] = useState(1);
+  const [totalRows, setTotalRows] = useState(0);
   const [inspecting, setInspecting] = useState<AuditLogEntry | null>(null);
 
-  const loadLogs = async (cat: string, search: string) => {
+  const loadLogs = useCallback(async (cat: string, search: string, targetPage = 1) => {
     setIsRefreshing(true);
     setLoadError(null);
     try {
-      const { data } = await adminApi.getAuditLog();
+      const { data } = await adminApi.getAuditLog({
+        action: cat === "all" ? undefined : cat,
+        q: search.trim() || undefined,
+        page: targetPage,
+      });
       const raw = data as any;
       const rows = Array.isArray(raw) ? raw : Array.isArray(raw?.data) ? raw.data : [];
       setLogs(rows);
+      setPage(Number(raw?.current_page) || targetPage);
+      setLastPage(Number(raw?.last_page) || 1);
+      setTotalRows(Number(raw?.total) || rows.length);
       if (raw?.kpis) {
         setKpis(raw.kpis);
       }
@@ -93,41 +108,16 @@ export default function AdminAudit() {
       setIsRefreshing(false);
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    loadLogs(category, q);
   }, []);
 
-  const filteredLogs = useMemo(() => {
-    let list = logs;
-    if (category === "submissions") {
-      list = list.filter((l) => l.action.includes("submission"));
-    } else if (category === "evaluations") {
-      list = list.filter((l) => l.action.includes("review") || l.action.includes("score") || l.action === "proctor_validation");
-    } else if (category === "exports") {
-      list = list.filter((l) => l.action.includes("export"));
-    } else if (category === "security") {
-      list = list.filter((l) => l.action.includes("login") || l.action.includes("auth") || l.action.includes("check_in"));
-    }
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void loadLogs(category, q, page);
+    }, 150);
+    return () => clearTimeout(timer);
+  }, [category, q, page, loadLogs]);
 
-    if (!q) return list;
-    const query = q.toLowerCase();
-    return list.filter((log) =>
-      [
-        log.user?.name,
-        log.user?.email,
-        log.action,
-        log.resource_type,
-        String(log.resource_id),
-        log.details ? JSON.stringify(log.details) : "",
-      ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase()
-        .includes(query)
-    );
-  }, [logs, category, q]);
+  const filteredLogs = logs;
 
   return (
     <AppShell role="admin" title="Audit Log">
@@ -144,7 +134,7 @@ export default function AdminAudit() {
           </div>
 
           <button
-            onClick={() => loadLogs(category, q)}
+            onClick={() => void loadLogs(category, q, page)}
             disabled={isRefreshing}
             className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl border border-white/20 bg-white px-4 text-xs font-bold text-[#1E3576] shadow-xs hover:bg-white/90 disabled:opacity-50 transition-colors shrink-0"
           >
@@ -209,11 +199,14 @@ export default function AdminAudit() {
               { key: "submissions", label: "Submissions" },
               { key: "evaluations", label: "Evaluations" },
               { key: "exports", label: "PDF Exports" },
-              { key: "security", label: "Sign-Ins" },
+              { key: "security", label: "Security & Auth" },
             ].map((t) => (
               <button
                 key={t.key}
-                onClick={() => setCategory(t.key)}
+                onClick={() => {
+                  setCategory(t.key);
+                  setPage(1);
+                }}
                 className={`flex min-h-[40px] items-center justify-center rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
                   category === t.key
                     ? "bg-[#2A4AA8] text-white shadow-xs"
@@ -230,7 +223,10 @@ export default function AdminAudit() {
             <Search size={14} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#94A3B8]" />
             <input
               value={q}
-              onChange={(e) => setQ(e.target.value)}
+              onChange={(e) => {
+                setQ(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search user, action, or resource..."
               className="h-11 w-full rounded-xl border border-[#E4E7EE] bg-white pl-9 pr-4 text-xs text-[#1D2433] placeholder:text-[#94A3B8] shadow-xs outline-none focus:border-[#2A4AA8] focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
             />
@@ -261,7 +257,7 @@ export default function AdminAudit() {
                 ) : loadError ? (
                   <tr>
                     <td colSpan={5} className="px-6 py-12 text-center text-sm text-[#B42318]" role="alert">
-                      {loadError} <button onClick={() => loadLogs(category, q)} className="ml-1 font-semibold text-[#2A4AA8] underline">Try again</button>
+                      {loadError} <button onClick={() => void loadLogs(category, q, page)} className="ml-1 font-semibold text-[#2A4AA8] underline">Try again</button>
                     </td>
                   </tr>
                 ) : filteredLogs.length === 0 ? (
@@ -336,6 +332,32 @@ export default function AdminAudit() {
               </tbody>
             </table>
           </div>
+          {lastPage > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E4E7EE] bg-[#F8FAFC] px-5 py-3 text-xs text-[#64748B]">
+              <span className="tabular-nums">
+                Page <strong className="text-[#1D2433]">{page}</strong> of{" "}
+                <strong className="text-[#1D2433]">{lastPage}</strong> ({totalRows} matching records)
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={page <= 1 || isRefreshing}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="min-h-[40px] rounded-lg border border-[#E4E7EE] bg-white px-3 py-1.5 font-semibold text-[#1D2433] hover:bg-[#F1F5F9] disabled:opacity-40"
+                >
+                  Previous
+                </button>
+                <button
+                  type="button"
+                  disabled={page >= lastPage || isRefreshing}
+                  onClick={() => setPage((p) => Math.min(lastPage, p + 1))}
+                  className="min-h-[40px] rounded-lg border border-[#E4E7EE] bg-white px-3 py-1.5 font-semibold text-[#1D2433] hover:bg-[#F1F5F9] disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -397,11 +419,31 @@ export default function AdminAudit() {
                   </div>
                 </div>
               ) : (
-                <div className="space-y-1.5 pt-1">
-                  <span className="font-semibold text-[#64748B]">Details:</span>
-                  <pre className="max-h-48 overflow-auto rounded-xl bg-slate-900 p-3.5 font-mono text-xs text-emerald-400">
-                    {JSON.stringify(inspecting.details ?? { note: "No additional metadata recorded." }, null, 2)}
-                  </pre>
+                <div className="space-y-3 pt-1">
+                  {inspecting.remark && (
+                    <div>
+                      <span className="font-semibold text-[#64748B]">Remark:</span>
+                      <p className="mt-1 rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-3 text-xs text-[#1D2433]">
+                        {inspecting.remark}
+                      </p>
+                    </div>
+                  )}
+                  <div className="space-y-1.5">
+                    <span className="font-semibold text-[#64748B]">Recorded Audit Payload:</span>
+                    <pre className="max-h-56 overflow-auto rounded-xl bg-slate-900 p-3.5 font-mono text-xs text-emerald-400">
+                      {JSON.stringify(
+                        inspecting.old_values || inspecting.new_values || inspecting.details
+                          ? {
+                              ...(inspecting.old_values ? { old_values: inspecting.old_values } : {}),
+                              ...(inspecting.new_values ? { new_values: inspecting.new_values } : {}),
+                              ...(inspecting.details ? { details: inspecting.details } : {}),
+                            }
+                          : { note: "No additional metadata recorded." },
+                        null,
+                        2
+                      )}
+                    </pre>
+                  </div>
                 </div>
               )}
             </div>

@@ -3,6 +3,7 @@ import type { Role } from "@/components/saras/AppShell";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { Notification } from "@/lib/mockData";
 import { adminApi, proctorApi, submissionsApi, type Submission } from "@/api/services";
+import { maxPointsOf } from "@/lib/scoreFormat";
 import { cn } from "@/lib/utils";
 import {
   AlertTriangle,
@@ -29,6 +30,63 @@ const typeMeta: Record<
   flagged: { icon: AlertTriangle, color: "#D92D20", bg: "#D92D201A", label: "Flagged" },
 };
 
+export function buildStudentSubmissionNotification(submission: Submission): Notification {
+  const status = submission.status;
+  const isReleased = Boolean(
+    submission.is_officially_released ?? submission.final_score?.is_released
+  );
+  const finalScore = isReleased
+    ? (submission.final_score?.awarded_points ?? submission.final_score?.final_score ?? null)
+    : null;
+  const maxPoints = isReleased ? maxPointsOf(submission.final_score) : null;
+  const isFlagged = status === "flagged" || status === "grading_failed";
+  const isFinal = isReleased && finalScore != null;
+  const isReview = !isReleased && ["provisional", "graded", "confirmed"].includes(status);
+  const type: Notification["type"] = isFlagged
+    ? "flagged"
+    : isFinal
+      ? "final_score"
+      : isReview
+        ? "faculty_review"
+        : ["queued", "checking", "checked", "ai_grading"].includes(status)
+          ? "processing"
+          : "submitted";
+  const skillArea = submission.skill_area.replace(/\b\w/g, letter => letter.toUpperCase());
+  const title = isFlagged
+    ? `Attention needed: ${skillArea}`
+    : isFinal
+      ? `Official result released: ${skillArea}`
+      : isReview
+        ? `Awaiting official release: ${skillArea}`
+        : `Submission update: ${skillArea}`;
+  const scoreText = isFinal
+    ? maxPoints != null
+      ? `Official score ${finalScore}/${maxPoints}`
+      : `Official score ${finalScore}`
+    : null;
+  const statusLabel = isReleased
+    ? "officially released"
+    : isReview
+      ? "under academic review"
+      : status.replace(/_/g, " ");
+  const message = [submission.exam?.name, scoreText, `Status: ${statusLabel}`].filter(Boolean).join(" · ");
+  const eventAt = isFinal
+    ? submission.final_score?.released_at ?? submission.final_score?.confirmed_at
+    : submission.updated_at ?? submission.submitted_at;
+  const timestamp = eventAt ? new Date(eventAt).toLocaleString() : "Date unavailable";
+  return {
+    id: `student-submission-${submission.id}`,
+    type,
+    title,
+    message,
+    timestamp,
+    read: true,
+    skillArea,
+    score: isFinal ? finalScore : undefined,
+    actionUrl: isFinal ? `/student/results` : `/student/tracking?id=${submission.id}`,
+  };
+}
+
 export default function NotificationDropdown({ role }: { role: Role }) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<Notification[]>([]);
@@ -50,9 +108,9 @@ export default function NotificationDropdown({ role }: { role: Role }) {
           const actionLabel = action.replace(/_/g, " ");
           const type: Notification["type"] = action.includes("submission")
             ? "submitted"
-            : ["faculty_review", "confirm_score"].includes(action)
+            : ["faculty_review", "confirm_score", "release_results"].includes(action)
               ? "final_score"
-              : ["check_in", "bulk_assign_proctor", "link_student_account"].includes(action)
+              : ["bulk_assign_proctor", "link_student_account", "permission_scope_updated"].includes(action)
                 ? "faculty_review"
                 : "processing";
           const resource = event.resource_type ? `${event.resource_type}${event.resource_id ? ` #${event.resource_id}` : ""}` : "record";
@@ -74,52 +132,7 @@ export default function NotificationDropdown({ role }: { role: Role }) {
           : Array.isArray((data as any)?.data)
             ? (data as any).data
             : [];
-        setItems(rows.map(submission => {
-          const status = submission.status;
-          const finalScore = submission.final_score?.final_score;
-          const isFlagged = status === "flagged" || status === "grading_failed";
-          const isFinal =
-            ["graded", "confirmed"].includes(status) &&
-            ["confirmed", "overridden"].includes(submission.final_score?.status ?? "") &&
-            finalScore != null;
-          const isReview = status === "provisional";
-          const type: Notification["type"] = isFlagged
-            ? "flagged"
-            : isFinal
-              ? "final_score"
-              : isReview
-                ? "faculty_review"
-                : ["queued", "checking", "checked", "ai_grading"].includes(status)
-                  ? "processing"
-                  : "submitted";
-          const skillArea = submission.skill_area.replace(/\b\w/g, letter => letter.toUpperCase());
-          const title = isFlagged
-            ? `Attention needed: ${skillArea}`
-            : isFinal
-              ? `Final score released: ${skillArea}`
-              : isReview
-                ? `Proctor review pending: ${skillArea}`
-                : `Submission update: ${skillArea}`;
-          const scoreText = isFinal ? `Final score ${finalScore}/100` : null;
-          const message = [submission.exam?.name, scoreText, `Status: ${status.replace(/_/g, " ")}`].filter(Boolean).join(" · ");
-          const eventAt = isFinal
-            ? submission.final_score?.confirmed_at
-            : isReview
-              ? submission.ai_assessment?.assessed_at ?? submission.updated_at ?? submission.submitted_at
-              : submission.updated_at ?? submission.submitted_at;
-          const timestamp = eventAt ? new Date(eventAt).toLocaleString() : "Date unavailable";
-          return {
-            id: `student-submission-${submission.id}`,
-            type,
-            title,
-            message,
-            timestamp,
-            read: true,
-            skillArea,
-            score: isFinal ? finalScore : undefined,
-            actionUrl: `/student/tracking?id=${submission.id}`,
-          };
-        }));
+        setItems(rows.map(buildStudentSubmissionNotification));
       } else {
         const { data } = await proctorApi.getReviewQueue();
         const rows: Submission[] = Array.isArray(data)
@@ -141,7 +154,7 @@ export default function NotificationDropdown({ role }: { role: Role }) {
             id: `submission-${submission.id}`,
             type: isFlagged ? "flagged" : "faculty_review",
             title: isFlagged ? `Flagged: ${studentName}` : `Review needed: ${studentName}`,
-            message: `${examName} · ${skillArea}${score == null ? "" : ` · AI score ${score}/100`}`,
+            message: `${examName} · ${skillArea}${score == null ? "" : ` · AI recommendation ${score}`}`,
             timestamp,
             read: true,
             skillArea,

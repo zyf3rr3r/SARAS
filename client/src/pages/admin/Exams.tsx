@@ -6,7 +6,13 @@
 import AppShell from "@/components/saras/AppShell";
 import StatusChip from "@/components/saras/StatusChip";
 import SkillIcon from "@/components/saras/SkillIcon";
-import { examsApi } from "@/api/services";
+import {
+  examsApi,
+  academicStructureApi,
+  type Department,
+  type Program,
+  type Course,
+} from "@/api/services";
 import {
   Plus,
   Loader2,
@@ -42,6 +48,65 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
+const YEAR_LEVEL_OPTIONS = [
+  { value: "1st Year", code: "Y1", label: "1st Year", defaultLang: "c" as const },
+  { value: "2nd Year", code: "Y2", label: "2nd Year", defaultLang: "java" as const },
+  { value: "3rd Year", code: "Y3", label: "3rd Year", defaultLang: "python" as const },
+  { value: "4th Year", code: "Y4", label: "4th Year", defaultLang: "python" as const },
+] as const;
+
+export const APPROVED_COMPETENCIES = [
+  { key: "word", label: "Word Processing (.docx)" },
+  { key: "spreadsheet", label: "Spreadsheet (.xlsx)" },
+  { key: "database", label: "Database (.sql)" },
+  { key: "programming", label: "Programming (.py, .java, .c)" },
+] as const;
+
+type ApprovedCompetencyKey = (typeof APPROVED_COMPETENCIES)[number]["key"];
+type ProgrammingLang = "c" | "java" | "python";
+
+export function buildExamCreatePayload(form: {
+  name: string;
+  code: string;
+  year_level: string;
+  date: string;
+  time_limit: number;
+  instructions: string;
+  department_id: string;
+  program_id: string;
+  course_id: string;
+  selectedSkills: ApprovedCompetencyKey[];
+  programmingLanguage: ProgrammingLang;
+}, revalidaCycleId?: number) {
+  const skills = form.selectedSkills.map((skill_type) => ({
+    skill_type,
+    enabled: true,
+    ...(skill_type === "programming"
+      ? { programming_language: form.programmingLanguage }
+      : {}),
+  }));
+  const hasWord = form.selectedSkills.includes("word");
+  const hasSpreadsheet = form.selectedSkills.includes("spreadsheet");
+  const track = hasWord && !hasSpreadsheet ? "word" : !hasWord && hasSpreadsheet ? "excel" : "standard";
+
+  return {
+    name: form.name.trim(),
+    code: form.code.trim().toUpperCase(),
+    year_level: form.year_level,
+    track,
+    date: form.date || new Date().toISOString().split("T")[0],
+    time_limit: form.time_limit || 180,
+    status: "draft" as const,
+    instructions: form.instructions,
+    revalida_cycle_id: revalidaCycleId,
+    department_id: form.department_id ? Number(form.department_id) : null,
+    program_id: form.program_id ? Number(form.program_id) : null,
+    course_id: form.course_id ? Number(form.course_id) : null,
+    required_skills_count: skills.length,
+    skills,
+  };
+}
+
 export default function AdminExams() {
   const { cycles, selectedCycle, selectCycle, updateCycle, deleteCycle } = useSchoolYear();
   const [pageTab, setPageTab] = useState<"exams" | "school_years">("exams");
@@ -50,6 +115,9 @@ export default function AdminExams() {
   const [syActionLoadingId, setSyActionLoadingId] = useState<number | null>(null);
 
   const [exams, setExams] = useState<any[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [programs, setPrograms] = useState<Program[]>([]);
+  const [courses, setCourses] = useState<Course[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [modal, setModal] = useState(false);
@@ -66,25 +134,35 @@ export default function AdminExams() {
   const [form, setForm] = useState({
     name: "",
     code: "",
-    year_level: 1,
-    track: "word" as "word" | "excel",
+    year_level: "1st Year",
     date: new Date().toISOString().split("T")[0],
     time_limit: 180,
-    instructions: "Complete Word Track, SQL Database, and Programming in C Language.",
+    department_id: "",
+    program_id: "",
+    course_id: "",
+    selectedSkills: ["word", "database", "programming"] as ApprovedCompetencyKey[],
+    programmingLanguage: "c" as ProgrammingLang,
+    instructions: "Complete Word Processing (.docx), Database (.sql), and Programming (C) practical outputs.",
   });
 
-  const getInstructionsForYearAndTrack = (year: number, track: "word" | "excel") => {
-    if (year === 1) {
-      return `Complete ${track === "word" ? "Word Processing" : "Spreadsheet Modeling"} Track, Database Design & SQL, and Programming in C Language.`;
-    }
-    if (year === 2) {
-      return `Complete ${track === "word" ? "Word Processing" : "Spreadsheet Modeling"} Track, Database Design & SQL, and Programming in Java Language.`;
-    }
-    return `Complete Spreadsheet Modeling (Excel) and Full-Stack Web Development (HTML, CSS, JavaScript, PHP + MySQL Database).`;
+  const buildDefaultInstructions = (
+    skills: ApprovedCompetencyKey[],
+    lang: ProgrammingLang
+  ) => {
+    const labels = skills.map((k) => {
+      if (k === "word") return "Word Processing (.docx)";
+      if (k === "spreadsheet") return "Spreadsheet (.xlsx)";
+      if (k === "database") return "Database (.sql)";
+      return `Programming (${lang === "python" ? "Python" : lang === "java" ? "Java" : "C"})`;
+    });
+    return labels.length > 0
+      ? `Complete ${labels.join(", ")} practical outputs.`
+      : "Follow the official examination instructions provided by your proctor.";
   };
 
-  const generateExamCode = (title: string, year?: number, track?: string) => {
-    const yrSuffix = year ? `Y${year}${year <= 2 ? (track === "excel" ? "B" : "A") : ""}` : "";
+  const generateExamCode = (title: string, yearLevel?: string) => {
+    const yrOption = YEAR_LEVEL_OPTIONS.find((y) => y.value === yearLevel);
+    const yrSuffix = yrOption ? yrOption.code : "";
     if (!title.trim()) {
       return `REV-${new Date().getFullYear()}${yrSuffix ? `-${yrSuffix}` : ""}`;
     }
@@ -102,35 +180,46 @@ export default function AdminExams() {
 
   const handleNameChange = (val: string) => {
     setForm((f) => {
-      const newCode = customCodeTouched ? f.code : generateExamCode(val, f.year_level, f.track);
+      const newCode = customCodeTouched ? f.code : generateExamCode(val, f.year_level);
       return { ...f, name: val, code: newCode };
     });
   };
 
-  const handleYearChange = (year: number) => {
+  const handleYearChange = (yearLevel: string) => {
+    const preset = YEAR_LEVEL_OPTIONS.find((y) => y.value === yearLevel);
+    const defaultLang: ProgrammingLang = preset?.defaultLang ?? "python";
     setForm((f) => {
-      const inst = getInstructionsForYearAndTrack(year, f.track);
-      const newCode = customCodeTouched ? f.code : generateExamCode(f.name, year, f.track);
+      const nextCode = customCodeTouched ? f.code : generateExamCode(f.name, yearLevel);
       return {
         ...f,
-        year_level: year,
-        instructions: inst,
-        code: newCode,
+        year_level: yearLevel,
+        programmingLanguage: defaultLang,
+        instructions: buildDefaultInstructions(f.selectedSkills, defaultLang),
+        code: nextCode,
       };
     });
   };
 
-  const handleTrackChange = (track: "word" | "excel") => {
+  const toggleSkill = (skill: ApprovedCompetencyKey) => {
     setForm((f) => {
-      const inst = getInstructionsForYearAndTrack(f.year_level, track);
-      const newCode = customCodeTouched ? f.code : generateExamCode(f.name, f.year_level, track);
+      const exists = f.selectedSkills.includes(skill);
+      const nextSkills = exists
+        ? f.selectedSkills.filter((k) => k !== skill)
+        : [...f.selectedSkills, skill];
       return {
         ...f,
-        track,
-        instructions: inst,
-        code: newCode,
+        selectedSkills: nextSkills,
+        instructions: buildDefaultInstructions(nextSkills, f.programmingLanguage),
       };
     });
+  };
+
+  const handleLanguageChange = (lang: ProgrammingLang) => {
+    setForm((f) => ({
+      ...f,
+      programmingLanguage: lang,
+      instructions: buildDefaultInstructions(f.selectedSkills, lang),
+    }));
   };
 
   const handleCodeChange = (val: string) => {
@@ -140,7 +229,7 @@ export default function AdminExams() {
 
   const handleRegenerateCode = () => {
     const code =
-      generateExamCode(form.name, form.year_level, form.track) ||
+      generateExamCode(form.name, form.year_level) ||
       `REV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
     setForm((f) => ({ ...f, code }));
     setCustomCodeTouched(false);
@@ -150,13 +239,21 @@ export default function AdminExams() {
     setLoading(true);
     setLoadError("");
     try {
-      const { data } = await examsApi.list();
+      const [{ data }, structureRes] = await Promise.all([
+        examsApi.list(),
+        academicStructureApi.get().catch(() => null),
+      ]);
       const list = Array.isArray(data)
         ? data
         : data && Array.isArray((data as any).data)
         ? (data as any).data
         : [];
       setExams(list);
+      if (structureRes?.data) {
+        setDepartments(Array.isArray(structureRes.data.departments) ? structureRes.data.departments : []);
+        setPrograms(Array.isArray(structureRes.data.programs) ? structureRes.data.programs : []);
+        setCourses(Array.isArray(structureRes.data.courses) ? structureRes.data.courses : []);
+      }
     } catch {
       setExams([]);
       setLoadError("Examination cycles could not be loaded. Check your connection and try again.");
@@ -174,37 +271,41 @@ export default function AdminExams() {
       toast.error("Please enter an examination title.");
       return;
     }
+    if (form.selectedSkills.length === 0) {
+      toast.error("Select at least one approved competency area.");
+      return;
+    }
 
     const codeToUse = (
       form.code.trim() ||
-      generateExamCode(form.name, form.year_level, form.track) ||
+      generateExamCode(form.name, form.year_level) ||
       `REV-${Date.now().toString().slice(-4)}`
     ).toUpperCase();
 
     setSaving(true);
     try {
-      const payload = {
-        name: form.name.trim(),
-        code: codeToUse,
-        year_level: Number(form.year_level),
-        track: form.year_level <= 2 ? form.track : "excel",
-        date: form.date || new Date().toISOString().split("T")[0],
-        time_limit: form.time_limit || 180,
-        status: "draft" as const,
-        instructions: form.instructions,
-      };
+      const payload = buildExamCreatePayload(
+        { ...form, code: codeToUse },
+        selectedCycle?.id
+      );
 
-      const res = await examsApi.create(payload);
-      toast.success(`Exam "${res.data?.name || payload.name}" created as a draft. Review its rubric before activation.`);
+      const res = await examsApi.create(payload as any);
+      toast.success(
+        `Exam "${res.data?.name || payload.name}" created as a draft. Assign a Proctor Evaluator to review and approve its rubric before activation.`
+      );
       setModal(false);
       setForm({
         name: "",
         code: "",
-        year_level: 1,
-        track: "word",
+        year_level: "1st Year",
         date: new Date().toISOString().split("T")[0],
         time_limit: 180,
-        instructions: "Complete Word Track, SQL Database, and Programming in C Language.",
+        department_id: "",
+        program_id: "",
+        course_id: "",
+        selectedSkills: ["word", "database", "programming"],
+        programmingLanguage: "c",
+        instructions: "Complete Word Processing (.docx), Database (.sql), and Programming (C) practical outputs.",
       });
       setCustomCodeTouched(false);
       load();
@@ -399,15 +500,26 @@ export default function AdminExams() {
                           <td className="px-4 py-3.5">
                             <div className="flex flex-col gap-1 items-start">
                               <span className="inline-flex items-center gap-1 rounded-full bg-[#1E3576]/10 px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#1E3576] border border-[#1E3576]/20 tabular-nums">
-                                BSIT {e.year_level ?? 1}
-                                {e.year_level <= 2 && e.track ? ` · ${String(e.track).toUpperCase()}` : ""}
+                                {e.year_level || "Unassigned Year"}
+                                {e.program?.code ? ` · ${e.program.code}` : ""}
                               </span>
                               <span className="text-[11px] text-[#64748B]">
-                                {e.year_level >= 3
-                                  ? "Excel + Web Dev"
-                                  : e.year_level === 2
-                                  ? `${e.track === "excel" ? "Excel" : "Word"} + SQL + Java`
-                                  : `${e.track === "excel" ? "Excel" : "Word"} + SQL + C`}
+                                {Array.isArray(e.skills) && e.skills.length > 0
+                                  ? e.skills
+                                      .filter((s: any) => s.enabled !== false)
+                                      .map((s: any) => {
+                                        if (s.skill_type === "word") return "Word";
+                                        if (s.skill_type === "spreadsheet") return "Spreadsheet";
+                                        if (s.skill_type === "database") return "Database";
+                                        if (s.skill_type === "programming") {
+                                          return s.programming_language
+                                            ? `Programming (${String(s.programming_language).toUpperCase()})`
+                                            : "Programming";
+                                        }
+                                        return `${String(s.skill_type).replace(/_/g, " ")} (legacy)`;
+                                      })
+                                      .join(" + ")
+                                  : "Competencies not configured"}
                               </span>
                             </div>
                           </td>
@@ -668,66 +780,142 @@ export default function AdminExams() {
               </div>
 
               <div className="space-y-3.5 text-xs">
-                {/* Year Level & Track Selector */}
+                {/* Year Level & Approved Competencies */}
                 <div className="rounded-xl border border-[#2A4AA8]/20 bg-[#2A4AA8]/5 p-3.5 space-y-3">
                   <div className="flex items-center justify-between">
-                    <span className="font-bold text-[#1E3576]">Year Level &amp; Track</span>
-                    <span className="text-[11px] font-semibold text-[#2A4AA8]">CCIS Curriculum</span>
+                    <span className="font-bold text-[#1E3576]">Year Level &amp; Approved Competencies</span>
+                    <span className="text-[11px] font-semibold text-[#2A4AA8]">4 Official Domains</span>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
-                      <label className="font-bold text-[#1D2433]">Year Level *</label>
+                      <label htmlFor="exam-year-level" className="font-bold text-[#1D2433]">Year Level *</label>
                       <select
+                        id="exam-year-level"
                         value={form.year_level}
-                        onChange={(e) => handleYearChange(Number(e.target.value))}
+                        onChange={(e) => handleYearChange(e.target.value)}
                         className="h-11 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-bold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none"
                       >
-                        <option value={1}>1st Year (BSIT 1)</option>
-                        <option value={2}>2nd Year (BSIT 2)</option>
-                        <option value={3}>3rd Year (BSIT 3)</option>
-                        <option value={4}>4th Year (BSIT 4)</option>
+                        {YEAR_LEVEL_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
                       </select>
                     </div>
 
                     <div className="space-y-1">
-                      <label className="font-bold text-[#1D2433]">Assigned Track *</label>
-                      {form.year_level <= 2 ? (
-                        <select
-                          value={form.track}
-                          onChange={(e) => handleTrackChange(e.target.value as "word" | "excel")}
-                          className="h-11 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-bold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none"
-                        >
-                          <option value="word">Word Track (Word + SQL + Prog)</option>
-                          <option value="excel">Excel Track (Excel + SQL + Prog)</option>
-                        </select>
-                      ) : (
-                        <div className="flex h-11 items-center rounded-xl border border-[#E2E8F0] bg-white/70 px-3 font-semibold text-[#64748B]">
-                          Web Dev + Excel
-                        </div>
-                      )}
+                      <label htmlFor="exam-program-select" className="font-bold text-[#1D2433]">Program</label>
+                      <select
+                        id="exam-program-select"
+                        value={form.program_id}
+                        onChange={(e) => {
+                          const progId = e.target.value;
+                          const matched = programs.find((p) => String(p.id) === progId);
+                          setForm((f) => ({
+                            ...f,
+                            program_id: progId,
+                            department_id: matched ? String(matched.department_id) : f.department_id,
+                            course_id: "",
+                          }));
+                        }}
+                        className="h-11 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none"
+                      >
+                        <option value="">All / Optional Program</option>
+                        {programs.map((p) => (
+                          <option key={p.id} value={String(p.id)}>
+                            {p.code} - {p.name}
+                          </option>
+                        ))}
+                      </select>
                     </div>
                   </div>
 
-                  {/* Skills Summary Banner */}
-                  <div className="rounded-lg bg-white p-2.5 border border-[#2A4AA8]/20 text-[11px] text-[#1E3576]">
-                    <strong>Domains:</strong>{" "}
-                    {form.year_level === 1 && (
-                      <span>
-                        {form.track === "word" ? "Word Processing" : "Spreadsheets"} + SQL Database + Programming (<strong>C</strong>)
-                      </span>
-                    )}
-                    {form.year_level === 2 && (
-                      <span>
-                        {form.track === "word" ? "Word Processing" : "Spreadsheets"} + SQL Database + Programming (<strong>Java</strong>)
-                      </span>
-                    )}
-                    {form.year_level >= 3 && (
-                      <span>
-                        Spreadsheets (Excel) + Web Development (<strong>HTML, CSS, JS, PHP + MySQL</strong>)
-                      </span>
-                    )}
+                  {departments.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label htmlFor="exam-department-select" className="font-bold text-[#1D2433]">Department</label>
+                        <select
+                          id="exam-department-select"
+                          value={form.department_id}
+                          onChange={(e) => setForm((f) => ({ ...f, department_id: e.target.value }))}
+                          className="h-11 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none"
+                        >
+                          <option value="">Optional Department</option>
+                          {departments.map((d) => (
+                            <option key={d.id} value={String(d.id)}>
+                              {d.code} - {d.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {courses.length > 0 && (
+                        <div className="space-y-1">
+                          <label htmlFor="exam-course-select" className="font-bold text-[#1D2433]">Course</label>
+                          <select
+                            id="exam-course-select"
+                            value={form.course_id}
+                            onChange={(e) => setForm((f) => ({ ...f, course_id: e.target.value }))}
+                            className="h-11 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none"
+                          >
+                            <option value="">Optional Course</option>
+                            {courses
+                              .filter((c) => !form.program_id || String(c.program_id) === form.program_id)
+                              .map((c) => (
+                                <option key={c.id} value={String(c.id)}>
+                                  {c.code} - {c.name}
+                                </option>
+                              ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="space-y-2">
+                    <span className="block font-bold text-[#1D2433]">Enabled Competencies *</span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {APPROVED_COMPETENCIES.map((comp) => {
+                        const checked = form.selectedSkills.includes(comp.key);
+                        return (
+                          <label
+                            key={comp.key}
+                            className={cn(
+                              "flex min-h-[40px] items-center gap-2.5 rounded-lg border px-3 py-2 cursor-pointer transition-colors",
+                              checked
+                                ? "border-[#2A4AA8] bg-white text-[#1E3576] font-semibold"
+                                : "border-[#E4E7EE] bg-white/70 text-[#64748B]"
+                            )}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleSkill(comp.key)}
+                              className="h-4 w-4 accent-[#2A4AA8]"
+                            />
+                            <span>{comp.label}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
                   </div>
+
+                  {form.selectedSkills.includes("programming") && (
+                    <div className="space-y-1">
+                      <label htmlFor="exam-prog-lang" className="font-bold text-[#1D2433]">Programming Language</label>
+                      <select
+                        id="exam-prog-lang"
+                        value={form.programmingLanguage}
+                        onChange={(e) => handleLanguageChange(e.target.value as ProgrammingLang)}
+                        className="h-11 w-full rounded-xl border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#1D2433] focus:border-[#2A4AA8] focus:outline-none"
+                      >
+                        <option value="c">C (.c)</option>
+                        <option value="java">Java (.java)</option>
+                        <option value="python">Python (.py)</option>
+                      </select>
+                    </div>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -783,7 +971,7 @@ export default function AdminExams() {
 
                 <div className="space-y-1.5">
                   <p className="text-xs leading-relaxed text-[#667085]">
-                    The exam starts as a draft. An admin can activate it after approving rubric criteria for every enabled skill.
+                    The exam starts as a draft. An assigned Proctor Evaluator must approve rubric criteria for every enabled competency before EDP activates the examination.
                   </p>
                 </div>
 

@@ -417,34 +417,42 @@ class AnalyticsController extends Controller
 
     public function studentHistory($id)
     {
-        $submissions = ProctorAccess::submissionsFor(auth('api')->user())->where('student_id', $id)->with('exam', 'finalScore')->latest()->get();
         $user = auth('api')->user();
-        $isAssigned = $user?->role === 'proctor' && RoomAssignment::where('proctor_user_id', $user->id)
-            ->where('student_user_id', $id)->exists();
-        if ($submissions->isEmpty() && $user?->role !== 'admin' && !$isAssigned) {
-            abort(403, 'This student is outside your assigned roster.');
-        }
+        abort_unless(
+            $user && ProctorAccess::canAccessStudentRecord($user, (int) $id),
+            403,
+            'This student is outside your authorized academic scope.'
+        );
+
+        $submissions = ProctorAccess::submissionsFor($user)
+            ->where('student_id', $id)
+            ->with('exam', 'finalScore')
+            ->latest()
+            ->get();
+
         return response()->json($submissions);
     }
 
     public function export(Request $request)
     {
-        $submissions = ProctorAccess::submissionsFor(auth('api')->user())->with('student', 'exam.revalidaCycle', 'finalScore')->get();
+        $user = auth('api')->user();
+        $submissions = ProctorAccess::submissionsFor($user)->with('student', 'exam.revalidaCycle', 'finalScore')->get();
+        $exam = null;
         if ($request->filled('exam_id')) {
             $request->validate(['exam_id' => 'integer|exists:exams,id']);
             $exam = Exam::findOrFail($request->integer('exam_id'));
-            ProctorAccess::requireExam(auth('api')->user(), $exam);
+            ProctorAccess::requireExam($user, $exam);
             $submissions = $submissions->where('exam_id', $exam->id);
         }
         $officialIdsByExam = [];
-        $submissions = $submissions->filter(function (Submission $submission) use (&$officialIdsByExam) {
+        $submissions = $submissions->filter(function (Submission $submission) use (&$officialIdsByExam, $user) {
             $exam = $submission->exam;
             if (!$exam?->revalidaCycle) {
                 return false;
             }
 
             $officialIdsByExam[$exam->id] ??= $this->officialResults
-                ->officiallyReleasedSubmissionIdsForExam($exam, auth('api')->user());
+                ->officiallyReleasedSubmissionIdsForExam($exam, $user);
 
             return $officialIdsByExam[$exam->id]->contains($submission->id);
         });
@@ -463,6 +471,20 @@ class AnalyticsController extends Controller
                 $s->finalScore?->final_score ?? '',
             ]) . "\n";
         }
+
+        AuditLog::create([
+            'user_id'       => $user?->id,
+            'action'        => 'export',
+            'resource_type' => $exam ? 'Exam' : 'Submission',
+            'resource_id'   => $exam?->id,
+            'exam_id'       => $exam?->id,
+            'department_id' => $exam?->department_id,
+            'program_id'    => $exam?->program_id,
+            'new_values'    => ['exported_rows' => $submissions->count(), 'format' => 'csv'],
+            'ip_address'    => $request->ip(),
+            'user_agent'    => $request->userAgent(),
+        ]);
+
         return response($csv, 200, [
             'Content-Type'        => 'text/csv',
             'Content-Disposition' => 'attachment; filename="saras_revalida_master_export_' . date('Ymd') . '.csv"',
@@ -472,19 +494,20 @@ class AnalyticsController extends Controller
     /**
      * Export Official SMCC CCIS Revalida Examination Master Roster as PDF.
      */
-    public function exportRosterPdf($id)
+    public function exportRosterPdf(Request $request, $id)
     {
-        $exam = Exam::with('revalidaCycle')->findOrFail($id);
-        ProctorAccess::requireExam(auth('api')->user(), $exam);
-        $officialIds = $this->officialResults->officiallyReleasedSubmissionIdsForExam($exam, auth('api')->user());
-        $submissions = ProctorAccess::submissionsFor(auth('api')->user())
+        $viewer = auth('api')->user();
+        $exam = Exam::with(['revalidaCycle', 'department', 'program'])->findOrFail($id);
+        ProctorAccess::requireExam($viewer, $exam);
+        $officialIds = $this->officialResults->officiallyReleasedSubmissionIdsForExam($exam, $viewer);
+        $submissions = ProctorAccess::submissionsFor($viewer)
             ->where('exam_id', $id)
             ->whereIn('id', $officialIds)
             ->with('student', 'finalScore')
             ->get();
         $assignmentQuery = RoomAssignment::with('studentUser')->where('exam_id', $id)->whereNotNull('room_id');
-        if (auth('api')->user()?->role === 'proctor') {
-            $assignmentQuery->where('proctor_user_id', auth('api')->id());
+        if (ProctorAccess::isProctor($viewer)) {
+            $assignmentQuery->where('proctor_user_id', $viewer->id);
         }
         $assignments = $assignmentQuery->get();
 
@@ -516,13 +539,15 @@ class AnalyticsController extends Controller
             $rosterGrouped[$rosterKey] = $row;
         }
 
-        // Add real submission scores to the scoped assigned roster.
+        $releasedNormalizedScores = [];
+
+        // Add real officially released submission scores to the scoped assigned roster.
         foreach ($submissions as $sub) {
             $student = $sub->student;
             $sId = $student?->id ?? $sub->student_id;
             if (!isset($rosterGrouped[$sId])) {
                 $row = [
-                    'student_id'   => '',
+                    'student_id'   => $student?->student_id ?? '',
                     'name'         => $student?->name ?? "Student #{$sId}",
                     'section'      => 'Unassigned',
                     'scores'       => [],
@@ -537,13 +562,16 @@ class AnalyticsController extends Controller
 
             $score = $sub->finalScore?->final_score;
             if ($score !== null) {
-                $rosterGrouped[$sId]['scores'][$sub->skill_area] = $score;
-                $rosterGrouped[$sId][$sub->skill_area] = $score;
-                $rosterGrouped[$sId]['scores_array'][] = $score;
+                $rosterGrouped[$sId]['scores'][$sub->skill_area] = (float) $score;
+                $rosterGrouped[$sId][$sub->skill_area] = (float) $score;
+                $rosterGrouped[$sId]['scores_array'][] = (float) $score;
+                $maxPts = (float) ($sub->finalScore?->max_points ?? 0.0) > 0.0 ? (float) $sub->finalScore->max_points : 100.0;
+                $releasedNormalizedScores[] = round(((float) $score / $maxPts) * 100.0, 2);
             }
         }
 
         foreach ($rosterGrouped as $sId => &$data) {
+            $data['has_released_scores'] = count($data['scores_array']) > 0;
             $data['composite_score'] = null;
             unset($data['scores_array']);
         }
@@ -551,20 +579,13 @@ class AnalyticsController extends Controller
 
         $roster = array_values($rosterGrouped);
         $stats = [
-            'total_students' => count($roster),
-            'pass_rate'      => null,
-            'mean_score'     => null,
-            'highest_score'  => null,
-            'lowest_score'   => null,
+            'total_students'         => count($roster),
+            'pass_rate'              => null,
+            'mean_score'             => count($releasedNormalizedScores) > 0 ? round(array_sum($releasedNormalizedScores) / count($releasedNormalizedScores), 1) : null,
+            'highest_score'          => count($releasedNormalizedScores) > 0 ? round(max($releasedNormalizedScores), 1) : null,
+            'lowest_score'           => count($releasedNormalizedScores) > 0 ? round(min($releasedNormalizedScores), 1) : null,
             'academic_policy_status' => 'unconfigured',
         ];
-
-        AuditLog::create([
-            'user_id'       => auth('api')->id() ?? 1,
-            'action'        => 'export_exam_roster_pdf',
-            'resource_type' => 'Exam',
-            'resource_id'   => $exam->id,
-        ]);
 
         $data = [
             'exam'   => $exam,
@@ -576,23 +597,48 @@ class AnalyticsController extends Controller
         try {
             $pdf = Pdf::loadView('pdf.exam_roster', $data);
             $pdf->setPaper('A4', 'landscape');
+            $pdf->output();
+
+            AuditLog::create([
+                'user_id'       => $viewer?->id,
+                'action'        => 'export_exam_roster_pdf',
+                'resource_type' => 'Exam',
+                'resource_id'   => $exam->id,
+                'exam_id'       => $exam->id,
+                'department_id' => $exam->department_id,
+                'program_id'    => $exam->program_id,
+                'new_values'    => ['roster_count' => count($roster)],
+                'ip_address'    => $request->ip(),
+                'user_agent'    => $request->userAgent(),
+            ]);
+
             $deptCode = $exam->department?->code ?? 'DEPT';
             $fileName = "SMCC_{$deptCode}_Revalida_Master_Roster_{$exam->code}.pdf";
 
-            if (request()->boolean('preview') || request()->boolean('stream') || request()->boolean('inline')) {
+            if ($request->boolean('preview') || $request->boolean('stream') || $request->boolean('inline')) {
                 return $pdf->stream($fileName);
             }
 
             return $pdf->download($fileName);
         } catch (\Throwable $e) {
+            AuditLog::create([
+                'user_id'       => $viewer?->id,
+                'action'        => 'export_exam_roster_pdf_failed',
+                'resource_type' => 'Exam',
+                'resource_id'   => $exam->id,
+                'exam_id'       => $exam->id,
+                'department_id' => $exam->department_id,
+                'program_id'    => $exam->program_id,
+                'ip_address'    => $request->ip(),
+                'user_agent'    => $request->userAgent(),
+            ]);
+
             \Illuminate\Support\Facades\Log::error('PDF Master Roster Export Error: ' . $e->getMessage(), [
                 'exam_id' => $exam->id,
-                'trace'   => $e->getTraceAsString(),
             ]);
 
             return response()->json([
-                'error'   => 'Failed to generate Master Roster PDF document: ' . $e->getMessage(),
-                'details' => config('app.debug') ? $e->getTraceAsString() : null,
+                'error' => 'Failed to generate Master Roster PDF document.',
             ], 500);
         }
     }

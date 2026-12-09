@@ -286,9 +286,13 @@ class ProctorRosterTest extends TestCase
             'remark' => 'Adjusted after reviewing the submitted work.',
         ])->assertOk()->assertJsonPath('final_score.final_score', 91);
 
-        // Student sees the confirmed score, while an unassigned Proctor remains denied.
+        // Before official release, student sees pipeline status only (unreleased score stays redacted); unassigned Proctor remains denied.
         $this->actingAs($student, 'api')->getJson("/api/submissions/{$submission->id}")
-            ->assertOk()->assertJsonPath('status', 'graded')->assertJsonPath('final_score.final_score', 91);
+            ->assertOk()
+            ->assertJsonPath('status', 'graded')
+            ->assertJsonPath('is_officially_released', false)
+            ->assertJsonPath('final_score', null)
+            ->assertJsonPath('ai_assessment', null);
 
         $otherProctor = $this->user('proctor', 'flow-other@saras.test');
         $this->actingAs($otherProctor, 'api')->getJson("/api/proctor/submissions/{$submission->id}/review")->assertForbidden();

@@ -35,11 +35,19 @@ class AdviserRevisionsTest extends TestCase
     {
         $student = $this->createUser('student');
         $cycle = RevalidaCycle::firstOrCreate(['school_year_label' => 'SY 2026–2027'], ['status' => 'active', 'is_active' => true]);
+        $room = Room::firstOrCreate(['name' => 'Lab 300'], ['capacity' => 40]);
         $exam = Exam::create([
             'revalida_cycle_id' => $cycle->id,
             'name'              => 'Revalida 2026',
             'code'              => 'REV-TEST-01',
             'status'            => 'active',
+        ]);
+        RoomAssignment::create([
+            'student_id'      => 'STUDENT-01',
+            'student_name'    => $student->name,
+            'student_user_id' => $student->id,
+            'exam_id'         => $exam->id,
+            'room_id'         => $room->id,
         ]);
         // 1. Start initial active session
         $res1 = $this->actingAs($student, 'api')->postJson('/api/assessment-sessions/start', ['exam_id' => $exam->id]);

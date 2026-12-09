@@ -68,8 +68,22 @@ interface CriterionRow {
   isOpenConfig?: boolean;
 }
 
+export function getVisibleRubricSkillTabs(selectedExam: any, selectedRubric: any) {
+  const hasLegacyWebDev = Boolean(
+    selectedExam?.skills?.some(
+      (skill: any) => skill.skill_type === "web_development" && skill.enabled
+    ) ||
+      selectedRubric?.criteria?.some((c: any) => c.skill_type === "web_development")
+  );
+  return hasLegacyWebDev
+    ? skillTabs
+    : skillTabs.filter((t) => t.id !== "web_development");
+}
+
 export default function RubricConfig() {
-  const { user } = useAuth();
+  const { can } = useAuth();
+  const canEditRubrics = can("can_edit_rubrics");
+  const canApproveRubrics = can("can_approve_rubrics");
   const [activeSkill, setActiveSkill] = useState("programming");
   const [exams, setExams] = useState<any[]>([]);
   const [selectedExamId, setSelectedExamId] = useState<number | null>(null);
@@ -85,7 +99,12 @@ export default function RubricConfig() {
   const [approving, setApproving] = useState(false);
   const [dirty, setDirty] = useState(false);
 
+  const selectedExam = exams.find(e => e.id === selectedExamId);
   const selectedRubric = rubrics.find(r => r.id === selectedRubricId);
+  const visibleSkillTabs = useMemo(
+    () => getVisibleRubricSkillTabs(selectedExam, selectedRubric),
+    [selectedExam, selectedRubric]
+  );
 
   const total = useMemo(() => rows.reduce((a, r) => a + (Number(r.weight) || 0), 0), [rows]);
   const balanced = total === 100;
@@ -427,7 +446,7 @@ export default function RubricConfig() {
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 p-1 shadow-2xs backdrop-blur-xs w-full md:w-auto">
-              {skillTabs.map(t => {
+              {visibleSkillTabs.map(t => {
                 const isActive = t.id === activeSkill;
                 return (
                   <button
@@ -453,6 +472,12 @@ export default function RubricConfig() {
           </div>
         </div>
 
+        {!canEditRubrics && !canApproveRubrics && (
+          <div className="rounded-xl border border-[#2A4AA8]/25 bg-[#F8FAFC] p-4 text-xs text-[#1E3576]">
+            <strong>Read-Only Rubric View:</strong> You may inspect approved criteria and checking configurations for this examination. Only authorized evaluators with rubric editing permissions may modify or approve criteria.
+          </div>
+        )}
+
         {selectedRubric && (
           <div className="flex flex-col gap-3 rounded-xl border border-[#CBD5E1] bg-white p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
@@ -461,7 +486,7 @@ export default function RubricConfig() {
               </p>
               <p className="mt-1 text-xs text-[#667085]">Review criteria for every assigned skill and save any changes before approval.</p>
             </div>
-            {user?.role === "proctor" && selectedRubric.status !== "approved" && (
+            {canApproveRubrics && selectedRubric.status !== "approved" && (
               <button type="button" onClick={handleApprove} disabled={dirty || approving || saving}
                 className="inline-flex min-h-11 items-center justify-center rounded-lg bg-[#0A6B0A] px-4 text-xs font-bold text-white hover:bg-[#075407] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A6B0A] disabled:cursor-not-allowed disabled:opacity-50">
                 {approving ? "Approving..." : dirty ? "Save changes first" : "Approve rubric"}
@@ -478,9 +503,11 @@ export default function RubricConfig() {
             </div>
             <h3 className="text-base font-bold text-[#1D2433]">No Rubric for This Exam</h3>
             <p className="text-xs text-[#64748B] max-w-md mt-1">
-              Create a rubric to configure grading criteria and automated checks.
+              {canEditRubrics
+                ? "Create a rubric to configure grading criteria and automated checks."
+                : "No rubric has been initialized for this examination yet."}
             </p>
-            {user?.role === "proctor" && (
+            {canEditRubrics && (
               <button
                 onClick={handleCreateRubric}
                 disabled={creating || !selectedExamId}
@@ -498,7 +525,7 @@ export default function RubricConfig() {
             {/* Left/Main Column (8 cols): Criteria Builder & Assertion Editors */}
             <div className="space-y-4 xl:col-span-8 min-w-0">
               {/* Quick Preset Templates Bar */}
-              {templates.filter(t => t.skill_type === activeSkill).length > 0 && (
+              {canEditRubrics && templates.filter(t => t.skill_type === activeSkill).length > 0 && (
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#2A4AA8]/20 bg-[#2A4AA8]/5 p-4">
                   <div className="flex items-center gap-2 text-xs font-bold text-[#2A4AA8]">
                     <Sparkles size={16} />
@@ -534,9 +561,10 @@ export default function RubricConfig() {
                       <div className="flex flex-wrap items-center justify-between gap-2.5">
                         <input
                           value={r.criteria}
+                          disabled={!canEditRubrics}
                           onChange={e => update(i, { criteria: e.target.value })}
                           placeholder="Criterion Name..."
-                          className="h-10 min-w-[180px] flex-1 rounded-xl border border-transparent px-2.5 text-sm font-bold text-[#1D2433] hover:border-[#E4E7EE] focus:border-[#2A4AA8] focus:outline-none"
+                          className="h-10 min-w-[180px] flex-1 rounded-xl border border-transparent px-2.5 text-sm font-bold text-[#1D2433] hover:border-[#E4E7EE] focus:border-[#2A4AA8] focus:outline-none disabled:opacity-75"
                         />
 
                         <div className="inline-flex rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-1">
@@ -551,8 +579,10 @@ export default function RubricConfig() {
                             return (
                               <button
                                 key={t}
+                                type="button"
+                                disabled={!canEditRubrics}
                                 onClick={() => update(i, { eval_type: t })}
-                                className={`min-h-[36px] rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                                className={`min-h-[36px] rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors disabled:cursor-default ${
                                   isSelected
                                     ? t === "deterministic"
                                       ? "bg-[#0A6B0A] text-white shadow-xs"
@@ -568,22 +598,25 @@ export default function RubricConfig() {
                           })}
                         </div>
 
-                        <button
-                          onClick={() => { setDirty(true); setRows(rs => rs.filter((_, j) => j !== i)); }}
-                          className="flex h-10 w-10 items-center justify-center rounded-lg text-[#64748B] hover:bg-red-50 hover:text-red-600 transition-colors"
-                          title="Delete Criterion"
-                        >
-                          <Trash2 size={15} />
-                        </button>
+                        {canEditRubrics && (
+                          <button
+                            onClick={() => { setDirty(true); setRows(rs => rs.filter((_, j) => j !== i)); }}
+                            className="flex h-10 w-10 items-center justify-center rounded-lg text-[#64748B] hover:bg-red-50 hover:text-red-600 transition-colors"
+                            title="Delete Criterion"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
                       </div>
 
                       {/* Description */}
                       <textarea
                         value={r.description}
+                        disabled={!canEditRubrics}
                         onChange={e => update(i, { description: e.target.value })}
                         rows={2}
                         placeholder="Describe what this criterion checks..."
-                        className="w-full rounded-xl border border-[#E4E7EE] p-3 text-xs leading-relaxed text-[#334155] focus:border-[#2A4AA8] focus:outline-none resize-none"
+                        className="w-full rounded-xl border border-[#E4E7EE] p-3 text-xs leading-relaxed text-[#334155] focus:border-[#2A4AA8] focus:outline-none resize-none disabled:opacity-75"
                       />
 
                       {/* Weights & Points Row */}
@@ -596,9 +629,10 @@ export default function RubricConfig() {
                                 type="number"
                                 min={0}
                                 max={100}
+                                disabled={!canEditRubrics}
                                 value={r.weight}
                                 onChange={e => update(i, { weight: Number(e.target.value) })}
-                                className="h-9 w-16 rounded-lg border border-[#E4E7EE] px-2 text-center font-mono text-xs font-bold text-[#1D2433] tabular-nums focus:border-[#2A4AA8] focus:outline-none"
+                                className="h-9 w-16 rounded-lg border border-[#E4E7EE] px-2 text-center font-mono text-xs font-bold text-[#1D2433] tabular-nums focus:border-[#2A4AA8] focus:outline-none disabled:opacity-75"
                               />
                               <span className="ml-1 text-xs text-[#64748B] font-mono">%</span>
                             </div>
@@ -610,9 +644,10 @@ export default function RubricConfig() {
                               type="number"
                               min={1}
                               max={100}
+                              disabled={!canEditRubrics}
                               value={r.max_points}
                               onChange={e => update(i, { max_points: Number(e.target.value) })}
-                              className="h-9 w-16 rounded-lg border border-[#E4E7EE] px-2 text-center font-mono text-xs font-bold text-[#1D2433] tabular-nums focus:border-[#2A4AA8] focus:outline-none"
+                              className="h-9 w-16 rounded-lg border border-[#E4E7EE] px-2 text-center font-mono text-xs font-bold text-[#1D2433] tabular-nums focus:border-[#2A4AA8] focus:outline-none disabled:opacity-75"
                             />
                           </label>
                         </div>
@@ -976,28 +1011,30 @@ export default function RubricConfig() {
                 </div>
               ))}
 
-              <button
-                onClick={() => {
-                  setDirty(true);
-                  setRows(rs => [
-                    ...rs,
-                    {
-                      criteria: "New Evaluation Criterion",
-                      description: "Describe the specific requirements for this competency.",
-                      weight: 0,
-                      max_points: 10,
-                      eval_type: "deterministic",
-                      skill_type: activeSkill,
-                      rule_config: {},
-                      test_cases: [],
-                    },
-                  ]);
-                }}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#CBD5E1] bg-white/70 py-4 text-xs font-bold text-[#64748B] hover:border-[#2A4AA8] hover:text-[#2A4AA8] transition-colors"
-              >
-                <Plus size={16} />
-                <span>Add Evaluation Criterion</span>
-              </button>
+              {canEditRubrics && (
+                <button
+                  onClick={() => {
+                    setDirty(true);
+                    setRows(rs => [
+                      ...rs,
+                      {
+                        criteria: "New Evaluation Criterion",
+                        description: "Describe the specific requirements for this competency.",
+                        weight: 0,
+                        max_points: 10,
+                        eval_type: "deterministic",
+                        skill_type: activeSkill,
+                        rule_config: {},
+                        test_cases: [],
+                      },
+                    ]);
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#CBD5E1] bg-white/70 py-4 text-xs font-bold text-[#64748B] hover:border-[#2A4AA8] hover:text-[#2A4AA8] transition-colors"
+                >
+                  <Plus size={16} />
+                  <span>Add Evaluation Criterion</span>
+                </button>
+              )}
             </div>
 
             {/* Right Column (4 cols): Sticky Rubric Weight Breakdown & Live Balance */}
@@ -1076,7 +1113,7 @@ export default function RubricConfig() {
         )}
 
         {/* Sticky Save Bar */}
-        {selectedRubricId && (
+        {canEditRubrics && selectedRubricId && (
           <div className="sticky bottom-4 z-20 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 sm:gap-4 rounded-2xl border border-[#E4E7EE] bg-white p-4 shadow-lg min-w-0 w-full max-w-full">
             <div className="flex items-center gap-2.5 sm:gap-3">
               <CheckCircle2

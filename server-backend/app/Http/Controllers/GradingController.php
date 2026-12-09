@@ -12,7 +12,9 @@ use App\Services\CriterionScoringService;
 use App\Services\EvaluationOrchestratorService;
 use App\Support\ItemizedScores;
 use App\Support\ProctorAccess;
+use App\Support\StudentResultVisibility;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class GradingController extends Controller
@@ -24,11 +26,16 @@ class GradingController extends Controller
 
     public function runChecks($id)
     {
-        $this->requirePipelineExecutionAccess();
-        $submission = Submission::with('files', 'exam')->findOrFail($id);
-        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
+        $user = auth('api')->user();
+        $submission = Submission::with('files', 'exam', 'finalScore')->findOrFail($id);
+        abort_unless(
+            ProctorAccess::canRunPipelineForSubmission($user, $submission),
+            403,
+            'Only authorized Proctor Evaluators or technical platform operators can run evaluation checks.'
+        );
+        $this->assertMutableForAutomatedPipeline($submission);
 
-        $results = $this->orchestrator->runDeterministicChecks($submission, auth('api')->id());
+        $results = $this->orchestrator->runDeterministicChecks($submission, $user->id);
 
         return response()->json([
             'message' => 'Deterministic checks completed',
@@ -38,57 +45,103 @@ class GradingController extends Controller
 
     public function getChecks($id)
     {
+        $user = auth('api')->user();
+        abort_if(!$user || ProctorAccess::isStudent($user), 403, 'Detailed deterministic check evidence is restricted to authorized evaluators.');
+
         $submission = Submission::findOrFail($id);
-        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
+        ProctorAccess::requireSubmission($user, $submission);
         return response()->json(DeterministicCheck::where('submission_id', $id)->get());
     }
 
     public function runAiAssessment($id)
     {
-        $this->requirePipelineExecutionAccess();
-        $submission = Submission::with('files', 'deterministicChecks', 'exam')->findOrFail($id);
-        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
+        $user = auth('api')->user();
+        $submission = Submission::with('files', 'deterministicChecks', 'exam', 'finalScore')->findOrFail($id);
+        abort_unless(
+            ProctorAccess::canRunPipelineForSubmission($user, $submission),
+            403,
+            'Only authorized Proctor Evaluators or technical platform operators can run AI evaluations.'
+        );
+        $this->assertMutableForAutomatedPipeline($submission);
 
-        $assessment = $this->orchestrator->runAiAssessment($submission, auth('api')->id());
+        $assessment = $this->orchestrator->runAiAssessment($submission, $user->id);
 
         return response()->json($assessment);
     }
 
     public function getAiAssessment($id)
     {
+        $user = auth('api')->user();
+        abort_if(!$user || ProctorAccess::isStudent($user), 403, 'Internal AI rubric recommendations are restricted to authorized evaluators.');
+
         $submission = Submission::findOrFail($id);
-        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
+        ProctorAccess::requireSubmission($user, $submission);
         return response()->json(AiAssessment::where('submission_id', $id)->firstOrFail());
     }
 
-    public function startGrading($id)
+    public function startGrading(Request $request, $id)
     {
-        $this->requirePipelineExecutionAccess();
-        $submission = Submission::findOrFail($id);
-        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
+        $user = auth('api')->user();
+        $submission = Submission::with('exam', 'finalScore')->findOrFail($id);
+        abort_unless(
+            ProctorAccess::canRunPipelineForSubmission($user, $submission),
+            403,
+            'Only authorized Proctor Evaluators or technical platform operators can dispatch grading.'
+        );
 
-        if (in_array($submission->status, ['checking', 'checked', 'ai_grading'], true)) {
+        $lockedOutcome = DB::transaction(function () use ($request, $user, $id) {
+            $locked = Submission::with('finalScore')->whereKey($id)->lockForUpdate()->firstOrFail();
+
+            if (StudentResultVisibility::isSubmissionLockedForAutomatedReprocessing($locked)) {
+                return ['blocked' => 'locked', 'status' => $locked->status];
+            }
+
+            if (in_array($locked->status, ['checking', 'checked', 'ai_grading'], true)) {
+                return ['blocked' => 'in_progress', 'status' => $locked->status];
+            }
+
+            $oldStatus = $locked->status;
+            $locked->update(['status' => 'queued']);
+
+            AuditLog::create([
+                'user_id'       => $user->id,
+                'action'        => 'start_grading',
+                'resource_type' => 'Submission',
+                'resource_id'   => $locked->id,
+                'exam_id'       => $locked->exam_id,
+                'old_values'    => ['status' => $oldStatus],
+                'new_values'    => ['status' => 'queued'],
+                'ip_address'    => $request->ip(),
+                'user_agent'    => $request->userAgent(),
+            ]);
+
+            return ['blocked' => null, 'submission' => $locked];
+        });
+
+        if ($lockedOutcome['blocked'] === 'locked') {
+            return response()->json([
+                'error'   => 'Academic Record Locked',
+                'message' => 'Confirmed or officially released academic evaluations cannot be overwritten or reprocessed by automated pipelines.',
+                'status'  => $lockedOutcome['status'],
+            ], 403);
+        }
+
+        if ($lockedOutcome['blocked'] === 'in_progress') {
             return response()->json([
                 'message' => 'Grading already in progress.',
-                'status'  => $submission->status,
+                'status'  => $lockedOutcome['status'],
             ], 409);
         }
 
-        $submission->update(['status' => 'queued']);
+        $queuedSubmission = $lockedOutcome['submission'];
+
         try {
-            event(new GradingStatusUpdated($submission));
+            event(new GradingStatusUpdated($queuedSubmission));
         } catch (\Throwable $e) {
             Log::debug('Broadcast skipped: ' . $e->getMessage());
         }
 
-        ProcessGradingJob::dispatch((int) $submission->id);
-
-        AuditLog::create([
-            'user_id'       => auth('api')->id() ?? $submission->student_id,
-            'action'        => 'start_grading',
-            'resource_type' => 'Submission',
-            'resource_id'   => $submission->id,
-        ]);
+        ProcessGradingJob::dispatch((int) $queuedSubmission->id);
 
         return response()->json([
             'message' => 'Grading queued. Poll /grading/' . $id . '/status for progress.',
@@ -98,30 +151,37 @@ class GradingController extends Controller
 
     public function gradingStatus($id)
     {
-        $submission = Submission::with('exam.revalidaCycle', 'deterministicChecks', 'aiAssessment', 'finalScore')->findOrFail($id);
-        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
-        $itemized = ItemizedScores::formatForSubmission($submission);
+        $user = auth('api')->user();
+        $submission = Submission::with('exam.revalidaCycle', 'student', 'deterministicChecks', 'aiAssessment', 'finalScore.reviewer', 'finalScore.releasedBy')->findOrFail($id);
+        ProctorAccess::requireSubmission($user, $submission);
 
-        return response()->json([
-            'status'           => $submission->status,
-            'checks'           => $submission->deterministicChecks,
-            'ai'               => $submission->aiAssessment,
-            'final_score'      => $submission->finalScore,
-            'itemized_scoring' => $itemized,
-            'criterion_scores' => $itemized['criteria'],
-        ]);
+        return response()->json(StudentResultVisibility::serializeGradingStatusForViewer($submission, $user));
     }
 
     public function confirmScore(Request $request, $id)
     {
-        $this->requireProctorScoringAccess();
+        $user = auth('api')->user();
+        $submission = Submission::with('exam')->findOrFail($id);
 
-        $submission = Submission::findOrFail($id);
-        ProctorAccess::requireSubmission(auth('api')->user(), $submission);
+        abort_unless(
+            ProctorAccess::canValidateSubmissionScores($user, $submission),
+            403,
+            'Only assigned Proctor Evaluators or institutionally authorized Deans/Program Chairs with validation permission can confirm academic scores.'
+        );
+
+        $isModifyingScore = $request->has('faculty_score')
+            || $request->has('proctor_score')
+            || $request->has('criteria_scores')
+            || $request->has('criterion_scores');
+        if ($isModifyingScore && !ProctorAccess::canModifySubmissionScores($user, $submission)) {
+            abort(403, 'Modifying criterion-level or total scores requires explicit score modification authority.');
+        }
+
         $request->validate([
             'faculty_score'       => 'sometimes|numeric|min:0|max:100',
             'proctor_score'       => 'sometimes|numeric|min:0|max:100',
             'criteria_scores'     => 'nullable|array',
+            'criterion_scores'    => 'nullable|array',
             'feedback'            => 'nullable|string|max:10000',
             'remark'              => 'nullable|string|max:2000',
             'justification'       => 'nullable|string|max:2000',
@@ -131,7 +191,7 @@ class GradingController extends Controller
         $finalScore = $this->criterionScoring->adjudicateSubmission(
             $submission,
             $request,
-            (int) auth('api')->id(),
+            (int) $user->id,
             'confirm_score',
             false
         );
@@ -149,23 +209,12 @@ class GradingController extends Controller
         ]);
     }
 
-    private function requireProctorScoringAccess(): void
+    private function assertMutableForAutomatedPipeline(Submission $submission): void
     {
-        $user = auth('api')->user();
-        abort_unless(
-            $user && ProctorAccess::canAwardGrades($user),
+        abort_if(
+            StudentResultVisibility::isSubmissionLockedForAutomatedReprocessing($submission),
             403,
-            'Only authorized Proctor Evaluators can perform academic scoring actions. EDP personnel and oversight roles cannot independently award grades.'
-        );
-    }
-
-    private function requirePipelineExecutionAccess(): void
-    {
-        $user = auth('api')->user();
-        abort_unless(
-            $user && (ProctorAccess::isProctor($user) || ProctorAccess::isAdministrator($user)),
-            403,
-            'Only authorized Proctor Evaluators or technical platform operators can run evaluation checks.'
+            'Confirmed or officially released academic evaluations are locked and cannot be overwritten by automated pipelines.'
         );
     }
 }

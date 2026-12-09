@@ -105,6 +105,12 @@ const OVERSIGHT_NAV = [
     icon: SlidersHorizontal,
     section: "Program Oversight",
   },
+  {
+    label: "Audit Log",
+    path: "/admin/audit",
+    icon: ScrollText,
+    section: "Program Oversight",
+  },
 ];
 
 const nav: Record<
@@ -416,7 +422,7 @@ export default function AppShell({
   }, []);
 
   // Derive role from auth context first when specialized (edp, dean, program_chair), else prop -> auth context -> fallback
-  const authRole = user?.role as Role | undefined;
+  const authRole = user?.role === "faculty" ? ("proctor" as Role) : (user?.role as Role | undefined);
   const role: Role =
     authRole && ["edp", "dean", "program_chair"].includes(authRole)
       ? authRole
@@ -616,12 +622,14 @@ export default function AppShell({
                         {systemHealth.engines.database_sandbox}
                       </dd>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <dt>Web PHP Runner</dt>
-                      <dd className="font-mono font-semibold text-[#1D2433]">
-                        {systemHealth.engines.web_runner}
-                      </dd>
-                    </div>
+                    {systemHealth.features?.web_development && (
+                      <div className="flex items-center justify-between">
+                        <dt>Web PHP Runner</dt>
+                        <dd className="font-mono font-semibold text-[#1D2433]">
+                          {systemHealth.engines.web_runner}
+                        </dd>
+                      </div>
+                    )}
                     <div className="flex items-center justify-between">
                       <dt>Local LLM (Ollama)</dt>
                       <dd className="font-mono font-semibold text-[#1D2433]">

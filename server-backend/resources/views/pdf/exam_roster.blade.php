@@ -201,7 +201,7 @@
             </tr>
             <tr>
                 <td class="meta-label">Academic Program:</td>
-                <td class="meta-val">Bachelor of Science in Information Technology (BSIT)</td>
+                <td class="meta-val">{{ $exam->program?->name ?? $exam->department?->name ?? 'Not Recorded' }}</td>
                 <td class="meta-label">Date Generated:</td>
                 <td class="meta-val">{{ now()->format('F d, Y · h:i A') }}</td>
             </tr>
@@ -218,27 +218,27 @@
                 </div>
             </td>
             <td style="width: 20%; padding: 2px;">
-                <div class="stat-card" style="background: #ecfdf5; border-color: #a7f3d0;">
-                    <div class="stat-num" style="color: #059669;">{{ $stats['pass_rate'] ?? 95 }}%</div>
-                    <div class="stat-label">Batch Pass Rate</div>
+                <div class="stat-card" style="background: #f8fafc; border-color: #cbd5e1;">
+                    <div class="stat-num" style="color: #475569;">{{ $stats['pass_rate'] !== null ? number_format($stats['pass_rate'], 1) . '%' : 'Unconfigured' }}</div>
+                    <div class="stat-label">Passing Policy</div>
                 </div>
             </td>
             <td style="width: 20%; padding: 2px;">
                 <div class="stat-card">
-                    <div class="stat-num">{{ number_format($stats['mean_score'] ?? 86.4, 1) }}</div>
-                    <div class="stat-label">Overall Mean Score</div>
+                    <div class="stat-num">{{ $stats['mean_score'] !== null ? number_format($stats['mean_score'], 1) . '%' : 'N/A' }}</div>
+                    <div class="stat-label">Released Mean</div>
                 </div>
             </td>
             <td style="width: 20%; padding: 2px;">
                 <div class="stat-card" style="background: #ecfdf5; border-color: #a7f3d0;">
-                    <div class="stat-num" style="color: #059669;">{{ number_format($stats['highest_score'] ?? 96.5, 1) }}</div>
-                    <div class="stat-label">Highest Score</div>
+                    <div class="stat-num" style="color: #059669;">{{ $stats['highest_score'] !== null ? number_format($stats['highest_score'], 1) . '%' : 'N/A' }}</div>
+                    <div class="stat-label">Highest Released</div>
                 </div>
             </td>
             <td style="width: 20%; padding: 2px;">
                 <div class="stat-card" style="background: #fffbeb; border-color: #fde68a;">
-                    <div class="stat-num" style="color: #d97706;">{{ number_format($stats['lowest_score'] ?? 72.0, 1) }}</div>
-                    <div class="stat-label">Lowest Score</div>
+                    <div class="stat-num" style="color: #d97706;">{{ $stats['lowest_score'] !== null ? number_format($stats['lowest_score'], 1) . '%' : 'N/A' }}</div>
+                    <div class="stat-label">Lowest Released</div>
                 </div>
             </td>
         </tr>
@@ -274,33 +274,31 @@
                     <th>{{ $lbl }}</th>
                 @endforeach
                 <th style="width: 8%;">Composite</th>
-                <th style="width: 12%;">Official Verdict</th>
+                <th style="width: 12%;">Release Status</th>
             </tr>
         </thead>
         <tbody>
             @forelse($roster as $index => $row)
                 @php
-                    $comp = $row['composite_score'] ?? 0;
-                    $passed = $comp >= 75;
+                    $comp = $row['composite_score'] ?? null;
+                    $hasReleased = !empty($row['has_released_scores']);
                 @endphp
                 <tr>
                     <td>{{ $index + 1 }}</td>
-                    <td style="font-family: monospace; font-weight: bold;">{{ $row['student_id'] ?? '—' }}</td>
+                    <td style="font-family: monospace; font-weight: bold;">{{ $row['student_id'] ?? 'N/A' }}</td>
                     <td class="text-left"><strong>{{ $row['name'] }}</strong></td>
-                    <td>{{ $row['section'] ?? 'BSIT' }}</td>
+                    <td>{{ $row['section'] ?? 'Unassigned' }}</td>
                     @foreach($skills as $sk)
                         @php
                             $skType = $sk->skill_type ?? '';
                             $val = $row[$skType] ?? ($row['scores'][$skType] ?? null);
                         @endphp
-                        <td>{{ $val !== null ? number_format($val, 1) : '—' }}</td>
+                        <td>{{ $val !== null ? number_format($val, 1) : 'N/A' }}</td>
                     @endforeach
-                    <td style="font-weight: bold; color: #1e3a8a;">{{ $comp > 0 ? number_format($comp, 1) : '—' }}</td>
+                    <td style="font-weight: bold; color: #475569;">{{ $comp !== null ? number_format($comp, 1) : 'Unconfigured' }}</td>
                     <td>
-                        @if($comp >= 75)
-                            <span class="badge-passed">PASSED</span>
-                        @elseif($comp > 0)
-                            <span class="badge-retake">CONDITIONAL</span>
+                        @if($hasReleased)
+                            <span class="badge-passed">RELEASED</span>
                         @else
                             <span style="color: #64748b;">PENDING</span>
                         @endif
@@ -308,7 +306,7 @@
                 </tr>
             @empty
                 <tr>
-                    <td colspan="10" style="padding: 12px; color: #64748b;">No examinee records found for this examination.</td>
+                    <td colspan="{{ count($skills) + 6 }}" style="padding: 12px; color: #64748b;">No examinee records found for this examination.</td>
                 </tr>
             @endforelse
         </tbody>
@@ -319,17 +317,17 @@
         <tr>
             <td>
                 <div class="sig-line"></div>
-                <div class="sig-name">Prof. Rowena Dela Cruz, MIT</div>
-                <div class="sig-title">CCIS Examination Coordinator</div>
+                <div class="sig-name">Examination Coordinator</div>
+                <div class="sig-title">{{ $exam->department?->name ?? 'Academic Assessment Unit' }}</div>
             </td>
             <td>
                 <div class="sig-line"></div>
-                <div class="sig-name">BSIT Program Chair</div>
-                <div class="sig-title">College of Computing and Information Sciences</div>
+                <div class="sig-name">Program Chair</div>
+                <div class="sig-title">{{ $exam->program?->name ?? 'Academic Program' }}</div>
             </td>
             <td>
                 <div class="sig-line"></div>
-                <div class="sig-name">Dean, CCIS Department</div>
+                <div class="sig-name">Dean</div>
                 <div class="sig-title">Saint Michael College of Caraga</div>
             </td>
         </tr>

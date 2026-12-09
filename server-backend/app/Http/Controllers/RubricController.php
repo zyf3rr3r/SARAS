@@ -28,9 +28,12 @@ class RubricController extends Controller
 
     public function index()
     {
+        $user = auth('api')->user();
+        abort_if(!$user || ProctorAccess::isStudent($user), 403, 'Academic rubrics and hidden test configurations are restricted to authorized evaluators.');
+
         $query = Rubric::with(['criteria.testCases', 'exam']);
-        if (!ProctorAccess::isAdministrator(auth('api')->user())) {
-            $query->whereIn('exam_id', ProctorAccess::rubricExamsFor(auth('api')->user())->select('id'));
+        if (!ProctorAccess::isAdministrator($user)) {
+            $query->whereIn('exam_id', ProctorAccess::rubricExamsFor($user)->select('id'));
         }
         return response()->json($query->latest()->get());
     }
@@ -115,6 +118,15 @@ class RubricController extends Controller
         );
         $this->ensureExamAllowsRubricMutation($rubric->exam);
 
+        $hasReleasedResults = Submission::where('rubric_id', $rubric->id)
+            ->whereHas('finalScore', fn ($q) => $q->where('is_released', true))
+            ->exists();
+        abort_if(
+            $hasReleasedResults,
+            422,
+            'Cannot modify a rubric version linked to officially released results. Create a new rubric version instead.'
+        );
+
         $oldValues = $rubric->only(['name', 'status', 'version', 'approved_by', 'approved_at']);
         $rubric->update(array_merge($request->only(['name']), [
             'status'      => 'draft',
@@ -167,7 +179,91 @@ class RubricController extends Controller
 
     public function templates()
     {
-        return response()->json([
+        $user = auth('api')->user();
+        abort_if(!$user || ProctorAccess::isStudent($user), 403, 'Rubric templates and hidden test cases are restricted to authorized evaluators.');
+
+        return response()->json($this->templateDefinitions());
+    }
+
+    public function fromTemplate(Request $request)
+    {
+        $validator = Validator::make($request->all(), [
+            'exam_id'     => 'required|exists:exams,id',
+            'template_id' => 'required|string',
+            'name'        => 'nullable|string|max:255',
+        ]);
+        if ($validator->fails()) {
+            return response()->json($validator->errors(), 422);
+        }
+
+        $user = auth('api')->user();
+        $exam = Exam::findOrFail($request->exam_id);
+        abort_unless(
+            $user && ProctorAccess::canEditRubrics($user, $exam),
+            403,
+            'Only assigned Proctor Evaluators or explicitly authorized Deans/Program Chairs may create rubrics from templates.'
+        );
+        $this->ensureExamAllowsRubricMutation($exam);
+
+        $template = collect($this->templateDefinitions())->firstWhere('id', (string) $request->template_id);
+        if (!$template) {
+            return response()->json(['message' => 'Selected rubric template was not found.'], 404);
+        }
+
+        return DB::transaction(function () use ($request, $user, $exam, $template) {
+            $nextVersion = ((int) Rubric::where('exam_id', $exam->id)->max('version')) + 1;
+            $rubric = Rubric::create([
+                'exam_id'    => $exam->id,
+                'name'       => trim((string) ($request->name ?: $template['name'])),
+                'created_by' => $user->id,
+                'version'    => max(1, $nextVersion),
+                'status'     => 'draft',
+            ]);
+
+            foreach ($template['criteria'] as $index => $criterionData) {
+                $testCases = $criterionData['test_cases'] ?? [];
+                $criterion = RubricCriterion::create([
+                    'rubric_id'   => $rubric->id,
+                    'skill_type'  => $template['skill_type'],
+                    'criteria'    => $criterionData['criteria'],
+                    'description' => $criterionData['description'] ?? null,
+                    'eval_type'   => $criterionData['eval_type'] ?? 'deterministic',
+                    'weight'      => $criterionData['weight'] ?? 0,
+                    'max_points'  => $criterionData['max_points'] ?? 0,
+                    'rule_config' => $criterionData['rule_config'] ?? null,
+                    'sort_order'  => $index + 1,
+                ]);
+
+                foreach ($testCases as $tc) {
+                    TestCase::create([
+                        'rubric_criterion_id' => $criterion->id,
+                        'input'               => $tc['input'] ?? '',
+                        'expected_output'     => $tc['expected_output'] ?? '',
+                        'is_hidden'           => (bool) ($tc['is_hidden'] ?? false),
+                        'points'              => (float) ($tc['points'] ?? 10.0),
+                        'description'         => $tc['description'] ?? null,
+                    ]);
+                }
+            }
+
+            AuditLog::create([
+                'user_id'       => $user->id,
+                'action'        => 'rubric_created_from_template',
+                'resource_type' => 'Rubric',
+                'resource_id'   => $rubric->id,
+                'exam_id'       => $exam->id,
+                'new_values'    => ['template_id' => $template['id'], 'version' => $rubric->version, 'status' => 'draft'],
+                'ip_address'    => $request->ip(),
+                'user_agent'    => $request->userAgent(),
+            ]);
+
+            return response()->json($rubric->load('criteria.testCases'), 201);
+        });
+    }
+
+    private function templateDefinitions(): array
+    {
+        return [
             [
                 'id'         => 'programming_comprehensive',
                 'name'       => 'Programming Practical Exam (Data Structures & OOP)',
@@ -301,7 +397,7 @@ class RubricController extends Controller
                     ]
                 ]
             ],
-        ]);
+        ];
     }
 
     public function bulkCriteria(Request $request, $id)

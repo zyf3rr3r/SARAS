@@ -6,7 +6,11 @@ import { Link } from "wouter";
 export default function NotFound() {
   const { user, isAuthenticated } = useAuth();
   const home = isAuthenticated
-    ? user?.role === "admin" ? "/admin" : user?.role === "proctor" ? "/proctor" : "/student"
+    ? ["admin", "edp"].includes(user?.role ?? "")
+      ? "/admin"
+      : ["proctor", "faculty", "dean", "program_chair"].includes(user?.role ?? "")
+        ? "/proctor"
+        : "/student"
     : "/";
 
   return (

@@ -10,6 +10,7 @@ import {
   IdCard,
   Loader2,
   LockKeyhole,
+  UserRound,
 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -19,10 +20,11 @@ interface StudentInfo {
   exam_id: number;
   student_id: string;
   student_name: string;
-  section: string;
-  room: string;
-  time_slot: string;
-  instructor: string;
+  identity_verified?: boolean;
+  section: string | null;
+  room: string | null;
+  time_slot: string | null;
+  instructor: string | null;
 }
 
 const registrationSteps = ["Find Account", "Verify Details", "Create Account"];
@@ -30,10 +32,22 @@ const registrationSteps = ["Find Account", "Verify Details", "Create Account"];
 const inputClass =
   "h-[52px] w-full rounded-xl border border-[var(--saras-input-border)] bg-white pl-11 pr-4 text-sm text-[var(--saras-text)] outline-none transition-[border-color,box-shadow] placeholder:text-slate-400 focus:border-[var(--saras-primary-bright)] focus:ring-4 focus:ring-blue-100";
 
+function extractApiError(error: unknown, fallback: string): string {
+  const data = (error as { response?: { data?: Record<string, unknown> } })?.response?.data;
+  if (!data || typeof data !== "object") return fallback;
+  if (typeof data.error === "string" && data.error.trim()) return data.error;
+  if (typeof data.message === "string" && data.message.trim()) return data.message;
+  const firstList = Object.values(data).find(
+    (value) => Array.isArray(value) && value.length > 0 && typeof value[0] === "string"
+  ) as string[] | undefined;
+  return firstList?.[0] ?? fallback;
+}
+
 export default function RegisterRedesign() {
   const [, navigate] = useLocation();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [studentId, setStudentId] = useState("");
+  const [fullName, setFullName] = useState("");
   const [studentInfo, setStudentInfo] = useState<StudentInfo | null>(null);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -42,18 +56,31 @@ export default function RegisterRedesign() {
 
   const handleLookup = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!studentId.trim() || loading) return;
+    const trimmedId = studentId.trim();
+    const trimmedName = fullName.trim();
+    if (!trimmedId || !trimmedName || loading) return;
+    if (trimmedName.includes("*")) {
+      toast.error("Enter your full name without asterisks to verify your roster record.");
+      return;
+    }
     setLoading(true);
 
     try {
-      const { data } = await authApi.lookupStudent(studentId.trim());
-      setStudentInfo(data as StudentInfo);
+      const { data } = await authApi.lookupStudent(trimmedId, trimmedName);
+      const info = data as StudentInfo;
+      if (!info.identity_verified || !info.student_name || info.student_name.includes("*")) {
+        toast.error("Your identity could not be verified against the official roster.");
+        return;
+      }
+      setStudentInfo(info);
       setStep(2);
     } catch (error: unknown) {
-      const message =
-        (error as { response?: { data?: { error?: string } } })?.response?.data
-          ?.error ?? "Student ID not found. Please contact your administrator.";
-      toast.error(message);
+      toast.error(
+        extractApiError(
+          error,
+          "Student ID and full name could not be verified. Contact your administrator."
+        )
+      );
     } finally {
       setLoading(false);
     }
@@ -61,32 +88,36 @@ export default function RegisterRedesign() {
 
   const handleRegister = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (loading) return;
+    if (loading || !studentInfo) return;
+    if (!studentInfo.identity_verified || studentInfo.student_name.includes("*")) {
+      toast.error("Please re-verify your student identity before creating an account.");
+      setStep(1);
+      return;
+    }
     if (password !== confirm) {
       toast.error("Passwords do not match.");
       return;
     }
-    if (password.length < 6) {
-      toast.error("Password must be at least 6 characters.");
+    if (password.length < 8) {
+      toast.error("Password must be at least 8 characters.");
       return;
     }
 
     setLoading(true);
     try {
       await authApi.register({
-        name: studentInfo!.student_name,
-        email: `${studentInfo!.student_id}@smccnasipit.edu.ph`,
-        student_id: studentInfo!.student_id,
+        name: fullName.trim(),
+        email: `${studentInfo.student_id}@smccnasipit.edu.ph`,
+        student_id: studentInfo.student_id,
         password,
         password_confirmation: confirm,
       });
       toast.success("Account created. Sign in with your student number.");
       navigate("/");
     } catch (error: unknown) {
-      const message =
-        (error as { response?: { data?: { message?: string } } })?.response
-          ?.data?.message ?? "Registration failed. Please try again.";
-      toast.error(message);
+      toast.error(
+        extractApiError(error, "Registration failed. Please check your details and try again.")
+      );
     } finally {
       setLoading(false);
     }
@@ -187,7 +218,7 @@ export default function RegisterRedesign() {
             id="student-id-help"
             className="mt-2 text-sm leading-relaxed text-[var(--saras-muted)] sm:text-base"
           >
-            Enter your Student ID to look up your room assignment.
+            Enter your Student ID and official full name to verify your room assignment.
           </p>
 
           <form onSubmit={handleLookup} className="mt-8 space-y-5">
@@ -216,9 +247,34 @@ export default function RegisterRedesign() {
               </div>
             </div>
 
+            <div>
+              <label
+                htmlFor="student-full-name"
+                className="mb-2 block text-sm font-semibold text-[var(--saras-text)]"
+              >
+                Full Name (as listed on the exam roster)
+              </label>
+              <div className="relative">
+                <UserRound
+                  aria-hidden="true"
+                  className="absolute left-4 top-1/2 h-[19px] w-[19px] -translate-y-1/2 text-[#7C8AA5]"
+                />
+                <input
+                  id="student-full-name"
+                  name="full_name"
+                  autoComplete="name"
+                  value={fullName}
+                  onChange={event => setFullName(event.target.value)}
+                  placeholder="e.g. Juan Dela Cruz"
+                  className={inputClass}
+                  required
+                />
+              </div>
+            </div>
+
             <button
               type="submit"
-              disabled={loading || !studentId.trim()}
+              disabled={loading || !studentId.trim() || !fullName.trim()}
               className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#2A4AA8] px-5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#1E3576] active:scale-[0.99] disabled:opacity-50"
             >
               {loading ? (
@@ -228,11 +284,11 @@ export default function RegisterRedesign() {
                     size={16}
                     className="animate-spin"
                   />
-                  <span>Looking up...</span>
+                  <span>Verifying...</span>
                 </>
               ) : (
                 <>
-                  <span>Look Up Student ID</span>
+                  <span>Verify Roster Record</span>
                   <ArrowRight aria-hidden="true" size={16} />
                 </>
               )}
@@ -265,10 +321,10 @@ export default function RegisterRedesign() {
             {[
               ["Name", studentInfo.student_name],
               ["Student ID", studentInfo.student_id],
-              ["Section", studentInfo.section],
-              ["Room", studentInfo.room],
-              ["Time Slot", studentInfo.time_slot],
-              ["Instructor", studentInfo.instructor],
+              ["Section", studentInfo.section || "Not assigned"],
+              ["Room", studentInfo.room || "Not assigned"],
+              ["Time Slot", studentInfo.time_slot || "Not scheduled"],
+              ["Proctor", studentInfo.instructor || "Assigned on exam day"],
             ].map(([label, value]) => (
               <div key={label} className="min-w-0">
                 <dt className="text-xs font-medium text-[var(--saras-muted)]">
@@ -342,10 +398,10 @@ export default function RegisterRedesign() {
                   autoComplete="new-password"
                   value={password}
                   onChange={event => setPassword(event.target.value)}
-                  placeholder="Minimum 6 characters"
+                  placeholder="Minimum 8 characters"
                   className={`${inputClass} pr-12`}
                   required
-                  minLength={6}
+                  minLength={8}
                 />
                 <button
                   type="button"
@@ -381,7 +437,7 @@ export default function RegisterRedesign() {
                   placeholder="Re-enter your password"
                   className={inputClass}
                   required
-                  minLength={6}
+                  minLength={8}
                 />
               </div>
             </div>

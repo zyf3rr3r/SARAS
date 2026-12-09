@@ -3,7 +3,14 @@
  * Manages students, Proctors, EDP personnel, Deans, and Program Chairs with granular RBAC permissions.
  */
 import AppShell from "@/components/saras/AppShell";
-import { adminApi } from "@/api/services";
+import {
+  adminApi,
+  academicStructureApi,
+  systemApi,
+  type Department,
+  type Program,
+  type UserAccessScope,
+} from "@/api/services";
 import { useState, useEffect, useRef } from "react";
 import { downloadBlob } from "@/lib/utils";
 import { toast } from "sonner";
@@ -39,6 +46,9 @@ interface UserRecord {
   email: string;
   student_id?: string | null;
   role: UserRole;
+  department_id?: number | null;
+  program_id?: number | null;
+  access_scopes?: UserAccessScope[];
   created_at: string;
 }
 
@@ -75,18 +85,91 @@ const ROLE_CONFIG: Record<UserRole, { label: string; color: string; icon: React.
   },
 };
 
+const OVERSIGHT_CAPABILITY_FIELDS = [
+  { key: "can_manage_exams", label: "Manage Examinations" },
+  { key: "can_manage_rosters", label: "Manage Student Rosters" },
+  { key: "can_manage_proctors", label: "Manage Proctor Assignments" },
+  { key: "can_manage_technical_config", label: "Manage Technical Config" },
+  { key: "can_edit_rubrics", label: "Edit Academic Rubrics" },
+  { key: "can_approve_rubrics", label: "Approve Academic Rubrics" },
+  { key: "can_modify_scores", label: "Modify Criterion Scores" },
+  { key: "can_validate_scores", label: "Validate Academic Results" },
+  { key: "can_release_results", label: "Release Official Results" },
+] as const;
+
+type OversightCapabilityKey = (typeof OVERSIGHT_CAPABILITY_FIELDS)[number]["key"];
+
 interface FormState {
   name: string;
   email: string;
   student_id?: string;
   role: UserRole;
   password: string;
+  department_id: string;
+  program_id: string;
+  capabilities: Record<OversightCapabilityKey, boolean>;
 }
 
-const EMPTY_FORM: FormState = { name: "", email: "", student_id: "", role: "student", password: "" };
+const DEFAULT_CAPABILITIES: Record<OversightCapabilityKey, boolean> = {
+  can_manage_exams: false,
+  can_manage_rosters: false,
+  can_manage_proctors: false,
+  can_manage_technical_config: false,
+  can_edit_rubrics: false,
+  can_approve_rubrics: false,
+  can_modify_scores: false,
+  can_validate_scores: false,
+  can_release_results: false,
+};
+
+const EMPTY_FORM: FormState = {
+  name: "",
+  email: "",
+  student_id: "",
+  role: "student",
+  password: "",
+  department_id: "",
+  program_id: "",
+  capabilities: { ...DEFAULT_CAPABILITIES },
+};
+
+export async function executeBulkUserImport(
+  file: File,
+  importApi: typeof adminApi.bulkImportUsers = adminApi.bulkImportUsers
+): Promise<{
+  ok: true;
+  message: string;
+  warnings: string[];
+} | {
+  ok: false;
+  error: string;
+}> {
+  if (!file.name.toLowerCase().endsWith(".csv")) {
+    return { ok: false, error: "Please upload a valid CSV file (.csv)." };
+  }
+  try {
+    const formData = new FormData();
+    formData.append("file", file);
+    const { data } = await importApi(formData);
+    return {
+      ok: true,
+      message: data.message || "User accounts imported.",
+      warnings: Array.isArray(data.warnings) ? data.warnings : [],
+    };
+  } catch (err: any) {
+    const msg =
+      err?.response?.data?.error ||
+      err?.response?.data?.message ||
+      "Bulk import failed on the server. No user accounts were created.";
+    return { ok: false, error: msg };
+  }
+}
 
 export default function AdminUsers() {
   const [users, setUsers] = useState<UserRecord[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
+  const [programs, setPrograms] = useState<Program[]>([]);
+  const [expandedAuthorityEnabled, setExpandedAuthorityEnabled] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [search, setSearch] = useState("");
@@ -103,15 +186,26 @@ export default function AdminUsers() {
   const loadUsers = () => {
     setLoading(true);
     setLoadError("");
-    adminApi
-      .getUsers()
-      .then(({ data }) => {
+    Promise.all([
+      adminApi.getUsers(),
+      academicStructureApi.get().catch(() => null),
+      systemApi.getHealth().catch(() => null),
+    ])
+      .then(([usersRes, structureRes, healthRes]) => {
+        const data = usersRes.data;
         const list = Array.isArray(data)
           ? data
           : data && Array.isArray((data as any).data)
           ? (data as any).data
           : [];
         setUsers(list);
+        if (structureRes?.data) {
+          setDepartments(Array.isArray(structureRes.data.departments) ? structureRes.data.departments : []);
+          setPrograms(Array.isArray(structureRes.data.programs) ? structureRes.data.programs : []);
+        }
+        setExpandedAuthorityEnabled(
+          Boolean(healthRes?.data?.features?.expanded_oversight_authority)
+        );
       })
       .catch(() => {
         setUsers([]);
@@ -126,18 +220,36 @@ export default function AdminUsers() {
 
   const openCreate = () => {
     setEditingUser(null);
-    setForm(EMPTY_FORM);
+    setForm({ ...EMPTY_FORM, capabilities: { ...DEFAULT_CAPABILITIES } });
     setModalOpen(true);
   };
 
   const openEdit = (u: UserRecord) => {
     setEditingUser(u);
+    const primaryScope = u.access_scopes?.[0];
+    const capabilities: Record<OversightCapabilityKey, boolean> = { ...DEFAULT_CAPABILITIES };
+    if (primaryScope) {
+      for (const field of OVERSIGHT_CAPABILITY_FIELDS) {
+        capabilities[field.key] = Boolean(primaryScope[field.key]);
+      }
+    }
     setForm({
       name: u.name,
       email: u.email,
       student_id: u.student_id || "",
       role: u.role,
       password: "",
+      department_id: primaryScope?.department_id
+        ? String(primaryScope.department_id)
+        : u.department_id
+          ? String(u.department_id)
+          : "",
+      program_id: primaryScope?.program_id
+        ? String(primaryScope.program_id)
+        : u.program_id
+          ? String(u.program_id)
+          : "",
+      capabilities,
     });
     setModalOpen(true);
   };
@@ -148,18 +260,40 @@ export default function AdminUsers() {
       toast.error("Name and email are required.");
       return;
     }
-    if (!editingUser && !form.password) {
-      toast.error("Password is required for new users.");
+    if (!editingUser && form.password.length < 8) {
+      toast.error("Password must be at least 8 characters for new accounts.");
+      return;
+    }
+    if (editingUser && form.password && form.password.length < 8) {
+      toast.error("New password must be at least 8 characters.");
       return;
     }
     setSaving(true);
     try {
+      const isOversight = form.role === "dean" || form.role === "program_chair";
+      const departmentId = form.department_id ? Number(form.department_id) : null;
+      const programId = form.program_id ? Number(form.program_id) : null;
       const payload: any = {
         name: form.name.trim(),
         email: form.email.trim(),
         role: form.role,
         student_id: form.role === "student" ? form.student_id?.trim() || null : null,
+        department_id: departmentId,
+        program_id: programId,
       };
+      if (isOversight) {
+        payload.access_scopes =
+          departmentId || programId
+            ? [
+                {
+                  department_id: departmentId,
+                  program_id: programId,
+                  scope_role: "oversight",
+                  ...form.capabilities,
+                },
+              ]
+            : [];
+      }
       if (form.password) payload.password = form.password;
 
       if (editingUser) {
@@ -172,10 +306,8 @@ export default function AdminUsers() {
       setModalOpen(false);
       loadUsers();
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ??
-        "Failed to save user account.";
-      toast.error(msg);
+      const data = (err as { response?: { data?: { message?: string; error?: string } } })?.response?.data;
+      toast.error(data?.message ?? data?.error ?? "Failed to save user account.");
     } finally {
       setSaving(false);
     }
@@ -191,11 +323,10 @@ export default function AdminUsers() {
     } catch {
       const csv = [
         "student_id,name,email,role,password",
-        '2022-01438,"Frenzel RG T. Ferrer",fferrer@smccnasipit.edu.ph,student,student123',
-        '2022-01439,"Juan Dela Cruz",jdelacruz@smccnasipit.edu.ph,student,student123',
-        ',"Prof. Rowena Dela Cruz",rdelacruz@smccnasipit.edu.ph,proctor,faculty123',
-        ',"EDP Operations",edp@smccnasipit.edu.ph,edp,admin123',
-        ',"Program Chair",chair@smccnasipit.edu.ph,program_chair,chair123',
+        'FIX-2026-001,"Synthetic Examinee One",student1.fixture@example.test,student,ReplaceWithStrongPass8!',
+        ',"Synthetic Proctor Evaluator",proctor.fixture@example.test,proctor,ReplaceWithStrongPass8!',
+        ',"Synthetic EDP Operator",edp.fixture@example.test,edp,ReplaceWithStrongPass8!',
+        ',"Synthetic Program Chair",chair.fixture@example.test,program_chair,ReplaceWithStrongPass8!',
       ].join("\r\n");
       await downloadBlob(new Blob([csv], { type: "text/csv;charset=utf-8;" }), "saras_user_accounts_template.csv");
       toast.success("CSV template downloaded.");
@@ -208,69 +339,18 @@ export default function AdminUsers() {
   const [importing, setImporting] = useState(false);
 
   const handleBulkImport = async (file: File) => {
-    if (!file.name.toLowerCase().endsWith(".csv")) {
-      toast.error("Please upload a valid CSV file (.csv).");
-      if (fileInputRef.current) fileInputRef.current.value = "";
-      return;
-    }
     setImporting(true);
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      const { data } = await adminApi.bulkImportUsers(formData);
-      toast.success(data.message || "User accounts imported.");
-      if (data.warnings && data.warnings.length > 0) {
-        toast.info(`Warnings: ${data.warnings.slice(0, 3).join("; ")}`);
+      const result = await executeBulkUserImport(file);
+      if (!result.ok) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success(result.message);
+      if (result.warnings.length > 0) {
+        toast.info(`Warnings: ${result.warnings.slice(0, 3).join("; ")}`);
       }
       loadUsers();
-    } catch (err: any) {
-      try {
-        const text = await file.text();
-        const lines = text.split(/\r?\n/).filter(line => line.trim().length > 0);
-        if (lines.length <= 1) throw new Error("Empty CSV file.");
-        const headers = lines[0].split(",").map(h => h.trim().toLowerCase().replace(/[\s-]/g, "_"));
-        const newAccounts: UserRecord[] = [];
-        for (let i = 1; i < lines.length; i++) {
-          const values = lines[i].split(",").map(v => v.trim().replace(/^["']|["']$/g, ""));
-          const row: Record<string, string> = {};
-          headers.forEach((h, idx) => { row[h] = values[idx] || ""; });
-          const name = row.name || row.fullname || "";
-          const email = row.email || "";
-          const rawRole = (row.role || "").toLowerCase();
-          const role: UserRole =
-            rawRole === "proctor" || rawRole === "faculty"
-              ? "proctor"
-              : rawRole === "edp"
-                ? "edp"
-                : rawRole === "admin"
-                  ? "admin"
-                  : rawRole === "dean"
-                    ? "dean"
-                    : rawRole === "program_chair" || rawRole === "chair"
-                      ? "program_chair"
-                      : "student";
-          const studentId = row.student_id || row.studentid || row.student_id_no || null;
-          if (name && email) {
-            newAccounts.push({
-              id: Date.now() + i,
-              name,
-              email,
-              student_id: role === "student" ? studentId : null,
-              role,
-              created_at: new Date().toISOString(),
-            });
-          }
-        }
-        if (newAccounts.length > 0) {
-          setUsers(prev => [...newAccounts, ...prev]);
-          toast.success(`Imported ${newAccounts.length} accounts from CSV.`);
-        } else {
-          throw new Error("No valid accounts found in CSV.");
-        }
-      } catch {
-        const msg = err?.response?.data?.error || err?.response?.data?.message || "Failed to import accounts CSV.";
-        toast.error(msg);
-      }
     } finally {
       setImporting(false);
       if (fileInputRef.current) fileInputRef.current.value = "";
@@ -577,6 +657,83 @@ export default function AdminUsers() {
                   </p>
                 </div>
               )}
+              {(form.role === "dean" || form.role === "program_chair") && (
+                <div className="space-y-3 rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-3.5">
+                  <div>
+                    <p className="font-bold text-[#1D2433]">Academic Unit Scope &amp; Permissions</p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-[#64748B]">
+                      {expandedAuthorityEnabled
+                        ? "Expanded oversight authority is institutionally enabled. Only explicitly checked capabilities apply within the assigned unit."
+                        : "Expanded academic authority is currently disabled at the institutional level. Checked permissions remain inactive until authorized by policy."}
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <label htmlFor="user-department-select" className="font-bold text-[#1D2433]">Department</label>
+                      <select
+                        id="user-department-select"
+                        value={form.department_id}
+                        onChange={e => setForm(f => ({ ...f, department_id: e.target.value }))}
+                        className="h-10 w-full rounded-lg border border-[#E4E7EE] bg-white px-2.5 text-xs text-[#1D2433]"
+                      >
+                        <option value="">Unassigned</option>
+                        {departments.map(d => (
+                          <option key={d.id} value={String(d.id)}>
+                            {d.code} - {d.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label htmlFor="user-program-select" className="font-bold text-[#1D2433]">Program</label>
+                      <select
+                        id="user-program-select"
+                        value={form.program_id}
+                        onChange={e => setForm(f => ({ ...f, program_id: e.target.value }))}
+                        className="h-10 w-full rounded-lg border border-[#E4E7EE] bg-white px-2.5 text-xs text-[#1D2433]"
+                      >
+                        <option value="">All Programs in Department</option>
+                        {programs
+                          .filter(p => !form.department_id || String(p.department_id) === form.department_id)
+                          .map(p => (
+                            <option key={p.id} value={String(p.id)}>
+                              {p.code} - {p.name}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <span className="block font-bold text-[#1D2433]">Granular Capabilities (default off)</span>
+                    <div className="grid grid-cols-1 gap-1.5">
+                      {OVERSIGHT_CAPABILITY_FIELDS.map(cap => (
+                        <label
+                          key={cap.key}
+                          className="flex min-h-[36px] items-center gap-2 rounded-lg border border-[#E4E7EE] bg-white px-2.5 py-1.5 text-[11px] font-medium text-[#334155] cursor-pointer"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={form.capabilities[cap.key]}
+                            onChange={e =>
+                              setForm(f => ({
+                                ...f,
+                                capabilities: {
+                                  ...f.capabilities,
+                                  [cap.key]: e.target.checked,
+                                },
+                              }))
+                            }
+                            className="h-4 w-4 accent-[#2A4AA8]"
+                          />
+                          <span>{cap.label}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
               <div className="space-y-1.5">
                 <label className="font-bold text-[#1D2433]">
                   Password {editingUser && <span className="font-normal text-[#64748B]">(leave blank to keep current)</span>}
@@ -586,8 +743,8 @@ export default function AdminUsers() {
                   value={form.password}
                   onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
                   required={!editingUser}
-                  placeholder={editingUser ? "Leave blank to keep unchanged" : "Min. 6 characters"}
-                  minLength={editingUser ? 0 : 6}
+                  placeholder={editingUser ? "Leave blank to keep unchanged" : "Min. 8 characters"}
+                  minLength={editingUser ? 0 : 8}
                   className="h-11 w-full rounded-xl border border-[#E4E7EE] px-3.5 text-xs text-[#1D2433] placeholder:text-[#94A3B8] focus:border-[#2A4AA8] focus:outline-none focus:ring-2 focus:ring-[#2A4AA8]/20 transition-colors"
                 />
               </div>

@@ -265,14 +265,14 @@ class FacultyController extends Controller
     public function submitReview(Request $request, $id, CriterionScoringService $criterionScoring)
     {
         $user = auth('api')->user();
+        $submission = Submission::with('exam', 'finalScore')->findOrFail($id);
+
         abort_unless(
-            $user && ProctorAccess::canAwardGrades($user),
+            ProctorAccess::canValidateSubmissionScores($user, $submission),
             403,
-            'Only authorized Proctor Evaluators can confirm or award academic scores. EDP personnel and oversight roles cannot independently award grades.'
+            'Only assigned Proctor Evaluators or institutionally authorized Deans/Program Chairs with validation authority can confirm academic scores.'
         );
 
-        $submission = Submission::findOrFail($id);
-        ProctorAccess::requireSubmission($user, $submission);
         $request->validate([
             'remark'              => 'nullable|string|max:2000',
             'justification'       => 'nullable|string|max:2000',
@@ -290,12 +290,17 @@ class FacultyController extends Controller
             );
         }
 
+        if ($this->payloadModifiesExistingScores($submission, $request) && !ProctorAccess::canModifySubmissionScores($user, $submission)) {
+            abort(403, 'Modifying criterion-level or total scores requires explicit score modification authority.');
+        }
+
         $finalScore = $criterionScoring->adjudicateSubmission(
             $submission,
             $request,
             (int) $user->id,
             'proctor_validation',
-            false
+            false,
+            true
         );
 
         try {
@@ -314,14 +319,14 @@ class FacultyController extends Controller
     public function updateReview(Request $request, $id, CriterionScoringService $criterionScoring)
     {
         $user = auth('api')->user();
+        $submission = Submission::with('exam', 'finalScore')->findOrFail($id);
+
         abort_unless(
-            $user && ProctorAccess::canAwardGrades($user),
+            ProctorAccess::canModifySubmissionScores($user, $submission),
             403,
-            'Only authorized Proctor Evaluators can override academic scores. EDP personnel and oversight roles cannot independently award grades.'
+            'Only assigned Proctor Evaluators or institutionally authorized Deans/Program Chairs with score modification authority can override academic scores.'
         );
 
-        $submission = Submission::findOrFail($id);
-        ProctorAccess::requireSubmission($user, $submission);
         $request->validate([
             'remark'              => 'nullable|string|max:2000',
             'justification'       => 'nullable|string|max:2000',
@@ -337,14 +342,49 @@ class FacultyController extends Controller
             'A valid proctor score between 0 and 100 is required.'
         );
 
+        $allowValidation = ProctorAccess::canValidateSubmissionScores($user, $submission);
+
         $finalScore = $criterionScoring->adjudicateSubmission(
             $submission,
             $request,
             (int) $user->id,
             'proctor_review_update',
-            true
+            true,
+            $allowValidation
         );
 
         return response()->json($finalScore);
+    }
+
+    private function payloadModifiesExistingScores(Submission $submission, Request $request): bool
+    {
+        $existingCriteria = ItemizedScores::ensureForSubmission($submission);
+        $suppliedCriteria = $request->input('criteria_scores', $request->input('criterion_scores'));
+
+        if (is_array($suppliedCriteria) && !empty($suppliedCriteria)) {
+            foreach ($suppliedCriteria as $entry) {
+                $cId = $entry['criterion_id'] ?? $entry['rubric_criterion_id'] ?? $entry['id'] ?? null;
+                $cCode = $entry['criterion_code'] ?? null;
+                $row = $existingCriteria->first(function ($r) use ($cId, $cCode) {
+                    if ($cId !== null && ((int) $r->rubric_criterion_id === (int) $cId || (int) $r->id === (int) $cId)) {
+                        return true;
+                    }
+                    return $cCode !== null && (string) $r->criterion_code === (string) $cCode;
+                });
+                $newPts = $entry['awarded_points'] ?? $entry['score'] ?? $entry['points'] ?? null;
+                if (!$row || $row->awarded_points === null || round((float) $row->awarded_points, 2) !== round((float) $newPts, 2)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        $suppliedTotal = $request->input('proctor_score', $request->input('faculty_score'));
+        if ($suppliedTotal !== null) {
+            $baseline = $submission->finalScore?->final_score ?? $submission->finalScore?->ai_score;
+            return $baseline === null || round((float) $baseline, 2) !== round((float) $suppliedTotal, 2);
+        }
+
+        return false;
     }
 }
