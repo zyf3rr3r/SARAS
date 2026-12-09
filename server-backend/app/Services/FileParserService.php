@@ -344,12 +344,12 @@ class FileParserService
                 if (stripos($content, 'session_start') !== false || stripos($content, '$_SESSION') !== false) $phpStats['has_session'] = true;
                 if (preg_match('/(mysqli|PDO|mysqli_connect|mysqli_query|->prepare|->query)/i', $content)) $phpStats['db_operations'] = true;
 
-                $output = [];
-                $returnCode = 0;
-                @exec('php -l ' . escapeshellarg($absPath) . ' 2>&1', $output, $returnCode);
-                if ($returnCode !== 0) {
+                // Pure in-memory lexical/syntax parse only — never spawn host shell commands (`php -l`).
+                try {
+                    token_get_all($content, TOKEN_PARSE);
+                } catch (\ParseError $e) {
                     $phpStats['syntax_valid'] = false;
-                    $phpStats['syntax_errors'][] = $fileName . ': ' . implode(' ', $output);
+                    $phpStats['syntax_errors'][] = $fileName . ': ' . $e->getMessage();
                 }
             } elseif ($ext === 'sql') {
                 $manifest['sql'][] = $fileName;
@@ -380,31 +380,15 @@ class FileParserService
     }
 
     /**
-     * Extract source code from a ZIP archive.
+     * Archive extraction on the host is disabled to prevent Zip Slip / decompression attacks.
+     * Official SARAS programming submissions accept single source files only.
      */
     public function extractZip(string $filePath): array
     {
-        $absolutePath = $this->resolvePath($filePath);
-        $extractPath  = dirname($absolutePath) . '/extracted_' . basename($absolutePath, '.zip');
-
-        if (!file_exists($absolutePath)) {
-            return ['error' => 'File not found', 'files' => []];
-        }
-
-        $zip = new \ZipArchive();
-        if ($zip->open($absolutePath) !== true) {
-            return ['error' => 'Failed to open ZIP file', 'files' => []];
-        }
-
-        $zip->extractTo($extractPath);
-        $zip->close();
-
-        $files = $this->listSourceFiles($extractPath);
-
         return [
-            'extracted_path' => $extractPath,
-            'files'          => $files,
-            'file_count'     => count($files),
+            'error'      => 'ZIP archive extraction is disabled under SARAS security policy.',
+            'files'      => [],
+            'file_count' => 0,
         ];
     }
 

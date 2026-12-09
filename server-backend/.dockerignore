@@ -1,0 +1,22 @@
+# Environment & secrets — never bake into Laravel container image
+.env
+.env.*
+!.env.example
+
+# Version control & local dependencies
+.git
+vendor
+node_modules
+tests
+
+# Runtime logs, caches & private student submissions
+storage/logs/*
+storage/app/private/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+*.log
+*.sqlite
+*.sqlite3
+database/*.sqlite
+database/*.sqlite3

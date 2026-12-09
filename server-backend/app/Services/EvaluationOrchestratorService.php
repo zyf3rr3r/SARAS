@@ -1549,7 +1549,20 @@ class EvaluationOrchestratorService
             } else {
                 $syn = $this->judge0->validateSyntax($sourceCode, $language);
             }
-            $syntaxPassed = (bool) ($syn['passed'] ?? false);
+            if (!empty($syn['sandbox_offline']) || !array_key_exists('passed', $syn) || $syn['passed'] === null) {
+                return [
+                    'evaluation_status' => 'ERROR',
+                    'score'             => null,
+                    'details'           => [
+                        'criterion'       => $criterion->criteria,
+                        'evidence'        => $syn['message'] ?? 'Programming execution sandbox offline; syntax could not be verified',
+                        'message'         => "{$criterion->criteria}: programming execution sandbox offline; syntax could not be verified",
+                        'sandbox_offline' => true,
+                    ],
+                ];
+            }
+
+            $syntaxPassed = (bool) $syn['passed'];
             return [
                 'evaluation_status' => $syntaxPassed ? 'MET' : 'NOT_MET',
                 'score'             => $syntaxPassed ? $maxPoints : 0.0,
@@ -1846,8 +1859,13 @@ class EvaluationOrchestratorService
         }
 
         $syn = $this->judge0->validateSyntax($sourceCode, $language);
-        $syntaxPassed = $syn['passed'] ?? false;
-        $syntaxMsg = $syn['message'] ?? 'Syntax validated';
+        if (!empty($syn['sandbox_offline']) || !array_key_exists('passed', $syn) || $syn['passed'] === null) {
+            $syntaxPassed = null;
+            $syntaxMsg = $syn['message'] ?? 'Execution sandbox offline: syntax could not be verified';
+        } else {
+            $syntaxPassed = (bool) $syn['passed'];
+            $syntaxMsg = $syn['message'] ?? 'Syntax validated';
+        }
 
         $testSuite = $this->judge0->runTestCases($sourceCode, $language, $testCases);
         $sandboxOffline = (bool) ($testSuite['sandbox_offline'] ?? false);

@@ -16,29 +16,27 @@ class Judge0ServiceLocalSyntaxTest extends TestCase
             'success' => false,
             'error'   => 'Judge0 unavailable: connection refused',
         ]);
+
         return $mock;
     }
 
-    public function test_local_syntax_check_passes_valid_python(): void
+    public function test_host_local_syntax_check_is_disabled_for_valid_python(): void
     {
         $result = (new Judge0Service())->localSyntaxCheck("x = 1\nprint(x)\n", 'python');
 
-        if (!$result['available']) {
-            $this->markTestSkipped('No local Python toolchain on this host');
-        }
-        $this->assertTrue($result['passed']);
+        $this->assertFalse($result['available']);
+        $this->assertNull($result['passed']);
+        $this->assertTrue($result['sandbox_offline']);
+        $this->assertSame('Host execution disabled', $result['status']);
     }
 
-    public function test_local_syntax_check_catches_python_syntax_errors(): void
+    public function test_host_local_syntax_check_is_disabled_for_invalid_python(): void
     {
         $result = (new Judge0Service())->localSyntaxCheck("def broken(:\n    pass\n", 'python');
 
-        if (!$result['available']) {
-            $this->markTestSkipped('No local Python toolchain on this host');
-        }
-        $this->assertFalse($result['passed']);
-        $this->assertNotSame('', $result['message']);
-        $this->assertStringContainsStringIgnoringCase('error', $result['message']);
+        $this->assertFalse($result['available']);
+        $this->assertNull($result['passed']);
+        $this->assertTrue($result['sandbox_offline']);
     }
 
     public function test_unknown_language_is_reported_unverifiable(): void
@@ -46,23 +44,23 @@ class Judge0ServiceLocalSyntaxTest extends TestCase
         $result = (new Judge0Service())->localSyntaxCheck("display 'hello'", 'cobol');
 
         $this->assertFalse($result['available']);
-        $this->assertFalse($result['passed']);
+        $this->assertNull($result['passed']);
+        $this->assertTrue($result['sandbox_offline']);
     }
 
-    public function test_validate_syntax_falls_back_to_local_check_when_offline(): void
+    public function test_validate_syntax_fails_closed_when_sandbox_offline_without_host_execution(): void
     {
         $service = $this->offlineService();
 
         $valid = $service->validateSyntax("x = 1\nprint(x)\n", 'python');
-        if (!$valid['local_check']['available']) {
-            $this->markTestSkipped('No local Python toolchain on this host');
-        }
-        $this->assertTrue($valid['passed']);
-        $this->assertSame('Local syntax check', $valid['status']);
+        $this->assertNull($valid['passed']);
+        $this->assertTrue($valid['sandbox_offline']);
+        $this->assertSame('ERROR', $valid['status']);
 
         $broken = $service->validateSyntax("def broken(:\n    pass\n", 'python');
-        $this->assertFalse($broken['passed']);
-        $this->assertStringContainsStringIgnoringCase('error', $broken['message']);
+        $this->assertNull($broken['passed']);
+        $this->assertTrue($broken['sandbox_offline']);
+        $this->assertSame('ERROR', $broken['status']);
     }
 
     public function test_offline_test_suite_never_marks_runtime_cases_as_passed(): void

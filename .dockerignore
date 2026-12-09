@@ -1,0 +1,55 @@
+# Environment & secrets — never bake into Docker build contexts
+.env
+.env.*
+!.env.example
+client/.env
+client/.env.*
+!client/.env.example
+server-backend/.env
+server-backend/.env.*
+!server-backend/.env.example
+nginx/ssl/*.key
+nginx/ssl/*.pem
+nginx/ssl/*.crt
+
+# Version control & local tooling
+.git
+.gitignore
+.github
+.agent
+.impeccable
+.docx_qa
+.manus-logs
+.pnpm-store
+anti-slop
+
+# Dependencies & build outputs
+node_modules
+**/node_modules
+dist
+build
+coverage
+server-backend/vendor
+
+# Runtime storage, logs & private submissions
+logs
+*.log
+.codex-dev.*.log
+server-backend/storage/logs/*
+server-backend/storage/app/private/*
+server-backend/storage/framework/cache/*
+server-backend/storage/framework/sessions/*
+server-backend/storage/framework/views/*
+*.sqlite
+*.sqlite3
+*.db
+
+# Research documents, diagram artifacts & local scripts
+*.docx
+*.pdf
+*.ps1
+*.py
+*.svg
+*.png
+erd-figures
+sequence-figures
