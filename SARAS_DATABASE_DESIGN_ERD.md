@@ -1,40 +1,33 @@
-# 2.8 Entity Relationship Diagram (ERD): SARAS Database Design
+# Figure 13 — Entity Relationship Diagram (ERD): SARAS Database Design
 
-> **Document Type:** Academic Research Paper / Capstone Manuscript Section 2.8  
+> **Provisional Manuscript Reference:** November 23, 2026 PDF — **Figure 13. Entity Relationship Diagram: Database Design**  
 > **System Name:** Skill-Based Automated Revalida Assessment System (SARAS)  
 > **Database Engine:** MySQL 8.0 (Laravel 11 Eloquent ORM Schema)  
-> **Figures Included:**
-> - *Figure 9. Entity Relationship Diagram: Database Design* (Institutional Manuscript Match)
-> - *Figure 10. Entity Relationship Diagram: Database Design* (Sequential Follow-up to Figures 8 & 9 Sequence Diagrams)
+> **Primary Artifacts:** [`saras-erd.png`](./saras-erd.png) | [`saras-erd.svg`](./saras-erd.svg)  
+> **Obsolete Numbering Notice:** Legacy references to *Figure 9* / *Figure 10* (`saras-erd-fig10.png`) are **obsolete** and superseded by **Figure 13** to match the 29-figure November 23 manuscript numbering.
 
 ---
 
 ## 1. Architectural Overview
 
-The SARAS Entity Relationship Diagram (ERD) defines the relational foundation supporting multi-skill automated practical revalida examinations across Saint Michael College of Caraga (SMCC). The architecture guarantees deterministic reproducibility, transparent AI advisory evaluation, itemized criterion-level scoring, and immutable proctor audit trails across five practical competency domains (**Word Processing**, **Spreadsheets**, **Programming**, **Database Engineering**, and **Full-Stack Web Development**).
+The SARAS Entity Relationship Diagram (**Figure 13**) defines the relational MySQL 8.0 foundation supporting automated practical revalida examinations at Saint Michael College of Caraga (SMCC). The schema guarantees deterministic reproducibility, fail-closed AI advisory evaluation, itemized criterion-level scoring, and append-only audit trails across the **four official manuscript competencies** (**Word Processing**, **Spreadsheet**, **Database**, and **Programming**), while preserving historical `web_development` and `attendance_status` records for backward compatibility (`SARAS_ENABLE_WEB_DEV=false`, `SARAS_ENABLE_ATTENDANCE=false`).
 
 The relational schema is structured into five cohesive functional clusters:
-1. **Identity, Role Separation & Academic Hierarchy:** Manages institutional accounts (`student`, `proctor`, `edp`, `admin`, `dean`, `program_chair`), single-session enforcement (`active_assessment_sessions`), multi-department structure (`departments`, `programs`, `courses`, `user_access_scopes`), and system-wide audit logs (`audit_logs`).
+1. **Identity, Four-Role Mapping & Academic Hierarchy:** Maps four canonical institutional account categories (`Student Examinee`, `Proctor Evaluator`, `EDP System Administrator`, `Dean / Program Chair`) across seven preserved internal role strings (`student`, `proctor`, `faculty`, `edp`, `admin`, `dean`, `program_chair`), enforces single-session JWT login (`active_assessment_sessions`, `users.active_session_id`), models multi-department hierarchy (`departments`, `programs`, `courses`), enforces conjunctive department/program scoping and granular default-`false` academic capability flags (`user_access_scopes`), and records immutable audit trails (`audit_logs`).
 2. **Revalida Cycles, Physical Lab Logistics & Examinations:** Tracks school-year Revalida cycles (`revalida_cycles`), student cycle enrollments (`student_revalida_assignments`), physical computer laboratories (`rooms`), scheduled seat and proctor allocations (`room_assignments`), and examination configurations (`exams`, `exam_skills`).
-3. **Versioned Rubric Engine & Deterministic Test Suites:** Stores version-controlled evaluation rubrics (`rubrics`) with admin approval gating (`draft`, `approved`, `legacy`), competency criteria (`rubric_criteria`), and unit/request test suites (`test_cases`).
-4. **Deliverable Ingestion & Multi-Tier Assessment Pipeline:** Coordinates student submissions (`submissions`, `submission_files`), Tier-1 deterministic checks (`deterministic_checks`), Tier-2 local LLM evidence evaluation (`ai_assessments`), itemized criterion scores (`submission_criterion_scores`), and Tier-3 authoritative final scores (`final_scores`).
+3. **Versioned Rubric Engine & Deterministic Test Suites:** Stores version-controlled evaluation rubrics (`rubrics`) with assigned Proctor / explicitly authorized oversight approval gating (`draft`, `approved`, `legacy` — EDP excluded from independent approval), competency criteria (`rubric_criteria`), and unit/request test suites (`test_cases`).
+4. **Deliverable Ingestion & Multi-Tier Assessment Pipeline:** Coordinates student submissions (`submissions`, `submission_files` with SHA-256 hashes and provisional `20 MiB` limit), Tier-1 deterministic & sandbox checks (`deterministic_checks`), Tier-2 fail-closed Ollama `Qwen3 8B` evidence evaluation (`ai_assessments`), itemized criterion scores (`submission_criterion_scores`), and Tier-3 authoritative human-validated final scores (`final_scores`).
 5. **Immutable Score Adjustment History:** Append-only criterion-level revision history (`score_adjustment_histories`) recording previous/new points, evaluator identity, mandatory justification remarks, and supporting evidence.
 
 ---
 
 ## 2. Diagram Previews & File Artifacts
 
-| Diagram Name | File Format | Resolution / Size | Primary Usage |
-| :--- | :---: | :---: | :--- |
-| **Figure 9. ERD: Database Design** | `PNG` | 3480 × 2360 (300 DPI) | **Official Thesis Manuscript Submission** |
-| **Figure 9. ERD: Database Design** | `SVG` | Scalable Vector | Lossless printing & LaTeX vector compilation |
-| **Figure 10. ERD: Database Design** | `PNG` | 3480 × 2360 (300 DPI) | Sequential figure numbering following Sequence Diagrams |
-| **Figure 10. ERD: Database Design** | `SVG` | Scalable Vector | Vector format for Figure 10 numbering |
-| **Interactive HTML Viewer** | `HTML` | Standalone browser viewer | Dual tab switcher with zoom and high-res downloads |
-
-- **Figure 9 PNG (Local Path):** `c:\Users\gabri\Downloads\SARAS PROTOTYPE\saras-erd.png`
-- **Figure 10 PNG (Local Path):** `c:\Users\gabri\Downloads\SARAS PROTOTYPE\saras-erd-fig10.png`
-- **Interactive Viewer:** `c:\Users\gabri\Downloads\SARAS PROTOTYPE\saras-erd-viewer.html`
+| Diagram Name | File Format | Primary Usage |
+| :--- | :---: | :--- |
+| **Figure 13. ERD: Database Design** | `PNG` | **Synchronized Manuscript Figure** (`saras-erd.png`) |
+| **Figure 13. ERD: Database Design** | `SVG` | Lossless scalable vector (`saras-erd.svg`) |
+| **Obsolete Legacy File (`saras-erd-fig10.png`)** | `PNG` | *Deprecated — superseded by Figure 13* |
 
 ---
 
@@ -77,17 +70,26 @@ Core identity table for all institutional actors.
 - `name` (VARCHAR 255): Full legal name.
 - `email` (VARCHAR 255, **UNIQUE**): Institutional academic email.
 - `password` (VARCHAR 255): Bcrypt hashed password string.
-- `role` (VARCHAR 50): Role identifier (`student`, `proctor`, `edp`, `admin`, `dean`, `program_chair`).
+- `role` (VARCHAR 50): Internal role identifier (`student`, `proctor`, `faculty`, `edp`, `admin`, `dean`, `program_chair`) mapped to the 4 canonical SARAS account categories.
 - `department_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Assigned department (`departments.id`).
 - `program_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Assigned degree program (`programs.id`).
 - `active_session_id` (VARCHAR 100, NULLABLE): Active JWT session SID enforcing single-session login.
 - `created_at` / `updated_at` (TIMESTAMP).
 
 #### `user_access_scopes`
-Granular oversight scope assignments for Deans, Program Chairs, and Proctors.
+Conjunctive (`AND`) department/program oversight scope assignments and granular academic capability flags for Deans, Program Chairs, and Proctors.
 - `id` (BIGINT UNSIGNED, **PK**): Scope record ID.
 - `user_id` (BIGINT UNSIGNED, **FK**): Scoped user (`users.id`).
 - `department_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Scoped department (`departments.id`).
+- `program_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Scoped program (`programs.id`).
+- `course_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Scoped course (`courses.id`).
+- `revalida_cycle_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Scoped cycle (`revalida_cycles.id`).
+- `scope_role` (VARCHAR 32): Scope classification (`oversight` / `proctor`).
+- `can_edit_rubrics` (BOOLEAN, **DEFAULT `false`**): Explicit granular authorization for rubric authoring/editing.
+- `can_approve_rubrics` (BOOLEAN, **DEFAULT `false`**): Explicit granular authorization for academic rubric approval.
+- `can_modify_scores` (BOOLEAN, **DEFAULT `false`**): Explicit granular authorization for score modification.
+- `can_validate_scores` (BOOLEAN, **DEFAULT `false`**): Explicit granular authorization for score validation.
+- `can_release_results` (BOOLEAN, **DEFAULT `false`**): Explicit granular authorization for official result release.
 - `program_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Scoped program (`programs.id`).
 - `course_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Scoped course (`courses.id`).
 - `revalida_cycle_id` (BIGINT UNSIGNED, **FK**, NULLABLE): Scoped Revalida cycle (`revalida_cycles.id`).

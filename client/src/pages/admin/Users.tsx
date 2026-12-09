@@ -44,32 +44,32 @@ interface UserRecord {
 
 const ROLE_CONFIG: Record<UserRole, { label: string; color: string; icon: React.ReactNode }> = {
   student: {
-    label: "Student",
+    label: "Student Examinee",
     color: "bg-[#2A4AA8]/10 text-[#2A4AA8]",
     icon: <GraduationCap size={13} />,
   },
   proctor: {
-    label: "Proctor",
+    label: "Proctor Evaluator",
     color: "bg-[#0A6B0A]/10 text-[#0A6B0A]",
     icon: <BookOpen size={13} />,
   },
   edp: {
-    label: "EDP Personnel",
+    label: "EDP System Administrator",
     color: "bg-amber-100 text-amber-800",
     icon: <ShieldCheck size={13} />,
   },
   admin: {
-    label: "EDP Admin",
+    label: "EDP System Administrator",
     color: "bg-amber-100 text-amber-800",
     icon: <ShieldCheck size={13} />,
   },
   dean: {
-    label: "College Dean",
+    label: "Dean / Program Chair (Dean)",
     color: "bg-[#1E3576]/10 text-[#1E3576]",
     icon: <BookOpen size={13} />,
   },
   program_chair: {
-    label: "Program Chair",
+    label: "Dean / Program Chair (Chair)",
     color: "bg-[#1E3576]/10 text-[#1E3576]",
     icon: <BookOpen size={13} />,
   },

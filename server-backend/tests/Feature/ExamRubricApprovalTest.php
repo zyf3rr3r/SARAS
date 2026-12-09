@@ -18,6 +18,12 @@ class ExamRubricApprovalTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['saras.enable_web_dev' => true]);
+    }
+
     public function test_new_year_four_exam_requires_assigned_proctor_rubric_approval_before_activation(): void
     {
         $admin = User::create([

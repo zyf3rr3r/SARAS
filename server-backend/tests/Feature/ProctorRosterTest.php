@@ -89,6 +89,7 @@ class ProctorRosterTest extends TestCase
             ->assertJsonPath('0.id', $assigned->id)
             ->assertJsonPath('0.program', 'BSIT')
             ->assertJsonPath('0.year_level', 4);
+        config(['saras.enable_attendance' => true]);
         $this->postJson("/api/proctor/room-assignments/{$assigned->id}/check-in", ['attendance_status' => 'present'])
             ->assertOk()->assertJsonPath('attendance_status', 'present');
         $this->postJson("/api/proctor/room-assignments/{$outside->id}/check-in", ['attendance_status' => 'present'])

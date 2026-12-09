@@ -135,12 +135,12 @@ const nav: Record<
 };
 
 const ROLE_LABELS: Record<Role, string> = {
-  student: "Candidate",
-  proctor: "Proctor",
-  edp: "EDP Personnel",
-  admin: "EDP Administrator",
-  dean: "College Dean",
-  program_chair: "Program Chair",
+  student: "Student Examinee",
+  proctor: "Proctor Evaluator",
+  edp: "EDP System Administrator",
+  admin: "EDP System Administrator",
+  dean: "Dean / Program Chair",
+  program_chair: "Dean / Program Chair",
 };
 
 function SidebarContent({

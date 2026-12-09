@@ -94,6 +94,29 @@ class ExamController extends Controller
 
         $cycleId = $request->revalida_cycle_id ?? \App\Models\RevalidaCycle::activeCycle()?->id;
 
+        if ($request->has('skills') && is_array($request->skills) && count($request->skills) > 0) {
+            if (!config('saras.enable_web_dev', false)) {
+                foreach ($request->skills as $skill) {
+                    $type = strtolower(trim((string) ($skill['skill_type'] ?? '')));
+                    $enabled = $skill['enabled'] ?? true;
+                    if ($type === 'web_development' && $enabled) {
+                        return response()->json([
+                            'message' => 'Web Development is disabled under the approved 4-competency SARAS scope.',
+                        ], 422);
+                    }
+                }
+            }
+        } else {
+            $ylCheck = strtolower((string) ($request->year_level ?? '4th Year'));
+            $isYear1Or2 = str_contains($ylCheck, '1') || str_contains($ylCheck, 'first') || str_contains($ylCheck, '1st')
+                || str_contains($ylCheck, '2') || str_contains($ylCheck, 'second') || str_contains($ylCheck, '2nd');
+            if (!$isYear1Or2 && !config('saras.enable_web_dev', false)) {
+                return response()->json([
+                    'message' => 'Explicit competency configuration is required for this year level when Web Development is disabled.',
+                ], 422);
+            }
+        }
+
         return DB::transaction(function () use ($request, $deadline, $userId, $cycleId, $rubricDrafts) {
             $course = $request->filled('course_id') ? Course::with('program.department')->find($request->course_id) : null;
             $program = $request->filled('program_id')

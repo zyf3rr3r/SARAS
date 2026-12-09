@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1560 700" width="1560" height="700" style="background:#FFFFFF; font-family: 'Segoe UI', Arial, sans-serif;">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 1.5 L8 5 L0 8.5 z" fill="#1E293B"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1560" height="700" fill="#FFFFFF"/>
+  <text x="780" y="48" text-anchor="middle" font-size="24" font-weight="700" fill="#0F172A">Figure 3. SARAS Input-Process-Output (IPO) Conceptual Model</text>
+  <text x="780" y="74" text-anchor="middle" font-size="13" fill="#475569">Four Official Competencies · Backend-Controlled Grading Dispatch · Fail-Closed Evaluation · Authorized Human Release</text>
+
+  <!-- INPUT -->
+  <rect x="40" y="108" width="440" height="530" rx="12" fill="#EFF6FF" stroke="#1D4ED8" stroke-width="1.8"/>
+  <rect x="40" y="108" width="440" height="46" rx="12" fill="#1D4ED8"/>
+  <text x="260" y="138" text-anchor="middle" font-size="16" font-weight="700" fill="#FFFFFF">INPUT</text>
+  <g transform="translate(64,174)" font-size="13" fill="#1E293B">
+    <text x="0" y="16" font-weight="700" fill="#1E3A8A">1. Approved Assessment Configuration</text>
+    <text x="12" y="38">• Revalida cycles, academic hierarchy &amp; exams</text>
+    <text x="12" y="58">• Proctor-approved rubric criteria (sum = 100%)</text>
+    <text x="12" y="78">• Exam deadlines &amp; enabled official competencies</text>
+
+    <text x="0" y="118" font-weight="700" fill="#1E3A8A">2. Student Practical Deliverables (&lt;= 20 MiB)</text>
+    <text x="12" y="140">• Word Processing (.docx)</text>
+    <text x="12" y="160">• Spreadsheet (.xlsx)</text>
+    <text x="12" y="180">• Database (.sql)</text>
+    <text x="12" y="200">• Programming (.py, .java, .c)</text>
+
+    <text x="0" y="240" font-weight="700" fill="#1E3A8A">3. Authorization &amp; Roster Context</text>
+    <text x="12" y="262">• Single-session JWT identity (4 canonical roles)</text>
+    <text x="12" y="282">• Room, seat &amp; Proctor roster assignments</text>
+    <text x="12" y="302">• Conjunctive department/program access scopes</text>
+    <text x="12" y="322">• Proctor review remarks &amp; release authorization</text>
+  </g>
+
+  <!-- PROCESS -->
+  <rect x="530" y="108" width="500" height="530" rx="12" fill="#F0FDF4" stroke="#047857" stroke-width="1.8"/>
+  <rect x="530" y="108" width="500" height="46" rx="12" fill="#047857"/>
+  <text x="780" y="138" text-anchor="middle" font-size="16" font-weight="700" fill="#FFFFFF">PROCESS</text>
+  <g transform="translate(554,174)" font-size="13" fill="#1E293B">
+    <rect x="0" y="0" width="452" height="72" rx="8" fill="#FFFFFF" stroke="#10B981"/>
+    <text x="14" y="24" font-weight="700" fill="#065F46">Step 1: Validation &amp; Transaction-Safe Dispatch</text>
+    <text x="14" y="44" font-size="12">Deadline, MIME, 20 MiB, OOXML zip-bomb/XXE checks,</text>
+    <text x="14" y="60" font-size="12">SHA-256 hash, lockForUpdate, afterCommit queue dispatch</text>
+
+    <rect x="0" y="88" width="452" height="72" rx="8" fill="#FFFFFF" stroke="#10B981"/>
+    <text x="14" y="112" font-weight="700" fill="#065F46">Step 2: Evidence Extraction &amp; Deterministic Checks</text>
+    <text x="14" y="132" font-size="12">Python parsers (python-docx, openpyxl, sqlparse) &amp;</text>
+    <text x="14" y="148" font-size="12">isolated Programming/Database sandbox execution</text>
+
+    <rect x="0" y="176" width="452" height="72" rx="8" fill="#FFFFFF" stroke="#7C3AED"/>
+    <text x="14" y="200" font-weight="700" fill="#5B21B6">Step 3: Provisional Fail-Closed AI Evaluation</text>
+    <text x="14" y="220" font-size="12">Ollama Qwen3 8B (Q4_K_M, temp=0) evidence rationale;</text>
+    <text x="14" y="236" font-size="12">offline/invalid output marks unresolved (0 fabricated scores)</text>
+
+    <rect x="0" y="264" width="452" height="72" rx="8" fill="#FFFFFF" stroke="#059669"/>
+    <text x="14" y="288" font-weight="700" fill="#065F46">Step 4: Human Academic Review &amp; Approval</text>
+    <text x="14" y="308" font-size="12">Proctor inspects evidence, confirms or overrides criteria</text>
+    <text x="14" y="324" font-size="12">(mandatory internal remark -&gt; ScoreAdjustmentHistory)</text>
+
+    <rect x="0" y="352" width="452" height="72" rx="8" fill="#FFFFFF" stroke="#0F172A"/>
+    <text x="14" y="376" font-weight="700" fill="#0F172A">Step 5: Official Release Gate &amp; Audit Recording</text>
+    <text x="14" y="396" font-size="12">OfficialResultService verifies all required competencies</text>
+    <text x="14" y="412" font-size="12">confirmed &amp; unresolved=0 before unlocking student PDF</text>
+  </g>
+
+  <!-- OUTPUT -->
+  <rect x="1080" y="108" width="440" height="530" rx="12" fill="#FFFBEB" stroke="#B45309" stroke-width="1.8"/>
+  <rect x="1080" y="108" width="440" height="46" rx="12" fill="#B45309"/>
+  <text x="1300" y="138" text-anchor="middle" font-size="16" font-weight="700" fill="#FFFFFF">OUTPUT</text>
+  <g transform="translate(1104,174)" font-size="13" fill="#1E293B">
+    <text x="0" y="16" font-weight="700" fill="#92400E">1. Official Assessment Results</text>
+    <text x="12" y="38">• Explicitly released composite &amp; skill scores</text>
+    <text x="12" y="58">• Itemized criterion-level score breakdowns</text>
+    <text x="12" y="78">• Diagnostic remediation feedback</text>
+
+    <text x="0" y="118" font-weight="700" fill="#92400E">2. Institutional Reports &amp; Documents</text>
+    <text x="12" y="140">• Individual Revalida Result PDF (DomPDF)</text>
+    <text x="12" y="160">• Exam Roster &amp; Door Signage PDFs</text>
+
+    <text x="0" y="200" font-weight="700" fill="#92400E">3. Governance, Analytics &amp; Audits</text>
+    <text x="12" y="222">• Department/program-scoped analytics &amp; trends</text>
+    <text x="12" y="242">• Privacy-aware released competition rankings</text>
+    <text x="12" y="262">• Append-only ScoreAdjustmentHistory trail</text>
+    <text x="12" y="282">• Scoped AuditLog records &amp; KPI counters</text>
+  </g>
+
+  <line x1="480" y1="373" x2="530" y2="373" stroke="#1E293B" stroke-width="2.5" marker-end="url(#arr)"/>
+  <line x1="1030" y1="373" x2="1080" y2="373" stroke="#1E293B" stroke-width="2.5" marker-end="url(#arr)"/>
+</svg>

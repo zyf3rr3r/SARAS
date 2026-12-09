@@ -2,8 +2,11 @@
 
 namespace App\Support;
 
+use App\Models\AuditLog;
 use App\Models\Exam;
+use App\Models\FinalScore;
 use App\Models\RoomAssignment;
+use App\Models\Rubric;
 use App\Models\Submission;
 use App\Models\User;
 use App\Models\UserAccessScope;
@@ -361,6 +364,52 @@ class ProctorAccess
         }
 
         return $query->whereRaw('1 = 0');
+    }
+
+    public static function auditLogsFor(User $user): Builder
+    {
+        if (self::isAdministrator($user)) {
+            return AuditLog::query();
+        }
+
+        if (self::isOversightRole($user)) {
+            $examIds = self::examsFor($user)->pluck('exams.id');
+            if ($examIds->isEmpty()) {
+                return AuditLog::query()->whereRaw('1 = 0');
+            }
+
+            $rubricIds = Rubric::query()->whereIn('exam_id', $examIds)->pluck('id');
+            $submissionIds = Submission::query()->whereIn('exam_id', $examIds)->pluck('id');
+            $assignmentIds = RoomAssignment::query()->whereIn('exam_id', $examIds)->pluck('id');
+            $finalScoreIds = $submissionIds->isEmpty()
+                ? collect()
+                : FinalScore::query()->whereIn('submission_id', $submissionIds)->pluck('id');
+
+            return AuditLog::query()->where(function (Builder $q) use (
+                $examIds,
+                $rubricIds,
+                $submissionIds,
+                $assignmentIds,
+                $finalScoreIds
+            ) {
+                $q->where(fn (Builder $e) => $e->where('resource_type', 'Exam')->whereIn('resource_id', $examIds));
+
+                if ($rubricIds->isNotEmpty()) {
+                    $q->orWhere(fn (Builder $r) => $r->where('resource_type', 'Rubric')->whereIn('resource_id', $rubricIds));
+                }
+                if ($submissionIds->isNotEmpty()) {
+                    $q->orWhere(fn (Builder $s) => $s->where('resource_type', 'Submission')->whereIn('resource_id', $submissionIds));
+                }
+                if ($assignmentIds->isNotEmpty()) {
+                    $q->orWhere(fn (Builder $a) => $a->where('resource_type', 'RoomAssignment')->whereIn('resource_id', $assignmentIds));
+                }
+                if ($finalScoreIds->isNotEmpty()) {
+                    $q->orWhere(fn (Builder $f) => $f->where('resource_type', 'FinalScore')->whereIn('resource_id', $finalScoreIds));
+                }
+            });
+        }
+
+        return AuditLog::query()->whereRaw('1 = 0');
     }
 
     public static function requireSubmission(User $user, Submission $submission): void

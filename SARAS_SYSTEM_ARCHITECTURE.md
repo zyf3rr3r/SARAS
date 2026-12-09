@@ -1,144 +1,104 @@
-# 2.3 System Architecture
+# Figure 2 (System Architecture) & Figure 3 (Input-Process-Output)
 ## Skill-Based Automated Revalida Assessment System (SARAS)
+**Saint Michael College of Caraga (SMCC) — College of Computing and Information Sciences (CCIS)**
 
-**Document Reference:** Section 2.3 System Architecture  
-**System:** Skill-Based Automated Revalida Assessment System (SARAS)  
-**Target Output Artifacts:**
-- High-Resolution PNG Graphic: [`saras-system-architecture.png`](./saras-system-architecture.png) (2520 × 1710 px, 300 DPI equivalent, publication-ready)
-- Scalable Vector Graphic: [`saras-system-architecture.svg`](./saras-system-architecture.svg)
-- Interactive HTML Visualizer: [`saras-architecture-viewer.html`](./saras-architecture-viewer.html)
-
----
-
-## 🖼️ Research Paper Figure
-
-![Figure 2.3: SARAS System Architecture](./saras-system-architecture.png)
-
-### Academic Figure Caption
-> **Figure 2.3. SARAS System Architecture — Skill-Based Automated Revalida Assessment System.**  
-> The diagram illustrates the end-to-end operational pipeline of SARAS: student examinees, instructors, and administrators interact with the React/Vite/TypeScript Web Application over secure HTTPS. API requests are routed to the Laravel 11 Backend Server, which coordinates file validation, submission tracking, and relational data operations with the Database and File Storage (`.docx`, `.xlsx`, `.sql`, `.py`, `.java`, `.c`). The Evaluation Service serves as the core assessment engine, executing file processing, rubric mapping, score aggregation, and qualitative feedback generation in conjunction with the external AI/LLM Inference Service. Synthesized assessment deliverables are committed back through the Backend to the Database and surfaced to examinees and faculty via dedicated Student and Instructor/Admin Dashboards.
+> **Provisional Manuscript Reference:** November 23, 2026 PDF (`frenzel-rg-t-ferrer-manuscript-college-of-computing-and-information-sciences-1.pdf`, pending final institutional confirmation of `SARAS_Route2_Manuscript_v4_Corrected.docx`).  
+> **Generated Figure Artifacts:**
+> - **Figure 2 (System Architecture):** [`saras-system-architecture.png`](./saras-system-architecture.png) | [`saras-system-architecture.svg`](./saras-system-architecture.svg)
+> - **Figure 3 (Input-Process-Output):** [`saras-ipo-diagram.png`](./saras-ipo-diagram.png) | [`saras-ipo-diagram.svg`](./saras-ipo-diagram.svg)
 
 ---
 
-## 📄 Research Paper Draft: Section 2.3 System Architecture
+## Figure 2 — SARAS System Architecture
 
-The following text is pre-formatted for direct inclusion in Chapter 2 of your Capstone Thesis or Research Paper:
+![Figure 2: SARAS System Architecture](./saras-system-architecture.png)
 
-### 2.3 Architectural Overview and Component Decomposition
+### Architectural Overview
+SARAS is a multi-tier, deterministic-first practical competency evaluation platform supporting **four canonical institutional account categories** (preserving seven internal database role strings for backward compatibility):
+1. **Student Examinee** (`student`)
+2. **Proctor Evaluator** (`proctor`, `faculty`)
+3. **EDP System Administrator** (`edp`, `admin`)
+4. **Dean / Program Chair** (`dean`, `program_chair`)
 
-The Skill-Based Automated Revalida Assessment System (SARAS) is engineered as an automated, rubric-driven, multi-tier evaluation platform designed to assess student practical competency outputs during institutional revalida examinations. SARAS ensures consistent, objective, and timely assessment by coupling deterministic file parsing with criteria-based AI/LLM evaluation.
+```mermaid
+flowchart TB
+    subgraph Users["Four Canonical Account Categories"]
+        ST["Student Examinee\n(student)"]
+        PR["Proctor Evaluator\n(proctor / faculty)"]
+        EDP["EDP System Administrator\n(edp / admin)"]
+        OV["Dean / Program Chair\n(dean / program_chair)\nDefault Read-Only; Scoped"]
+    end
 
-As delineated in **Figure 2.3**, the system architecture is partitioned into eleven cohesive functional blocks organized across three operational tiers:
+    subgraph Frontend["Presentation Tier (React 19 + TypeScript + Vite)"]
+        UI["Role-Scoped SPA\nJWT Single-Session Auth\nSubmission, Review, Rubric & Oversight Views"]
+    end
 
-#### 1. System Users
-The system serves three primary stakeholders:
-- **Student (Examinee):** Authenticates into the examination portal, reviews assigned revalida tasks, uploads practical outputs across supported file formats, submits files for grading, and inspects finalized scores and diagnostic feedback.
-- **Instructor (Evaluator):** Configures examination requirements, formulates and manages weighted grading rubrics, reviews examinee submissions and automated evaluation results, and inspects aggregated cohort scores.
-- **Administrator:** Manages user roles and credentials, provisions examination sessions, configures system-wide settings, and audits compliance reports and logs.
+    subgraph Backend["Application & Security Tier (Laravel 11 / PHP)"]
+        API["REST API + RBAC + Scope Policies\nServer-Side Deadline & 20 MiB Upload Validation\nOOXML Zip-Bomb / XXE / Macro Security"]
+        DISP["Transaction-Safe Queue Dispatch\nProcessGradingJob::dispatch()->afterCommit()\nRecoverStrandedSubmissionsCommand"]
+        REL["OfficialResultService & ResultPdfController\nExplicit Proctor Release Gate + DomPDF"]
+        AUD["Append-Only AuditLog &\nScoreAdjustmentHistory"]
+    end
 
-#### 2. Web Application (Frontend Tier)
-Developed using **React 19**, **Vite**, and **TypeScript**, the frontend layer delivers a responsive, client-side web interface accessible across standard modern web browsers over HTTPS. Core functional modules include:
-- *Authentication Interface* (secure institutional session ingress),
-- *Student Dashboard* (revalida assignments, progress telemetry, and results),
-- *Instructor/Admin Dashboard* (submission queues, rubric authoring, and analytics),
-- *Assessment Instructions Module* (task requirements and rubrics),
-- *File Submission Interface* (drag-and-drop file upload with client-side format checks),
-- *Results & Feedback Interface* (criterion-level score breakdowns and advisory remarks).
+    subgraph Storage["Data & Private Artifact Tier"]
+        DB[("MySQL 8.0 Database\nAcademic Hierarchy, Exams, Rubrics,\nSubmissions, Scores, Audits")]
+        FS[("Private Submission Storage\nSHA-256 Hashed Artifacts\n.docx, .xlsx, .sql, .py/.java/.c")]
+    end
 
-#### 3. Backend Server (API & Business Logic Tier)
-Powered by the **Laravel 11 REST API Framework**, the backend functions as the central orchestrator of SARAS. Its core responsibilities encompass:
-- Authentication and role-based access control (RBAC),
-- Assessment lifecycle management and scheduling,
-- Submission lifecycle tracking and state management,
-- File validation (MIME-type verification, magic-byte inspection, file size limits),
-- Evaluation pipeline orchestration,
-- Communication coordination with the relational database and file storage subsystems,
-- Secure dispatch and receipt of assessment payloads to and from the Evaluation Service.
+    subgraph Eval["Assessment & Evaluation Tier"]
+        PY["Python Evidence Extraction\npython-docx, openpyxl, sqlparse"]
+        DET["Deterministic Rule Engine\nObjective Criterion Scoring"]
+        SBX["Isolated Execution Sandboxes\nImplemented: ProgrammingSandboxService (saras-runner)\n& DatabaseSandboxService (eval_mariadb)\nManuscript Planned: Judge0 & MySQL Connector"]
+        AI["Ollama Local AI Service (Fail-Closed)\nConfigured: Qwen3 8B (Q4_K_M), num_ctx=8192\nProvisional Advisory Feedback Only\n(Live Inference Unverified on Dev Host)"]
+    end
 
-#### 4. File Storage Subsystem
-A dedicated, isolated file repository responsible for archiving submitted practical exam artifacts and generated evaluation reports. Supported student output formats include:
-- Word Processing (`.docx`),
-- Spreadsheets and Data Workbooks (`.xlsx`),
-- Database Scripts and Schema DDL/DML (`.sql`),
-- Multi-language Programming Source Code (`.py`, `.java`, `.c`).
-Additionally, the repository securely archives synthesized evaluation artifacts and exportable summary rating sheets.
-
-#### 5. Database Subsystem
-An authoritative relational database store managing persistent application state and relational integrity across core entities:
-- `Users` (credentials, profiles, institutional roles),
-- `Assessments` (revalida tasks, domains, schedules, quotas),
-- `Rubrics` (criteria descriptions, performance levels, point weights),
-- `Submissions` (student output references, timestamps, attempt tracking),
-- `Scores` (criterion marks, aggregate ratings),
-- `Feedback` (qualitative diagnostic remarks, recommendations),
-- `Logs` (system events and audit trails).
-
-#### 6. Evaluation Service (Core Assessment Engine)
-The Evaluation Service constitutes the core analytical engine of SARAS. Upon receiving the student files and corresponding rubric from the Backend Server, the service executes a structured four-stage evaluation pipeline:
-1. **File Processing:** Structural parsing and extraction of submitted documents, spreadsheets, SQL scripts, and source code.
-2. **Rubric-Based Evaluation:** Alignment of parsed artifacts against instructor-defined rubric criteria and performance levels.
-3. **Score Processing:** Calculation of objective point breakdowns and criteria-weighted scores.
-4. **Feedback Generation:** Synthesis of constructive qualitative feedback highlighting strengths and areas for remediation.
-
-#### 7. AI / LLM Evaluation Service
-An external inference service called strictly by the Evaluation Service. Operating under a strictly bounded evaluation context, the AI/LLM service performs:
-- Submission content analysis against rubric performance descriptions,
-- Application of evaluation criteria to student solutions,
-- Automated evaluation generation with structured score and feedback payloads.
-*Boundary Constraint:* The AI/LLM operates strictly as an advisory evaluation component invoked by the Evaluation Service and does not possess direct access to user credentials, database records, or client sessions.
-
-#### 8. Results and Reporting
-Following evaluation pipeline execution, the synthesized deliverables—comprising objective scores, detailed evaluation feedback, submission status flags, and structured reports—are returned to the Backend Server as an `Evaluation Result` payload. The backend commits these verified results into the `Database` via the `Store Results` transaction.
-
-#### 9. Student Dashboard
-Delivers the examinee-facing portal view. Examinees access finalized numerical scores, multidimensional rubric feedback, and current submission statuses directly derived from the database store.
-
-#### 10. Instructor / Admin Dashboard
-Provides authorized faculty and administrators with comprehensive oversight tools:
-- In-depth review of student submissions and automated scores,
-- Inspection of qualitative AI-generated feedback,
-- Generation of academic rating sheets and institutional performance reports,
-- Authoring and updating of assessments and evaluation rubrics.
-
-#### 11. Primary System Data Flow
-The end-to-end transactional sequence follows a strictly unidirectional, auditable pipeline:
-```
-STUDENT 
-  → WEB APPLICATION 
-  → BACKEND SERVER 
-  → FILE STORAGE / DATABASE 
-  → EVALUATION SERVICE 
-  → AI / LLM SERVICE 
-  → EVALUATION SERVICE 
-  → BACKEND SERVER 
-  → DATABASE 
-  → STUDENT / INSTRUCTOR DASHBOARD 
-  → RESULTS & FEEDBACK
+    ST & PR & EDP & OV --> UI
+    UI --> API
+    API --> DB
+    API --> FS
+    API --> DISP
+    API --> AUD
+    DISP --> PY
+    DISP --> DET
+    DET --> SBX
+    DET --> AI
+    DET & AI --> DB
+    PR --> REL
+    REL --> DB
 ```
 
+### Explicit Implementation vs. Manuscript Distinction
+- **Sandbox Execution Services:** The current codebase implements isolated Docker sandboxes via `ProgrammingSandboxService` (`saras-runner:latest`) and `DatabaseSandboxService` (`eval_mariadb`), with `Judge0Service` available as a configurable/local-syntax fallback. The November 23 manuscript describes `Judge0` and `MySQL Connector` as the planned evaluation architecture. Both are documented transparently without disguising the difference. *Note: Docker-dependent sandbox integration tests (18 tests) remain unverified while Docker Desktop is offline.*
+- **Local AI Service (`OllamaService`):** Configured for `qwen3:8b` (`Q4_K_M`, `num_ctx=8192`, `temperature=0`, `top_p=0.90`, `top_k=20`, `seed=42`, `num_predict=2048`) with environment overrides for low-VRAM development hardware. Evaluation is strictly **fail-closed**: if Ollama is offline or returns invalid JSON, no scores are fabricated and unresolved criteria require Proctor adjudication. *Note: Live Qwen3 8B inference and hardware latency remain unverified on the development host.*
+- **Official Competency Scope:** New official examinations default to the four manuscript competencies (**Word Processing**, **Spreadsheet**, **Database**, **Programming**) with `SARAS_ENABLE_WEB_DEV=false` and `SARAS_ENABLE_ATTENDANCE=false`. Historical Web Development and attendance records are preserved intact.
+
 ---
 
-## 📑 LaTeX Integration Snippet
+## Figure 3 — Input-Process-Output (IPO) Model
 
-Copy and paste the following snippet into your LaTeX document (IEEE, ACM, Springer, or Elsevier format):
+![Figure 3: SARAS Input-Process-Output Diagram](./saras-ipo-diagram.png)
 
-```latex
-\begin{figure*}[htbp]
-  \centering
-  \includegraphics[width=\textwidth]{figures/saras-system-architecture.png}
-  \caption{System architecture and operational workflow of the Skill-Based Automated Revalida Assessment System (SARAS). Student examinees submit practical assessment outputs (.docx, .xlsx, .sql, .py, .java, .c) via the React web application to the Laravel 11 backend server. The Evaluation Service orchestrates file processing and rubric mapping in conjunction with an AI/LLM evaluation service to generate objective scores and qualitative feedback, which are persisted in the database and surfaced via dedicated examinee and faculty dashboards.}
-  \label{fig:saras_architecture}
-\end{figure*}
+```mermaid
+flowchart LR
+    subgraph Input["INPUT"]
+        I1["Approved Exam & Rubric Criteria\n(4 Official Competencies)"]
+        I2["Student Deliverable Uploads\n(.docx, .xlsx, .sql, .py/.java/.c)\nProvisional Limit: 20 MiB"]
+        I3["Department/Program Scopes,\nRoom & Proctor Rosters"]
+    end
+
+    subgraph Process["PROCESS"]
+        P1["1. Server-Side Policy & File Validation\n(Deadline, MIME, SHA-256, OOXML Safety)"]
+        P2["2. Transaction-Safe Queue Dispatch\n(ProcessGradingJob afterCommit)"]
+        P3["3. Python Evidence Extraction &\nDeterministic Rule / Sandbox Checks"]
+        P4["4. Provisional Fail-Closed AI Evaluation\n(Ollama Qwen3 8B Advisory Rationale)"]
+        P5["5. Human Academic Review & Validation\n(Proctor Confirmation / Audited Override)"]
+    end
+
+    subgraph Output["OUTPUT"]
+        O1["Explicitly Released Official Results\n& Criterion-Level Breakdown"]
+        O2["Diagnostic Feedback &\nDownloadable Individual PDF Rating Sheet"]
+        O3["Department-Scoped Analytics,\nAppend-Only Score History & Audit Logs"]
+    end
+
+    I1 & I2 & I3 --> P1 --> P2 --> P3 --> P4 --> P5 --> O1 & O2 & O3
 ```
-
----
-
-## 💼 Microsoft Word / Google Docs Insertion Guide
-
-1. In Microsoft Word or Google Docs, place your cursor where Section 2.3 should appear.
-2. Click **Insert** > **Pictures** > **This Device...**
-3. Select `saras-system-architecture.png` from this directory:  
-   `c:\Users\gabri\Downloads\SARAS PROTOTYPE\saras-system-architecture.png`
-4. Set text wrapping to **In Line with Text** or **Top and Bottom**.
-5. Set the picture width to fit your page margins (6.5 inches / 16.5 cm for standard 1-inch margins).
-6. Right-click the image, select **Insert Caption...** (Label: *Figure*), and insert the caption provided above.

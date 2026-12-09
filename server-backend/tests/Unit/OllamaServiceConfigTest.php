@@ -1,0 +1,67 @@
+<?php
+
+namespace Tests\Unit;
+
+use App\Services\OllamaService;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class OllamaServiceConfigTest extends TestCase
+{
+    public function test_default_generation_payload_matches_manuscript_qwen3_8b_configuration(): void
+    {
+        Http::fake([
+            '*/api/generate' => Http::response([
+                'response' => '{"justification":"Verified.","feedback":"Good work."}',
+                'total_duration' => 1500000000,
+            ], 200),
+        ]);
+
+        $service = new OllamaService();
+        $this->assertSame('qwen3:8b', $service->selectModel());
+
+        $result = $service->generate($service->selectModel(), 'Evaluate evidence.', true);
+        $this->assertTrue($result['success']);
+        $this->assertSame('qwen3:8b', $result['model']);
+
+        Http::assertSent(function ($request) {
+            $body = $request->data();
+            return $body['model'] === 'qwen3:8b'
+                && $body['stream'] === false
+                && $body['think'] === false
+                && $body['format'] === 'json'
+                && (int) $body['options']['num_ctx'] === 8192
+                && (float) $body['options']['temperature'] === 0.0
+                && abs((float) $body['options']['top_p'] - 0.90) < 0.0001
+                && (int) $body['options']['top_k'] === 20
+                && (int) $body['options']['seed'] === 42
+                && (int) $body['options']['num_predict'] === 2048;
+        });
+    }
+
+    public function test_environment_overrides_for_development_hardware_are_respected(): void
+    {
+        config([
+            'services.ollama.model' => 'qwen3.5:4b',
+            'services.ollama.num_ctx' => 4096,
+            'services.ollama.num_predict' => 1024,
+        ]);
+
+        Http::fake([
+            '*/api/generate' => Http::response([
+                'response' => '{"justification":"Dev override ok.","feedback":"OK."}',
+            ], 200),
+        ]);
+
+        $service = new OllamaService();
+        $this->assertSame('qwen3.5:4b', $service->selectModel());
+        $service->generate($service->selectModel(), 'Dev prompt', true);
+
+        Http::assertSent(function ($request) {
+            $body = $request->data();
+            return $body['model'] === 'qwen3.5:4b'
+                && (int) $body['options']['num_ctx'] === 4096
+                && (int) $body['options']['num_predict'] === 1024;
+        });
+    }
+}

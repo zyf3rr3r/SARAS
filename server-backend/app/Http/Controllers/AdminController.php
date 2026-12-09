@@ -8,6 +8,7 @@ use App\Models\Program;
 use App\Models\User;
 use App\Models\UserAccessScope;
 use App\Models\RoomAssignment;
+use App\Support\ProctorAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -21,7 +22,9 @@ class AdminController extends Controller
      */
     public function auditLogs(Request $request)
     {
-        $query = AuditLog::with('user')->latest();
+        $user = auth('api')->user();
+        $baseQuery = ProctorAccess::auditLogsFor($user);
+        $query = (clone $baseQuery)->with('user')->latest();
 
         // Action category filter
         if ($request->filled('action')) {
@@ -55,11 +58,11 @@ class AdminController extends Controller
 
         $logs = $query->paginate(50);
 
-        // Compute summary KPIs
-        $totalEvents = AuditLog::count();
-        $submissionEvents = AuditLog::where('action', 'like', '%submission%')->count();
-        $evalEvents = AuditLog::whereIn('action', ['faculty_review', 'confirm_score', 'proctor_validation', 'proctor_review_update'])->count();
-        $exportEvents = AuditLog::where('action', 'like', '%export%')->count();
+        // Compute summary KPIs strictly from the caller's authorized scope
+        $totalEvents = (clone $baseQuery)->count();
+        $submissionEvents = (clone $baseQuery)->where('action', 'like', '%submission%')->count();
+        $evalEvents = (clone $baseQuery)->whereIn('action', ['faculty_review', 'confirm_score', 'proctor_validation', 'proctor_review_update'])->count();
+        $exportEvents = (clone $baseQuery)->where('action', 'like', '%export%')->count();
 
         return response()->json([
             'data'    => $logs->items(),
@@ -78,7 +81,11 @@ class AdminController extends Controller
 
     public function auditLog($id)
     {
-        return response()->json(AuditLog::with('user')->findOrFail($id));
+        $user = auth('api')->user();
+        $log = ProctorAccess::auditLogsFor($user)->with('user')->whereKey($id)->first();
+        abort_unless($log !== null, 403, 'You do not have access to this audit record.');
+
+        return response()->json($log);
     }
 
     public function users()

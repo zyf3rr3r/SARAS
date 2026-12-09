@@ -40,9 +40,15 @@ return [
 
     'ollama' => [
         'url'            => env('OLLAMA_URL', 'http://localhost:11434'),
-        'model'          => env('OLLAMA_MODEL', 'qwen3.5:4b'),
+        'model'          => env('OLLAMA_MODEL', 'qwen3:8b'),
+        'quantization'   => env('OLLAMA_QUANTIZATION', 'Q4_K_M'),
         'timeout'        => (int) env('OLLAMA_TIMEOUT', 120),
-        'num_ctx'        => (int) env('OLLAMA_NUM_CTX', 4096),
+        'num_ctx'        => (int) env('OLLAMA_NUM_CTX', 8192),
+        'temperature'    => (float) env('OLLAMA_TEMPERATURE', 0),
+        'top_p'          => (float) env('OLLAMA_TOP_P', 0.90),
+        'top_k'          => (int) env('OLLAMA_TOP_K', 20),
+        'seed'           => (int) env('OLLAMA_SEED', 42),
+        'num_predict'    => (int) env('OLLAMA_NUM_PREDICT', 2048),
         'prompt_version' => env('OLLAMA_PROMPT_VERSION', 'saras-eval-v1.0'),
     ],
 

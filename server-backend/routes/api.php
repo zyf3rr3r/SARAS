@@ -130,6 +130,10 @@ Route::middleware(['auth:api', 'single.session'])->group(function () {
                 'web_runner'          => $webRunnerConfigured ? 'configured' : 'proctor_review',
                 'queue_connection'    => (string) config('queue.default', 'sync'),
             ],
+            'features'  => [
+                'web_development' => (bool) config('saras.enable_web_dev', false),
+                'attendance'      => (bool) config('saras.enable_attendance', false),
+            ],
         ]);
     });
 
@@ -233,10 +237,6 @@ Route::middleware(['auth:api', 'single.session'])->group(function () {
         Route::put('admin/rooms/{id}',                           [RoomController::class, 'update']);
         Route::delete('admin/rooms/{id}',                        [RoomController::class, 'destroy']);
 
-        // Audit Logs
-        Route::get('admin/audit-logs',      [AdminController::class, 'auditLogs']);
-        Route::get('admin/audit-logs/{id}', [AdminController::class, 'auditLog']);
-
         // User Management
         Route::get('admin/users/template-csv', [AdminController::class, 'downloadTemplateCsv']);
         Route::post('admin/users/bulk-import', [AdminController::class, 'bulkImportUsers']);
@@ -244,6 +244,12 @@ Route::middleware(['auth:api', 'single.session'])->group(function () {
         Route::post('admin/users',             [AdminController::class, 'createUser']);
         Route::put('admin/users/{id}',         [AdminController::class, 'updateUser']);
         Route::delete('admin/users/{id}',      [AdminController::class, 'deleteUser']);
+    });
+
+    // ── Scoped Read-Only Audit Logs (EDP System Admin + Scoped Dean / Program Chair) ──
+    Route::middleware('role:admin,dean,program_chair')->group(function () {
+        Route::get('admin/audit-logs',      [AdminController::class, 'auditLogs']);
+        Route::get('admin/audit-logs/{id}', [AdminController::class, 'auditLog']);
     });
 
     // ── Proctor Supervised Roster ─────────────────────────────────────────

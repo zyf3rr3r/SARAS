@@ -91,7 +91,8 @@ class EvaluationOrchestratorMilestone1Test extends TestCase
         $this->assertSame('provisional', $result['submission']->status);
 
         $this->assertSame('completed', $ai->status);
-        $this->assertSame('qwen3.5:4b', $ai->model_used);
+        $this->assertSame(config('services.ollama.model'), $ai->model_used);
+        $this->assertSame('qwen3:8b', $ai->model_used);
         $this->assertSame(17500, $ai->duration_ms);
         $this->assertStringContainsString('Objectives', (string) $ai->justification);
     }

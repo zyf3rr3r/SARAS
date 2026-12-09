@@ -396,36 +396,21 @@ export default function ProctorRoster() {
                               {row.seat_number ? ` · ${row.seat_number}` : ""}
                             </td>
                             <td className="px-4 py-3">
-                              <div className="flex items-center gap-2">
-                                <select
-                                  aria-label={`Attendance status for ${row.student_name}`}
-                                  disabled={checkingInId === row.id}
-                                  value={attendance}
-                                  onChange={(e) =>
-                                    void handleCheckIn(
-                                      row,
-                                      e.target.value as "present" | "absent" | "pending"
-                                    )
-                                  }
-                                  className={`h-11 rounded-lg border px-2.5 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8] cursor-pointer ${
-                                    attendance === "present"
-                                      ? "border-[#0A6B0A]/30 bg-[#0A6B0A]/10 text-[#0A6B0A]"
-                                      : attendance === "absent"
-                                      ? "border-[#D92D20]/30 bg-[#FEE2E2]/60 text-[#D92D20]"
-                                      : "border-[#E4E7EE] bg-white text-[#475467]"
-                                  }`}
-                                >
-                                  <option value="pending">Pending</option>
-                                  <option value="present">Present</option>
-                                  <option value="absent">Absent</option>
-                                </select>
-                                {checkingInId === row.id && (
-                                  <Loader2 size={14} className="animate-spin text-[#2A4AA8]" />
+                              <span
+                                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold capitalize ${
+                                  attendance === "present"
+                                    ? "border-[#0A6B0A]/30 bg-[#0A6B0A]/10 text-[#0A6B0A]"
+                                    : attendance === "absent"
+                                    ? "border-[#D92D20]/30 bg-[#FEE2E2]/60 text-[#D92D20]"
+                                    : "border-[#E4E7EE] bg-[#F8FAFC] text-[#475467]"
+                                }`}
+                                title="Attendance recording is disabled under the approved SARAS scope"
+                              >
+                                {attendance === "present" && (
+                                  <CheckCircle2 size={13} className="text-[#0A6B0A] shrink-0" />
                                 )}
-                                {checkingInId !== row.id && attendance === "present" && (
-                                  <CheckCircle2 size={14} className="text-[#0A6B0A] shrink-0" />
-                                )}
-                              </div>
+                                {attendance === "pending" ? "Not tracked" : attendance}
+                              </span>
                             </td>
                             <td className="px-4 py-3 text-right">
                               <div className="flex items-center justify-end gap-1.5">

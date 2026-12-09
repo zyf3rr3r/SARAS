@@ -11,14 +11,24 @@ class OllamaService
     protected string $defaultModel;
     protected int $timeout;
     protected int $numCtx;
+    protected float $temperature;
+    protected float $topP;
+    protected int $topK;
+    protected int $seed;
+    protected int $numPredict;
     protected string $promptVersion;
 
     public function __construct()
     {
         $this->baseUrl = rtrim((string) config('services.ollama.url', 'http://localhost:11434'), '/');
-        $this->defaultModel = (string) config('services.ollama.model', 'qwen3.5:4b');
+        $this->defaultModel = (string) config('services.ollama.model', 'qwen3:8b');
         $this->timeout = (int) config('services.ollama.timeout', 120);
-        $this->numCtx = (int) config('services.ollama.num_ctx', 4096);
+        $this->numCtx = (int) config('services.ollama.num_ctx', 8192);
+        $this->temperature = (float) config('services.ollama.temperature', 0);
+        $this->topP = (float) config('services.ollama.top_p', 0.90);
+        $this->topK = (int) config('services.ollama.top_k', 20);
+        $this->seed = (int) config('services.ollama.seed', 42);
+        $this->numPredict = (int) config('services.ollama.num_predict', 2048);
         $this->promptVersion = (string) config('services.ollama.prompt_version', 'saras-eval-v1.0');
     }
 
@@ -46,8 +56,12 @@ class OllamaService
                 'stream'  => false,
                 'think'   => false,
                 'options' => [
-                    'temperature' => 0,
+                    'temperature' => $this->temperature,
                     'num_ctx'     => $this->numCtx,
+                    'top_p'       => $this->topP,
+                    'top_k'       => $this->topK,
+                    'seed'        => $this->seed,
+                    'num_predict' => $this->numPredict,
                 ],
             ];
 

@@ -461,7 +461,7 @@ export default function RubricConfig() {
               </p>
               <p className="mt-1 text-xs text-[#667085]">Review criteria for every assigned skill and save any changes before approval.</p>
             </div>
-            {user?.role === "admin" && selectedRubric.status !== "approved" && (
+            {user?.role === "proctor" && selectedRubric.status !== "approved" && (
               <button type="button" onClick={handleApprove} disabled={dirty || approving || saving}
                 className="inline-flex min-h-11 items-center justify-center rounded-lg bg-[#0A6B0A] px-4 text-xs font-bold text-white hover:bg-[#075407] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0A6B0A] disabled:cursor-not-allowed disabled:opacity-50">
                 {approving ? "Approving..." : dirty ? "Save changes first" : "Approve rubric"}
@@ -480,14 +480,16 @@ export default function RubricConfig() {
             <p className="text-xs text-[#64748B] max-w-md mt-1">
               Create a rubric to configure grading criteria and automated checks.
             </p>
-            <button
-              onClick={handleCreateRubric}
-              disabled={creating || !selectedExamId}
-              className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#2A4AA8] px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors"
-            >
-              {creating ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
-              <span>Create Exam Rubric</span>
-            </button>
+            {user?.role === "proctor" && (
+              <button
+                onClick={handleCreateRubric}
+                disabled={creating || !selectedExamId}
+                className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#2A4AA8] px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors"
+              >
+                {creating ? <Loader2 size={15} className="animate-spin" /> : <Plus size={15} />}
+                <span>Create Exam Rubric</span>
+              </button>
+            )}
           </div>
         )}
 

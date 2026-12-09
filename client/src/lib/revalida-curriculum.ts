@@ -67,7 +67,7 @@ export const ALL_SKILL_DOMAINS: Record<string, SkillDomainMeta> = {
     icon: Database,
     desc: "Normalized tables, keys, and SQL queries",
     accept: ".sql,.db",
-    max: "30 MB",
+    max: "20 MB",
     title: "Relational Schema & Queries",
     instruction:
       "Write 3NF CREATE TABLE scripts with primary and foreign keys, sample data, and SELECT queries.",
@@ -86,7 +86,7 @@ export const ALL_SKILL_DOMAINS: Record<string, SkillDomainMeta> = {
     icon: Code2,
     desc: "Code implementation and automated tests",
     accept: ".c,.java,.py,.zip",
-    max: "30 MB",
+    max: "20 MB",
     title: "Program Implementation",
     instruction:
       "Write a program that reads standard input and passes all automated test cases.",
@@ -105,7 +105,7 @@ export const ALL_SKILL_DOMAINS: Record<string, SkillDomainMeta> = {
     icon: Globe,
     desc: "HTML, CSS, JS, PHP, and MySQL app",
     accept: ".html,.htm,.css,.js,.php,.sql",
-    max: "50 MB total, 2 MB per file",
+    max: "20 MB total, 2 MB per file",
     title: "Web Application (HTML, CSS, JS, PHP + MySQL)",
     instruction:
       "Upload your HTML, CSS, JS, PHP, and SQL project files directly.",

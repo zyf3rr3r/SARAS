@@ -278,6 +278,12 @@ class RoomAssignmentController extends Controller
 
     public function checkIn(Request $request, $id)
     {
+        abort_unless(
+            (bool) config('saras.enable_attendance', false),
+            403,
+            'Attendance recording is disabled under the approved SARAS scope.'
+        );
+
         $assignment = RoomAssignment::findOrFail($id);
         $assignment->update([
             'attendance_status' => $request->input('attendance_status', 'present'),
@@ -288,6 +294,12 @@ class RoomAssignmentController extends Controller
 
     public function proctorCheckIn(Request $request, $id)
     {
+        abort_unless(
+            (bool) config('saras.enable_attendance', false),
+            403,
+            'Attendance recording is disabled under the approved SARAS scope.'
+        );
+
         $assignment = RoomAssignment::findOrFail($id);
         abort_unless(ProctorAccess::canAccessAssignment(auth('api')->user(), $assignment), 403, 'This student is outside your assigned roster.');
         $data = $request->validate([

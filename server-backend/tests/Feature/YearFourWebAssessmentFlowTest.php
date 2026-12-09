@@ -24,6 +24,12 @@ class YearFourWebAssessmentFlowTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['saras.enable_web_dev' => true]);
+    }
+
     public function test_year_four_web_and_spreadsheet_assessment_reaches_explicit_release(): void
     {
         Storage::fake('local');
