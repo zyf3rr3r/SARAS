@@ -22,7 +22,7 @@ class OllamaService
     {
         $this->baseUrl = rtrim((string) config('services.ollama.url', 'http://localhost:11434'), '/');
         $this->defaultModel = (string) config('services.ollama.model', 'qwen3:8b');
-        $this->timeout = (int) config('services.ollama.timeout', 120);
+        $this->timeout = max(1, min(180, (int) config('services.ollama.timeout', 180)));
         $this->numCtx = (int) config('services.ollama.num_ctx', 8192);
         $this->temperature = (float) config('services.ollama.temperature', 0);
         $this->topP = (float) config('services.ollama.top_p', 0.90);
@@ -93,7 +93,7 @@ class OllamaService
                 ];
             }
 
-            Log::error('Ollama API error', ['status' => $response->status(), 'body' => $response->body()]);
+            Log::error('Ollama API error', ['status' => $response->status()]);
             return [
                 'success'        => false,
                 'status'         => 'failed',
@@ -104,11 +104,11 @@ class OllamaService
             ];
         } catch (\Throwable $e) {
             $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
-            Log::error('Ollama connection failed', ['error' => $e->getMessage()]);
+            Log::error('Ollama connection failed', ['exception' => $e::class]);
             return [
                 'success'        => false,
                 'status'         => 'unavailable',
-                'error'          => 'Ollama unavailable: ' . $e->getMessage(),
+                'error'          => 'Ollama request could not be completed.',
                 'model'          => $model,
                 'duration_ms'    => $elapsedMs,
                 'prompt_version' => $this->promptVersion,
