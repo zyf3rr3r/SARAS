@@ -46,7 +46,7 @@ class ScopeFeatureFlagsTest extends TestCase
                 ],
             ])
             ->assertStatus(422)
-            ->assertJsonFragment(['message' => 'Web Development is disabled under the approved 4-competency SARAS scope.']);
+            ->assertJsonValidationErrors('skills.0.skill_type');
 
         // 4th Year exam without explicit skills refuses to guess a competency combination
         $this->actingAs($admin, 'api')
@@ -74,7 +74,7 @@ class ScopeFeatureFlagsTest extends TestCase
             ->assertCreated();
     }
 
-    public function test_historical_web_dev_exam_can_be_edited_processed_and_evaluated_when_flag_is_false(): void
+    public function test_historical_web_dev_exam_is_read_only_and_excluded_from_current_results(): void
     {
         $this->assertFalse((bool) config('saras.enable_web_dev'));
 
@@ -107,8 +107,8 @@ class ScopeFeatureFlagsTest extends TestCase
         // Editing unrelated fields on a historical exam containing web_development must succeed
         $this->actingAs($admin, 'api')
             ->putJson("/api/exams/{$exam->id}", ['name' => 'Historical Web Dev Exam (Renamed)'])
-            ->assertOk()
-            ->assertJsonPath('name', 'Historical Web Dev Exam (Renamed)');
+            ->assertUnprocessable();
+        $this->assertSame('Historical Web Dev Exam', $exam->fresh()->name);
 
         StudentRevalidaAssignment::create([
             'student_id' => $student->id, 'revalida_cycle_id' => $cycle->id, 'status' => 'assigned',
@@ -144,9 +144,11 @@ class ScopeFeatureFlagsTest extends TestCase
 
         // OfficialResultService preserves historical completion requirements and released status
         $evaluation = app(OfficialResultService::class)->evaluate($student, $cycle, $exam);
-        $this->assertTrue($evaluation['is_released']);
-        $this->assertSame(['web_development'], $evaluation['required_competencies']);
-        $this->assertEmpty($evaluation['blockers']);
+        $this->assertFalse($evaluation['is_released']);
+        $this->assertSame([], $evaluation['required_competencies']);
+        $this->assertContains('unsupported_competency', $evaluation['blockers']->pluck('code'));
+        $this->assertTrue((bool) $submission->finalScore->is_released);
+        $this->actingAs($proctor, 'api')->getJson("/api/submissions/{$submission->id}")->assertOk();
     }
 
     public function test_attendance_check_in_mutations_are_disabled_by_default_while_rosters_remain_active(): void

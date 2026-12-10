@@ -29,9 +29,16 @@ class EvaluationOrchestratorMilestone1Test extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['saras.allow_legacy_review_fixture' => true]);
+    }
+
     public function test_deterministic_criteria_calculate_authoritative_raw_and_percentage_scores_without_llm_math(): void
     {
         Storage::fake('local');
+        config(['saras.allow_synthetic_ai_inference' => true]);
         Http::fake([
             '*/api/generate' => Http::response([
                 'response'       => json_encode([
@@ -100,6 +107,7 @@ class EvaluationOrchestratorMilestone1Test extends TestCase
     public function test_ollama_unavailability_preserves_deterministic_scores_and_never_fabricates_heuristic_grades(): void
     {
         Storage::fake('local');
+        config(['saras.allow_synthetic_ai_inference' => true]);
         Http::fake([
             '*/api/generate' => Http::response(['error' => 'Service unavailable'], 503),
         ]);
@@ -156,6 +164,7 @@ class EvaluationOrchestratorMilestone1Test extends TestCase
     public function test_hybrid_and_ai_criteria_enforce_strict_bounds_and_never_alter_deterministic_criteria(): void
     {
         Storage::fake('local');
+        config(['saras.allow_synthetic_ai_inference' => true]);
         Http::fake([
             '*/api/generate' => Http::response([
                 'response' => json_encode([
@@ -241,6 +250,7 @@ class EvaluationOrchestratorMilestone1Test extends TestCase
     public function test_unresolved_criteria_prevent_premature_confirmation_and_release_until_proctor_adjudicates(): void
     {
         Storage::fake('local');
+        config(['saras.allow_synthetic_ai_inference' => true]);
         Http::fake([
             '*/api/generate' => Http::response(['error' => 'Offline'], 503),
         ]);

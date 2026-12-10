@@ -8,6 +8,7 @@ use App\Models\ScoreAdjustmentHistory;
 use App\Models\Submission;
 use App\Services\CriterionScoringService;
 use App\Support\ItemizedScores;
+use App\Support\AcademicRevision;
 use App\Support\ProctorAccess;
 use Illuminate\Http\Request;
 
@@ -78,6 +79,7 @@ class FacultyController extends Controller
         $payload = $submission->toArray();
         $payload['itemized_scoring'] = $itemized;
         $payload['criterion_scores'] = $itemized['criteria'];
+        $payload['review_revision'] = AcademicRevision::current($submission);
 
         return response()->json($payload);
     }
@@ -299,8 +301,7 @@ class FacultyController extends Controller
             $request,
             (int) $user->id,
             'proctor_validation',
-            false,
-            true
+            false
         );
 
         try {
@@ -342,15 +343,12 @@ class FacultyController extends Controller
             'A valid proctor score between 0 and 100 is required.'
         );
 
-        $allowValidation = ProctorAccess::canValidateSubmissionScores($user, $submission);
-
         $finalScore = $criterionScoring->adjudicateSubmission(
             $submission,
             $request,
             (int) $user->id,
             'proctor_review_update',
-            true,
-            $allowValidation
+            true
         );
 
         return response()->json($finalScore);
@@ -358,7 +356,7 @@ class FacultyController extends Controller
 
     private function payloadModifiesExistingScores(Submission $submission, Request $request): bool
     {
-        $existingCriteria = ItemizedScores::ensureForSubmission($submission);
+        $existingCriteria = $submission->criterionScores()->get();
         $suppliedCriteria = $request->input('criteria_scores', $request->input('criterion_scores'));
 
         if (is_array($suppliedCriteria) && !empty($suppliedCriteria)) {

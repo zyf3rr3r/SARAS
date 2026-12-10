@@ -5,7 +5,10 @@ namespace App\Console\Commands;
 use App\Jobs\ProcessGradingJob;
 use App\Models\AuditLog;
 use App\Models\Submission;
+use App\Support\AssessmentState;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class RecoverStrandedSubmissionsCommand extends Command
@@ -16,7 +19,8 @@ class RecoverStrandedSubmissionsCommand extends Command
 
     public function handle(): int
     {
-        $minutes = max(1, (int) $this->option('minutes'));
+        $retryAfter = (int) config('queue.connections.' . config('queue.default') . '.retry_after', 330);
+        $minutes = max((int) ceil(($retryAfter + 30) / 60), (int) $this->option('minutes'));
         $cutoff = now()->subMinutes($minutes);
 
         $stranded = Submission::with('finalScore')
@@ -32,24 +36,49 @@ class RecoverStrandedSubmissionsCommand extends Command
         $recovered = 0;
 
         foreach ($stranded as $submission) {
-            if ($submission->finalScore && in_array($submission->finalScore->status, ['confirmed', 'overridden'], true)) {
+            $lock = Cache::lock("grading_lock_submission_{$submission->id}", 310);
+            if (!$lock->get()) {
                 continue;
             }
 
             try {
-                $submission->update(['status' => 'queued']);
+                $claimed = DB::transaction(function () use ($submission, $cutoff) {
+                    $current = Submission::with('finalScore')->whereKey($submission->id)->lockForUpdate()->firstOrFail();
+                    if (!AssessmentState::mayReprocess($current)
+                        || ($current->status !== 'grading_failed' && !($current->status === 'queued' && $current->updated_at <= $cutoff))) {
+                        return false;
+                    }
+                    $priorAttempts = AuditLog::where('resource_type', 'Submission')->where('resource_id', $current->id)
+                        ->where('action', 'recover_stranded_submission')->count();
+                    if ($priorAttempts >= 3 || !$current->files()->exists()) {
+                        return false;
+                    }
+                    $oldStatus = $current->status;
+                    $current->status = 'queued';
+                    $current->updated_at = now();
+                    $current->save();
+                    AuditLog::create([
+                        'user_id' => $current->student_id,
+                        'action' => 'recover_stranded_submission',
+                        'resource_type' => 'Submission',
+                        'resource_id' => $current->id,
+                        'old_values' => ['status' => $oldStatus],
+                        'new_values' => ['status' => 'queued', 'recovery_attempt' => $priorAttempts + 1],
+                    ]);
+                    return true;
+                });
+            } finally {
+                $lock->release();
+            }
+            if (!$claimed) {
+                continue;
+            }
+            try {
                 ProcessGradingJob::dispatch((int) $submission->id);
-                AuditLog::create([
-                    'user_id'       => $submission->student_id,
-                    'action'        => 'recover_stranded_submission',
-                    'resource_type' => 'Submission',
-                    'resource_id'   => $submission->id,
-                    'remark'        => "Recovered stranded submission (threshold: {$minutes}m).",
-                ]);
                 $recovered++;
             } catch (\Throwable $e) {
                 Log::error("RecoverStrandedSubmissionsCommand: Failed to recover submission {$submission->id}: " . $e->getMessage());
-                $submission->update(['status' => 'grading_failed']);
+                Submission::whereKey($submission->id)->where('status', 'queued')->update(['status' => 'grading_failed']);
             }
         }
 

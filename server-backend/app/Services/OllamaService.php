@@ -47,6 +47,10 @@ class OllamaService
      */
     public function generate(string $model, string $prompt, bool $jsonFormat = true): array
     {
+        if (!app()->environment('testing') || config('saras.allow_synthetic_ai_inference') !== true) {
+            return ['success' => false, 'status' => 'unavailable', 'error' => 'AI evaluation is disabled.'];
+        }
+
         $startedAt = microtime(true);
 
         try {

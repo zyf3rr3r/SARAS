@@ -2,6 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\AssessmentScope;
+use Illuminate\Validation\Rule;
+
 use App\Models\AuditLog;
 use App\Models\Course;
 use App\Models\Department;
@@ -69,6 +72,9 @@ class ExamController extends Controller
             'date'                  => 'nullable|date',
             'deadline'              => 'nullable|date',
             'status'                => 'nullable|in:draft,active,closed,archived',
+            'skills'                => 'sometimes|array',
+            'skills.*.skill_type'   => ['required', 'distinct', Rule::in(AssessmentScope::mutableCompetencies())],
+            'skills.*.enabled'      => 'sometimes|boolean',
         ]);
 
         if ($validator->fails()) {
@@ -94,19 +100,7 @@ class ExamController extends Controller
 
         $cycleId = $request->revalida_cycle_id ?? \App\Models\RevalidaCycle::activeCycle()?->id;
 
-        if ($request->has('skills') && is_array($request->skills) && count($request->skills) > 0) {
-            if (!config('saras.enable_web_dev', false)) {
-                foreach ($request->skills as $skill) {
-                    $type = strtolower(trim((string) ($skill['skill_type'] ?? '')));
-                    $enabled = $skill['enabled'] ?? true;
-                    if ($type === 'web_development' && $enabled) {
-                        return response()->json([
-                            'message' => 'Web Development is disabled under the approved 4-competency SARAS scope.',
-                        ], 422);
-                    }
-                }
-            }
-        } else {
+        if (empty($request->skills)) {
             $ylCheck = strtolower((string) ($request->year_level ?? '4th Year'));
             $isYear1Or2 = str_contains($ylCheck, '1') || str_contains($ylCheck, 'first') || str_contains($ylCheck, '1st')
                 || str_contains($ylCheck, '2') || str_contains($ylCheck, 'second') || str_contains($ylCheck, '2nd');
@@ -278,6 +272,8 @@ class ExamController extends Controller
     {
         $exam = Exam::findOrFail($id);
         ProctorAccess::requireExam(auth('api')->user(), $exam);
+        AssessmentScope::requireMutableExam($exam);
+        $request->validate(['skills' => 'prohibited']);
         $oldValues = $exam->only(['name', 'code', 'department_id', 'program_id', 'course_id', 'year_level', 'semester', 'track', 'date', 'deadline']);
         $updates = $request->only([
             'name',
@@ -405,6 +401,8 @@ class ExamController extends Controller
     {
         $exam = Exam::findOrFail($id);
         ProctorAccess::requireExam(auth('api')->user(), $exam);
+        AssessmentScope::requireMutableExam($exam);
+        abort_if($exam->submissions()->exists(), 422, 'An examination with submissions cannot be deleted.');
         $snapshot = $exam->only(['id', 'name', 'code', 'status', 'department_id', 'program_id']);
         $exam->delete();
 
@@ -426,8 +424,15 @@ class ExamController extends Controller
 
     public function activate(Request $request, $id)
     {
-        $exam = Exam::findOrFail($id);
+        return DB::transaction(fn () => $this->activateLockedExam($request, $id));
+    }
+
+    private function activateLockedExam(Request $request, $id)
+    {
+        $exam = Exam::whereKey($id)->lockForUpdate()->firstOrFail();
         ProctorAccess::requireExam(auth('api')->user(), $exam);
+        AssessmentScope::requireMutableExam($exam);
+        abort_if(in_array($exam->status, ['closed', 'archived'], true), 409, 'A closed examination cannot be reopened.');
         $requiredSkills = $exam->skills()->where('enabled', true)->pluck('skill_type')->unique();
         if ($requiredSkills->isEmpty()) {
             return response()->json(['message' => 'Add at least one enabled skill before activating this exam.'], 422);
@@ -469,6 +474,7 @@ class ExamController extends Controller
     {
         $exam = Exam::findOrFail($id);
         ProctorAccess::requireExam(auth('api')->user(), $exam);
+        AssessmentScope::requireMutableExam($exam);
         $oldStatus = $exam->status;
         $exam->update(['status' => 'closed']);
 

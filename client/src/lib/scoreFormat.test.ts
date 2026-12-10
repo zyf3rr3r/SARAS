@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatPoints, isPassing, maxPointsOf, toPercentage } from "./scoreFormat";
+import { formatPoints, maxPointsOf, toPercentage } from "./scoreFormat";
 
 describe("scoreFormat", () => {
   it("keeps the rubric maximum instead of assuming 100", () => {
@@ -7,10 +7,10 @@ describe("scoreFormat", () => {
     expect(maxPointsOf({ max_points: "40" })).toBe(40);
   });
 
-  it("falls back to a 0-100 scale only for legacy records", () => {
-    expect(maxPointsOf(null)).toBe(100);
-    expect(maxPointsOf({ max_points: null })).toBe(100);
-    expect(maxPointsOf({ max_points: 0 })).toBe(100);
+  it("leaves the maximum unavailable when it is missing or invalid", () => {
+    expect(maxPointsOf(null)).toBeNull();
+    expect(maxPointsOf({ max_points: null })).toBeNull();
+    expect(maxPointsOf({ max_points: 0 })).toBeNull();
   });
 
   it("normalizes the reference results to percentages", () => {
@@ -19,10 +19,10 @@ describe("scoreFormat", () => {
     expect(toPercentage(30, 40)).toBe(75);
   });
 
-  it("classifies PASS/RETAKE on the percentage with an inclusive 75% boundary", () => {
-    expect(isPassing(toPercentage(14, 20))).toBe(false);
-    expect(isPassing(toPercentage(15, 20))).toBe(true);
-    expect(isPassing(toPercentage(74.9, 100))).toBe(false);
+  it("formats scores at, above, and below 75 percent as ordinary points", () => {
+    expect(formatPoints(14, 20)).toBe("14.0 / 20");
+    expect(formatPoints(15, 20)).toBe("15.0 / 20");
+    expect(formatPoints(16, 20)).toBe("16.0 / 20");
   });
 
   it("formats raw points over the real maximum", () => {

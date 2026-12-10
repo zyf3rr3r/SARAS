@@ -62,6 +62,10 @@ class WebProjectRuntimeService
 
     public function run(array $filePaths, array $tests): array
     {
+        if (!app()->environment('testing') || config('saras.allow_synthetic_sandbox_execution') !== true) {
+            return ['available' => false, 'error' => 'Web Development runtime execution is disabled.'];
+        }
+
         $error = self::validateTests($tests);
         if ($error !== null) {
             return ['available' => false, 'error' => $error];

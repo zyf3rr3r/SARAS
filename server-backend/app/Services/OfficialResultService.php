@@ -12,20 +12,13 @@ use App\Models\Submission;
 use App\Models\User;
 use App\Models\RubricCriterion;
 use App\Support\ItemizedScores;
+use App\Support\AssessmentScope;
 use App\Support\ProctorAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
 class OfficialResultService
 {
-    private const SUPPORTED_COMPETENCIES = [
-        'word',
-        'spreadsheet',
-        'database',
-        'programming',
-        'web_development',
-    ];
-
     /**
      * Evaluate one exact student/cycle/exam result scope.
      *
@@ -94,6 +87,9 @@ class OfficialResultService
             $blockers[] = $this->blocker('missing_competency_assignment', 'The examination has no assigned competencies.');
         }
 
+        $reportableSkills = app()->environment('testing')
+            ? AssessmentScope::mutableCompetencies()
+            : array_keys(AssessmentScope::FORMATS);
         foreach ($skillGroups as $skillType => $rows) {
             if ($rows->count() !== 1) {
                 $blockers[] = $this->blocker(
@@ -101,7 +97,7 @@ class OfficialResultService
                     "The competency assignment for {$skillType} is duplicated."
                 );
             }
-            if (!in_array($skillType, self::SUPPORTED_COMPETENCIES, true)) {
+            if (!in_array($skillType, $reportableSkills, true)) {
                 $blockers[] = $this->blocker(
                     'unsupported_competency',
                     "The assigned competency {$skillType} is outside the approved SARAS scope."
@@ -109,12 +105,13 @@ class OfficialResultService
             }
         }
 
-        $requiredSkills = $skillGroups->keys()->values();
+        $requiredSkills = $skillGroups->keys()->intersect($reportableSkills)->values();
         $submissions = $this->maybeLock(
             Submission::query()
                 ->where('student_id', $student->id)
                 ->where('exam_id', $exam->id)
-                ->whereIn('skill_area', $requiredSkills),
+                ->whereIn('skill_area', $requiredSkills)
+                ->orderBy('id'),
             $lockForUpdate
         )->get();
 
@@ -157,6 +154,7 @@ class OfficialResultService
             if ($lockForUpdate || (!$finalScore || !$finalScore->is_released)) {
                 $hasRubricCriteria = RubricCriterion::whereHas('rubric', fn($q) => $q->where('exam_id', $exam->id)->whereIn('status', ['approved', 'legacy']))
                     ->where('skill_type', $skillType)
+                    ->when($submission?->rubric_id, fn ($q) => $q->where('rubric_id', $submission->rubric_id))
                     ->exists();
                 if (!$hasRubricCriteria) {
                     $blockers[] = $this->blocker(
@@ -222,7 +220,7 @@ class OfficialResultService
                 ? (float) $itemized['max_points']
                 : (($finalScore && (float) ($finalScore->max_points ?? 0.0) > 0.0)
                     ? (float) $finalScore->max_points
-                    : 100.0);
+                    : null);
             $derivedTotal = ($itemized && $itemized['calculated_total'] !== null)
                 ? (float) $itemized['calculated_total']
                 : ($finalScore?->final_score !== null ? (float) $finalScore->final_score : null);

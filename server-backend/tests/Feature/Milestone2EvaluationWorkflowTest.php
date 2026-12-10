@@ -30,6 +30,12 @@ class Milestone2EvaluationWorkflowTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['saras.allow_legacy_review_fixture' => true]);
+    }
+
     private array $tempFiles = [];
 
     protected function tearDown(): void
@@ -45,6 +51,7 @@ class Milestone2EvaluationWorkflowTest extends TestCase
         Storage::fake('local');
         Config::set('queue.default', 'database');
 
+        config(['saras.allow_synthetic_ai_inference' => true]);
         Http::fake([
             '*/api/generate' => Http::response(['error' => 'Ollama offline'], 503),
         ]);
@@ -54,6 +61,7 @@ class Milestone2EvaluationWorkflowTest extends TestCase
         $uploaded = new UploadedFile($fixturePath, 'SARAS_Test07_Complete.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', null, true);
 
         $uploadResp = $this->actingAs($scope['student'], 'api')->post('/api/submissions', [
+            'session_token' => $this->fixtureSessionToken($scope['student'], $scope['exam']->id),
             'exam_id'    => $scope['exam']->id,
             'skill_area' => 'word',
             'file'       => $uploaded,
@@ -108,6 +116,7 @@ class Milestone2EvaluationWorkflowTest extends TestCase
         $docxUpload = new UploadedFile($docxPath, 'report.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', null, true);
 
         $resp = $this->actingAs($scope['student'], 'api')->post('/api/submissions', [
+            'session_token' => $this->fixtureSessionToken($scope['student'], $scope['exam']->id),
             'exam_id'    => $scope['exam']->id,
             'skill_area' => 'word',
             'file'       => $docxUpload,
@@ -119,6 +128,7 @@ class Milestone2EvaluationWorkflowTest extends TestCase
         // 2. Deprecated web_development competency is rejected for new submissions
         $htmlUpload = UploadedFile::fake()->createWithContent('index.html', '<html><body>Hello</body></html>');
         $this->actingAs($scope['student'], 'api')->post('/api/submissions', [
+            'session_token' => $this->fixtureSessionToken($scope['student'], $scope['exam']->id),
             'exam_id'    => $scope['exam']->id,
             'skill_area' => 'web_development',
             'file'       => $htmlUpload,
@@ -127,6 +137,7 @@ class Milestone2EvaluationWorkflowTest extends TestCase
         // 3. Legacy .csv and .xls formats are rejected for spreadsheet
         $csvUpload = UploadedFile::fake()->createWithContent('sheet.csv', "Item,Qty\nKeyboard,3\n");
         $this->actingAs($scope['student'], 'api')->post('/api/submissions', [
+            'session_token' => $this->fixtureSessionToken($scope['student'], $scope['exam']->id),
             'exam_id'    => $scope['exam']->id,
             'skill_area' => 'spreadsheet',
             'file'       => $csvUpload,
@@ -135,6 +146,7 @@ class Milestone2EvaluationWorkflowTest extends TestCase
         // 4. Corrupt non-ZIP disguised as .docx is rejected
         $fakeDocx = UploadedFile::fake()->createWithContent('fake.docx', 'not a real zip archive');
         $this->actingAs($scope['student'], 'api')->post('/api/submissions', [
+            'session_token' => $this->fixtureSessionToken($scope['student'], $scope['exam']->id),
             'exam_id'    => $scope['exam']->id,
             'skill_area' => 'word',
             'file'       => $fakeDocx,
@@ -148,6 +160,7 @@ class Milestone2EvaluationWorkflowTest extends TestCase
         ]);
         $macroUpload = new UploadedFile($macroDocxPath, 'macro.docx', 'application/octet-stream', null, true);
         $this->actingAs($scope['student'], 'api')->post('/api/submissions', [
+            'session_token' => $this->fixtureSessionToken($scope['student'], $scope['exam']->id),
             'exam_id'    => $scope['exam']->id,
             'skill_area' => 'word',
             'file'       => $macroUpload,
@@ -156,6 +169,7 @@ class Milestone2EvaluationWorkflowTest extends TestCase
         // 6. Disguised ZIP archive uploaded as .py is rejected
         $disguisedPy = new UploadedFile($docxPath, 'exploit.py', 'text/x-python', null, true);
         $this->actingAs($scope['student'], 'api')->post('/api/submissions', [
+            'session_token' => $this->fixtureSessionToken($scope['student'], $scope['exam']->id),
             'exam_id'    => $scope['exam']->id,
             'skill_area' => 'programming',
             'file'       => $disguisedPy,
@@ -165,6 +179,7 @@ class Milestone2EvaluationWorkflowTest extends TestCase
         $py1 = UploadedFile::fake()->createWithContent('one.py', "print(1)\n");
         $py2 = UploadedFile::fake()->createWithContent('two.py', "print(2)\n");
         $this->actingAs($scope['student'], 'api')->post('/api/submissions', [
+            'session_token' => $this->fixtureSessionToken($scope['student'], $scope['exam']->id),
             'exam_id'    => $scope['exam']->id,
             'skill_area' => 'programming',
             'files'      => [$py1, $py2],
@@ -174,6 +189,7 @@ class Milestone2EvaluationWorkflowTest extends TestCase
     public function test_word_processing_evaluator_matches_verified_reference_scores_14_17_20(): void
     {
         Storage::fake('local');
+        config(['saras.allow_synthetic_ai_inference' => true]);
         Http::fake([
             '*/api/generate' => Http::response([
                 'response' => json_encode([
@@ -267,6 +283,7 @@ class Milestone2EvaluationWorkflowTest extends TestCase
     public function test_word_processing_unresolved_body_font_yields_needs_review_not_fabricated_pass(): void
     {
         Storage::fake('local');
+        config(['saras.allow_synthetic_ai_inference' => true]);
         Http::fake([
             '*/api/generate' => Http::response(['error' => 'Offline'], 503),
         ]);
@@ -309,6 +326,7 @@ class Milestone2EvaluationWorkflowTest extends TestCase
     public function test_spreadsheet_evaluator_matches_verified_reference_scores_20_15_and_accepts_equivalent_formulas(): void
     {
         Storage::fake('local');
+        config(['saras.allow_synthetic_ai_inference' => true]);
         Http::fake([
             '*/api/generate' => Http::response([
                 'response' => json_encode([
@@ -418,6 +436,7 @@ class Milestone2EvaluationWorkflowTest extends TestCase
         Storage::fake('local');
         Config::set('queue.default', 'database');
 
+        config(['saras.allow_synthetic_ai_inference' => true]);
         Http::fake([
             '*/api/generate' => Http::response([
                 'response' => json_encode([
@@ -436,6 +455,7 @@ class Milestone2EvaluationWorkflowTest extends TestCase
         $upload = new UploadedFile($docxPath, 'SARAS_Test05_Word_Processing_Sample.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', null, true);
 
         $uploadResp = $this->actingAs($scope['student'], 'api')->post('/api/submissions', [
+            'session_token' => $this->fixtureSessionToken($scope['student'], $scope['exam']->id),
             'exam_id'    => $scope['exam']->id,
             'skill_area' => 'word',
             'file'       => $upload,
@@ -443,10 +463,10 @@ class Milestone2EvaluationWorkflowTest extends TestCase
 
         $submissionId = $uploadResp->json('id');
 
-        // 2. Proctor dispatches background grading job
+        // A queued upload must not dispatch a second job.
         $this->actingAs($scope['proctor'], 'api')
             ->postJson("/api/submissions/{$submissionId}/grade")
-            ->assertStatus(202);
+            ->assertStatus(409);
 
         // 3. Background queue worker processes the submission
         Artisan::call('queue:work', [

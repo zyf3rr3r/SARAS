@@ -315,7 +315,7 @@ export default function ProctorOverview() {
             <div className="flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-3.5 py-2 text-xs shadow-2xs">
               <span className="font-semibold text-white/80 shrink-0">SY:</span>
               <span className="font-mono font-bold text-[#F5D000] shrink-0 tabular-nums">
-                {selectedCycle.school_year_label ?? "2026-2027"}
+                {selectedCycle.school_year_label}
               </span>
             </div>
           )}

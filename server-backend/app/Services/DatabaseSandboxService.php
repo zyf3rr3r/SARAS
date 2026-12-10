@@ -80,6 +80,10 @@ class DatabaseSandboxService
         array $expectedColumns = ['student_id', 'full_name'],
         ?string $requiredTable = 'students'
     ): array {
+        if (!app()->environment('testing') || config('saras.allow_synthetic_sandbox_execution') !== true) {
+            return ['success' => false, 'sandbox_offline' => true, 'error' => 'SQL execution is disabled.'];
+        }
+
         if (!$this->isAvailable()) {
             return [
                 'success' => false,

@@ -1,5 +1,6 @@
 import { FileText, Table2, Database, Code2, Globe } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import type { Exam } from "@/api/services";
 
 export interface SkillDomainMeta {
   key: string;
@@ -28,7 +29,7 @@ export const ALL_SKILL_DOMAINS: Record<string, SkillDomainMeta> = {
     badge: "DOCX",
     icon: FileText,
     desc: "Document layout, headings, and citations",
-    accept: ".docx,.doc",
+    accept: ".docx",
     max: "20 MB",
     title: "Technical Report Formatting",
     instruction:
@@ -47,7 +48,7 @@ export const ALL_SKILL_DOMAINS: Record<string, SkillDomainMeta> = {
     badge: "XLSX",
     icon: Table2,
     desc: "Formulas, lookups, and summary charts",
-    accept: ".xlsx,.xls,.csv",
+    accept: ".xlsx",
     max: "20 MB",
     title: "Data Analysis Workbook",
     instruction:
@@ -66,7 +67,7 @@ export const ALL_SKILL_DOMAINS: Record<string, SkillDomainMeta> = {
     badge: "SQL",
     icon: Database,
     desc: "Normalized tables, keys, and SQL queries",
-    accept: ".sql,.db",
+    accept: ".sql",
     max: "20 MB",
     title: "Relational Schema & Queries",
     instruction:
@@ -85,7 +86,7 @@ export const ALL_SKILL_DOMAINS: Record<string, SkillDomainMeta> = {
     badge: "Source Code",
     icon: Code2,
     desc: "Code implementation and automated tests",
-    accept: ".c,.java,.py,.zip",
+    accept: ".c,.java,.py",
     max: "20 MB",
     title: "Program Implementation",
     instruction:
@@ -149,7 +150,7 @@ export function getSkillDomainMeta(
         name: "Programming in C",
         shortName: "C Code",
         badge: "C (.c)",
-        accept: ".c,.h",
+        accept: ".c",
         title: "C Program Implementation",
         instruction:
           "Write your solution in C (C99 / GCC). Read from stdin, print to stdout, and ensure it compiles cleanly.",
@@ -175,50 +176,11 @@ export function getSkillDomainMeta(
 /**
  * Derive curriculum skills from an exam object, falling back to defaults by year level.
  */
-export function getExamCurriculumSkills(exam: any): SkillDomainMeta[] {
-  if (exam?.skills && Array.isArray(exam.skills) && exam.skills.length > 0) {
-    const enabled = exam.skills.filter((s: any) => s.enabled);
-    if (enabled.length > 0) {
-      return enabled.map((s: any) =>
-        getSkillDomainMeta(s.skill_type, s.programming_language)
-      );
-    }
-  }
-
-  const yl = (exam?.year_level || "").toLowerCase();
-  const track = (exam?.track || "word_track").toLowerCase();
-
-  if (yl.includes("1") || yl.includes("first")) {
-    return [
-      track === "excel_track"
-        ? ALL_SKILL_DOMAINS.spreadsheet
-        : ALL_SKILL_DOMAINS.word,
-      ALL_SKILL_DOMAINS.database,
-      getSkillDomainMeta("programming", "c"),
-    ];
-  }
-
-  if (yl.includes("2") || yl.includes("second")) {
-    return [
-      track === "excel_track"
-        ? ALL_SKILL_DOMAINS.spreadsheet
-        : ALL_SKILL_DOMAINS.word,
-      ALL_SKILL_DOMAINS.database,
-      getSkillDomainMeta("programming", "java"),
-    ];
-  }
-
-  if (yl.includes("3") || yl.includes("third") || yl.includes("4") || yl.includes("fourth")) {
-    return [
-      ALL_SKILL_DOMAINS.spreadsheet,
-      ALL_SKILL_DOMAINS.web_development,
-    ];
-  }
-
-  return [
-    ALL_SKILL_DOMAINS.word,
-    ALL_SKILL_DOMAINS.spreadsheet,
-    ALL_SKILL_DOMAINS.database,
-    ALL_SKILL_DOMAINS.programming,
-  ];
+export function getExamCurriculumSkills(exam: Exam | null): SkillDomainMeta[] {
+  return (exam?.skills ?? [])
+    .filter((skill) => skill.enabled && (skill.allowed_extensions?.length ?? 0) > 0)
+    .map((skill) => ({
+      ...getSkillDomainMeta(skill.skill_type, skill.programming_language),
+      accept: skill.allowed_extensions!.map((extension) => `.${extension}`).join(","),
+    }));
 }

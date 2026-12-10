@@ -227,7 +227,10 @@ class ResultPdfController extends Controller
         );
 
         $outcome = DB::transaction(function () use ($request, $authUser, $student, $cycle, $exam) {
+            $authUser = User::whereKey($authUser->id)->lockForUpdate()->firstOrFail();
+            $authUser->accessScopes()->lockForUpdate()->get();
             $state = $this->officialResults->evaluate($student, $cycle, $exam, true);
+            abort_unless(ProctorAccess::canReleaseResultsForExam($authUser, $student, $exam), 403);
 
             if (!$state['ready_for_release']) {
                 throw ValidationException::withMessages([
@@ -289,7 +292,7 @@ class ResultPdfController extends Controller
                 'released_count' => count($releasedIds),
                 'required_competencies' => $state['required_competencies'],
             ];
-        });
+        }, 3);
 
         return response()->json([
             'message' => $outcome['already_released']

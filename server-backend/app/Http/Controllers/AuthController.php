@@ -395,7 +395,7 @@ class AuthController extends Controller
             } catch (\Throwable $e) {
                 Log::error('Password reset mail dispatch failed.', [
                     'user_id' => $user->id,
-                    'error'   => $e->getMessage(),
+                    'exception' => $e::class,
                 ]);
             }
 
@@ -430,7 +430,15 @@ class AuthController extends Controller
         }
 
         $cacheKey = $this->resetTokenCacheKey((string) $request->token);
-        $record = Cache::pull($cacheKey);
+        try {
+            $record = Cache::lock($cacheKey . ':consume', 30)->block(3, function () use ($cacheKey) {
+                $record = Cache::get($cacheKey);
+
+                return $record && Cache::forget($cacheKey) ? $record : null;
+            });
+        } catch (\Illuminate\Contracts\Cache\LockTimeoutException) {
+            return response()->json(['error' => 'A password reset is already in progress.'], 409);
+        }
         $userId = is_array($record) ? ($record['user_id'] ?? null) : null;
 
         if (!$userId) {
@@ -442,18 +450,20 @@ class AuthController extends Controller
             return response()->json(['error' => 'Invalid or expired reset token.'], 400);
         }
 
-        $user->password = Hash::make($request->password);
-        $user->active_session_id = null;
-        $user->save();
+        DB::transaction(function () use ($user, $request) {
+            $user->password = Hash::make($request->password);
+            $user->active_session_id = null;
+            $user->save();
 
-        AuditLog::create([
-            'user_id'       => $user->id,
-            'action'        => 'reset_password',
-            'resource_type' => 'User',
-            'resource_id'   => $user->id,
-            'ip_address'    => $request->ip(),
-            'user_agent'    => $request->userAgent(),
-        ]);
+            AuditLog::create([
+                'user_id'       => $user->id,
+                'action'        => 'reset_password',
+                'resource_type' => 'User',
+                'resource_id'   => $user->id,
+                'ip_address'    => $request->ip(),
+                'user_agent'    => $request->userAgent(),
+            ]);
+        });
 
         return response()->json(['message' => 'Password reset successfully. You may now log in.']);
     }

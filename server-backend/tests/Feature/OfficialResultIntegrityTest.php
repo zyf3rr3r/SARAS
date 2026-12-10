@@ -22,6 +22,12 @@ class OfficialResultIntegrityTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['saras.allow_legacy_review_fixture' => true]);
+    }
+
     public function test_incomplete_assessment_has_no_official_composite_standing_or_pdf(): void
     {
         $scope = $this->scope('INCOMPLETE', ['word', 'database']);
@@ -225,6 +231,7 @@ class OfficialResultIntegrityTest extends TestCase
 
     public function test_confirmed_web_development_competency_can_be_released(): void
     {
+        config(['saras.enable_web_dev' => true]);
         $scope = $this->scope('WEB-RELEASE', ['web_development']);
         $score = $this->confirmedScore($scope, 'web_development', 89);
 
@@ -242,6 +249,7 @@ class OfficialResultIntegrityTest extends TestCase
 
     public function test_exam_ranking_uses_released_equal_skill_averages_and_roster_scoped_competition_ranks(): void
     {
+        config(['saras.allow_synthetic_ranking' => true]);
         $scope = $this->scope('RANK', ['word', 'database']);
         $this->confirmedScore($scope, 'word', 90, true);
         $this->confirmedScore($scope, 'database', 80, true);
@@ -423,6 +431,7 @@ class OfficialResultIntegrityTest extends TestCase
             'faculty_score' => $score,
             'proctor_score' => $score,
             'final_score' => $score,
+            'max_points' => 100,
             'faculty_feedback' => 'Approved feedback for ' . $skill,
             'proctor_feedback' => 'Approved feedback for ' . $skill,
             'reviewed_by' => $scope['proctor']->id,

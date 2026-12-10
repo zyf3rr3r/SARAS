@@ -52,6 +52,7 @@ class WebCriterionEvaluationTest extends TestCase
         $path = base_path('tests/Fixtures/Evaluation/runtime-test-' . bin2hex(random_bytes(5)) . '.php');
         file_put_contents($path, '<?php echo "saved";');
         try {
+            Config::set('saras.allow_synthetic_sandbox_execution', true);
             Config::set('services.web_runner.url', 'http://web-runner.test');
             Config::set('services.web_runner.token', 'test-token');
             Http::fake(['web-runner.test/*' => Http::response([
@@ -82,6 +83,7 @@ class WebCriterionEvaluationTest extends TestCase
 
     public function test_runtime_tests_fail_closed_without_an_isolated_runner(): void
     {
+        Config::set('saras.allow_synthetic_sandbox_execution', true);
         Config::set('services.web_runner.url', null);
         Config::set('services.web_runner.token', null);
         $result = app(WebProjectRuntimeService::class)->run([], [[
@@ -94,6 +96,7 @@ class WebCriterionEvaluationTest extends TestCase
 
     public function test_configured_php_request_check_stays_unresolved_when_runner_is_offline(): void
     {
+        Config::set('saras.allow_synthetic_sandbox_execution', true);
         Config::set('services.web_runner.url', null);
         Config::set('services.web_runner.token', null);
         $service = (new ReflectionClass(EvaluationOrchestratorService::class))->newInstanceWithoutConstructor();

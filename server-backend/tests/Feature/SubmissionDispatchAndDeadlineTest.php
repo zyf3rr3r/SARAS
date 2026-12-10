@@ -30,6 +30,7 @@ class SubmissionDispatchAndDeadlineTest extends TestCase
     {
         Storage::fake('local');
         Config::set('queue.default', 'database');
+        config(['saras.allow_synthetic_ai_inference' => true]);
         Http::fake(['*' => Http::response(['error' => 'Ollama offline'], 503)]);
 
         $ctx = $this->createContext();
@@ -37,6 +38,7 @@ class SubmissionDispatchAndDeadlineTest extends TestCase
         $upload = new UploadedFile($docxPath, 'report.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', null, true);
 
         $resp = $this->actingAs($ctx['student'], 'api')->post('/api/submissions', [
+            'session_token' => $this->fixtureSessionToken($ctx['student'], $ctx['exam']->id),
             'exam_id'    => $ctx['exam']->id,
             'skill_area' => 'word',
             'file'       => $upload,
@@ -54,6 +56,7 @@ class SubmissionDispatchAndDeadlineTest extends TestCase
         // Duplicate upload while queued returns 409 Conflict
         $dupUpload = new UploadedFile($docxPath, 'report2.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', null, true);
         $this->actingAs($ctx['student'], 'api')->post('/api/submissions', [
+            'session_token' => $this->fixtureSessionToken($ctx['student'], $ctx['exam']->id),
             'exam_id'    => $ctx['exam']->id,
             'skill_area' => 'word',
             'file'       => $dupUpload,
@@ -73,6 +76,7 @@ class SubmissionDispatchAndDeadlineTest extends TestCase
         $upload = new UploadedFile($docxPath, 'late.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', null, true);
 
         $this->actingAs($ctx['student'], 'api')->post('/api/submissions', [
+            'session_token' => $this->fixtureSessionToken($ctx['student'], $ctx['exam']->id),
             'exam_id'    => $ctx['exam']->id,
             'skill_area' => 'word',
             'file'       => $upload,
@@ -97,6 +101,10 @@ class SubmissionDispatchAndDeadlineTest extends TestCase
             'submitted_at' => now()->subMinutes(15),
         ]);
 
+        \App\Models\SubmissionFile::create([
+            'submission_id' => $failedSub->id, 'file_path' => 'submissions/fixture.docx',
+            'original_name' => 'fixture.docx', 'file_type' => 'docx', 'file_size' => 30,
+        ]);
         $this->artisan('saras:recover-stranded-submissions', ['--minutes' => 10])
             ->assertExitCode(0);
 

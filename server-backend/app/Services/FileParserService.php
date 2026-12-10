@@ -4,6 +4,8 @@ namespace App\Services;
 
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
+use Symfony\Component\Process\Process;
 
 /**
  * FileParserService
@@ -38,6 +40,9 @@ class FileParserService
         if ($this->pythonBinary !== null) {
             return $this->pythonBinary;
         }
+        if (is_string(config('saras.parser_python')) && config('saras.parser_python') !== '') {
+            return $this->pythonBinary = config('saras.parser_python');
+        }
 
         // Test python3 first
         $output3 = @shell_exec('python3 --version 2>&1');
@@ -64,19 +69,15 @@ class FileParserService
         if (!file_exists($absolutePath)) {
             return ['error' => 'File not found: ' . $absolutePath, 'content' => '', 'word_count' => 0];
         }
+        $validation = app(SubmissionUploadValidatorService::class)->validateDocxContainer($absolutePath, (int) filesize($absolutePath));
+        if (!$validation['valid']) {
+            return ['error' => $validation['message'], 'parsed' => false, 'content' => '', 'word_count' => 0, 'headings' => [], 'tables' => []];
+        }
 
-        $scriptPath = $this->pythonScriptsPath . '/parse_docx.py';
-        $pyBin = $this->getPythonBinary();
-
-        if (file_exists($scriptPath)) {
-            $cmd = $pyBin . " " . escapeshellarg($scriptPath) . " " . escapeshellarg($absolutePath) . " 2>&1";
-            $output = @shell_exec($cmd);
-            $result = json_decode($output, true);
-
-            if (is_array($result) && !isset($result['error'])) {
-                $result['content'] = $result['full_text_preview'] ?? '';
-                return $result;
-            }
+        $result = $this->runOfficeParser('parse_docx.py', $absolutePath);
+        if ($result !== null && (!isset($result['error']) || array_key_exists('parsed', $result))) {
+            $result['content'] = $result['full_text_preview'] ?? '';
+            return $result;
         }
 
         // PHP Fallback reading raw zip xml if python is not configured
@@ -93,22 +94,31 @@ class FileParserService
         if (!file_exists($absolutePath)) {
             return ['error' => 'File not found: ' . $absolutePath, 'formula_count' => 0, 'formula_names' => []];
         }
-
-        $scriptPath = $this->pythonScriptsPath . '/parse_xlsx.py';
-        $pyBin = $this->getPythonBinary();
-
-        if (file_exists($scriptPath)) {
-            $cmd = $pyBin . " " . escapeshellarg($scriptPath) . " " . escapeshellarg($absolutePath) . " 2>&1";
-            $output = @shell_exec($cmd);
-            $result = json_decode($output, true);
-
-            if (is_array($result) && !isset($result['error'])) {
-                return $result;
-            }
+        $validation = app(SubmissionUploadValidatorService::class)->validateXlsxContainer($absolutePath, (int) filesize($absolutePath));
+        if (!$validation['valid']) {
+            return ['error' => $validation['message'], 'parsed' => false, 'sheet_count' => 0, 'sheets' => [], 'formula_count' => 0, 'formula_names' => [], 'has_charts' => false];
         }
 
-        // Fallback info
-        return $this->fallbackXlsxParse($absolutePath);
+        return $this->runOfficeParser('parse_xlsx.py', $absolutePath) ?? $this->fallbackXlsxParse($absolutePath);
+    }
+
+    private function runOfficeParser(string $script, string $path): ?array
+    {
+        $scriptPath = $this->pythonScriptsPath . '/' . $script;
+        if (!is_file($scriptPath)) {
+            return null;
+        }
+        $process = new Process([$this->getPythonBinary(), $scriptPath, $path], timeout: 20);
+        try {
+            $process->run();
+        } catch (ProcessTimedOutException) {
+            return ['error' => 'Office extraction exceeded its time limit.', 'parsed' => false];
+        }
+        $result = json_decode($process->getOutput(), true);
+        if (!$process->isSuccessful() || !is_array($result) || str_contains((string) ($result['error'] ?? ''), 'not installed')) {
+            return null;
+        }
+        return $result;
     }
 
     /**
@@ -1129,7 +1139,6 @@ class FileParserService
                 $dimension = $dimNode->getAttribute('ref');
             }
 
-            $sharedFormulaMasters = [];
             foreach ($xpath->query('//m:sheetData/m:row') as $row) {
                 /** @var \DOMElement $row */
                 $rowNum = (int) $row->getAttribute('r');
@@ -1177,14 +1186,6 @@ class FileParserService
 
                     if ($formulaNode instanceof \DOMElement) {
                         $text = trim($formulaNode->textContent);
-                        if ($formulaNode->getAttribute('t') === 'shared') {
-                            $si = $formulaNode->getAttribute('si');
-                            if ($text !== '') {
-                                $sharedFormulaMasters[$si] = $text;
-                            } else {
-                                $text = $sharedFormulaMasters[$si] ?? '';
-                            }
-                        }
                         $rawFormula = $text;
                         $formulaText = '=' . $text;
                         $formulas[] = ['address' => $address, 'formula' => $formulaText];
@@ -1197,8 +1198,17 @@ class FileParserService
                     }
 
                     $cellsMap[$address] = [
-                        'value'         => $resolvedVal,
+                        'value'         => $formulaNode === null && $cellType !== 'e' ? $resolvedVal : null,
                         'formula'       => $rawFormula,
+                        'stored_cache'  => $formulaNode !== null ? $resolvedVal : null,
+                        'value_state'   => match (true) {
+                            $cellType === 'e' => 'error',
+                            $formulaNode === null => 'literal',
+                            preg_match('/\[[^\]]+\][^!]*!/', (string) $rawFormula) === 1 => 'external_reference',
+                            $rawFormula === '' || preg_match('/_xl(?:fn|udf)\./i', (string) $rawFormula) === 1 => 'unsupported_formula',
+                            $resolvedVal === null || $resolvedVal === '' => 'missing_cache',
+                            default => 'unverified_cache',
+                        },
                         'number_format' => $numFormat,
                     ];
                 }
@@ -1396,6 +1406,12 @@ class FileParserService
     public function parseDocxForPreview(string $filePath): array
     {
         $absolutePath = $this->resolvePath($filePath);
+        if (is_file($absolutePath)) {
+            $validation = app(SubmissionUploadValidatorService::class)->validateDocxContainer($absolutePath, (int) filesize($absolutePath));
+            if (!$validation['valid']) {
+                return ['error' => $validation['message'], 'parsed' => false];
+            }
+        }
         if (!file_exists($absolutePath)) {
             return ['error' => 'File not found: ' . $absolutePath, 'parsed' => false];
         }
@@ -1563,6 +1579,10 @@ class FileParserService
         $ext = strtolower(pathinfo($absolutePath, PATHINFO_EXTENSION));
         if ($ext === 'csv') {
             return $this->parseCsvForPreview($absolutePath);
+        }
+        $validation = app(SubmissionUploadValidatorService::class)->validateXlsxContainer($absolutePath, (int) filesize($absolutePath));
+        if (!$validation['valid']) {
+            return ['error' => $validation['message'], 'parsed' => false];
         }
 
         if (!class_exists('ZipArchive')) {

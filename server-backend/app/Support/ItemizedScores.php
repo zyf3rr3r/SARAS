@@ -205,19 +205,14 @@ class ItemizedScores
         $category = self::categoryLabel((string) $submission->skill_area);
 
         if ($criteria->isNotEmpty()) {
-            $totalCriteriaMax = (float) $criteria->sum('max_points');
             $singleCriterion = $criteria->count() === 1;
-            $baselineTotal = $finalScore?->final_score ?? $finalScore?->proctor_score ?? $finalScore?->faculty_score ?? $finalScore?->ai_score;
+            $baselineTotal = $finalScore?->final_score ?? $finalScore?->proctor_score ?? $finalScore?->faculty_score;
 
             foreach ($criteria as $idx => $criterion) {
                 $maxPts = (float) ($criterion->max_points ?? 100.0);
                 $awarded = null;
-                if ($baselineTotal !== null) {
-                    if ($singleCriterion) {
-                        $awarded = min($maxPts, max(0.0, (float) $baselineTotal));
-                    } elseif ($totalCriteriaMax > 0) {
-                        $awarded = round(((float) $baselineTotal / $totalCriteriaMax) * $maxPts, 2);
-                    }
+                if ($singleCriterion && $baselineTotal !== null && $baselineTotal >= 0 && $baselineTotal <= $maxPts) {
+                    $awarded = (float) $baselineTotal;
                 }
 
                 SubmissionCriterionScore::create([
@@ -312,7 +307,7 @@ class ItemizedScores
     public static function formatForSubmission(Submission $submission, ?string $cycleLabel = null): array
     {
         $submission->loadMissing(['exam.revalidaCycle']);
-        $rows = self::ensureForSubmission($submission);
+        $rows = SubmissionCriterionScore::where('submission_id', $submission->id)->orderBy('id')->get();
         $totals = self::deriveTotals($rows);
         $cycle = $cycleLabel
             ?? $submission->exam?->revalidaCycle?->school_year_label
@@ -355,9 +350,7 @@ class ItemizedScores
         if ($submission->rubric_id) {
             $pinned = Rubric::with(['criteria' => fn ($q) => $q->where('skill_type', $submission->skill_area)->orderBy('sort_order')->orderBy('id')])
                 ->find($submission->rubric_id);
-            if ($pinned) {
-                return $pinned;
-            }
+            return $pinned;
         }
 
         return Rubric::where('exam_id', $submission->exam_id)

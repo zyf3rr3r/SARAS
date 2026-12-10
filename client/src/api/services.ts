@@ -155,6 +155,7 @@ export interface ItemizedScoringPayload {
 }
 
 export interface ExamSkill {
+  allowed_extensions?: string[];
   id: number;
   exam_id: number;
   skill_type: "word" | "spreadsheet" | "programming" | "database" | "web_development" | string;
@@ -407,6 +408,7 @@ export interface CriterionAdjustmentInput {
 }
 
 export interface ReviewSubmissionPayload {
+  review_revision?: string;
   faculty_score?: number;
   proctor_score?: number;
   feedback?: string;
@@ -536,6 +538,7 @@ export interface ExamRanking {
   exam_id: number;
   tie_rule?: string;
   visibility_mode?: string;
+  status?: "unconfigured";
   eligible_count: number;
   ranking: ExamRankingEntry[];
 }
@@ -730,7 +733,7 @@ export interface StudentCompetencyResult {
   desc: string;
   score: number | null;
   calculated_total?: number | null;
-  max_score: number;
+  max_score: number | null;
   percentage?: number | null;
   criteria?: ItemizedCriterionScore[];
   itemized_scoring?: ItemizedScoringPayload | null;

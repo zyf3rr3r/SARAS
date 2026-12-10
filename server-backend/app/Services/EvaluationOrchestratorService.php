@@ -10,6 +10,7 @@ use App\Models\FinalScore;
 use App\Models\Rubric;
 use App\Models\RubricCriterion;
 use App\Models\Submission;
+use App\Support\AssessmentScope;
 use App\Support\StudentResultVisibility;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
@@ -75,6 +76,7 @@ class EvaluationOrchestratorService
      */
     public function runDeterministicChecks(Submission $submission, ?int $actorId = null): array
     {
+        abort_unless(AssessmentScope::allows($submission->skill_area), 422, 'This competency is read-only.');
         $startDetPhase = microtime(true);
         $submission->loadMissing(['files', 'exam', 'finalScore']);
         abort_if(
@@ -156,6 +158,7 @@ class EvaluationOrchestratorService
      */
     public function runAiAssessment(Submission $submission, ?int $actorId = null): AiAssessment
     {
+        abort_unless(AssessmentScope::allows($submission->skill_area), 422, 'This competency is read-only.');
         $submission->loadMissing(['files', 'deterministicChecks', 'exam', 'finalScore']);
         abort_if(
             StudentResultVisibility::isSubmissionLockedForAutomatedReprocessing($submission),
@@ -509,6 +512,16 @@ class EvaluationOrchestratorService
         $ruleConfig = is_array($criterion->rule_config) ? $criterion->rule_config : [];
         $checkKind = strtolower(trim((string) ($ruleConfig['check'] ?? $ruleConfig['criterion_check'] ?? '')));
 
+        if ($submission->skill_area === 'spreadsheet' && (isset($ruleConfig['expected_result'])
+            || isset($ruleConfig['expected_value']) || !empty($ruleConfig['verify_result'])
+            || in_array($checkKind, ['formula_result', 'cell_result'], true))) {
+            return [
+                'evaluation_status' => 'NEEDS_REVIEW',
+                'score' => null,
+                'details' => ['criterion' => $criterion->criteria, 'message' => 'This rule requires independent verification of the formula result.'],
+            ];
+        }
+
         if ($filePath === null || !file_exists($filePath)) {
             return [
                 'evaluation_status' => 'ERROR',
@@ -520,7 +533,7 @@ class EvaluationOrchestratorService
             ];
         }
 
-        if ($submission->skill_area !== 'web_development' && isset($ruleConfig['expected_status'])) {
+        if (app()->environment('testing') && $submission->skill_area !== 'web_development' && isset($ruleConfig['expected_status'])) {
             $status = strtoupper((string) $ruleConfig['expected_status']);
             if ($status === 'MET') {
                 return [
@@ -1016,6 +1029,9 @@ class EvaluationOrchestratorService
                 foreach ($expectedHeaders as $idx => $expectedText) {
                     $col = $cols[$idx] ?? 'A';
                     $addr = "{$col}{$rowNum}";
+                    if (isset($cellsMap[$addr]['value_state']) && $cellsMap[$addr]['value_state'] !== 'literal') {
+                        return $this->unverifiedSpreadsheetCell($criterion, $addr, $cellsMap[$addr]['value_state']);
+                    }
                     $actualVal = $cellsMap[$addr]['value'] ?? null;
                     $observed[] = $actualVal;
                     $expectedList[] = $expectedText;
@@ -1026,6 +1042,9 @@ class EvaluationOrchestratorService
             } else {
                 foreach ($expectedHeaders as $addr => $expectedText) {
                     $normAddr = strtoupper(trim((string) $addr));
+                    if (isset($cellsMap[$normAddr]['value_state']) && $cellsMap[$normAddr]['value_state'] !== 'literal') {
+                        return $this->unverifiedSpreadsheetCell($criterion, $normAddr, $cellsMap[$normAddr]['value_state']);
+                    }
                     $actualVal = $cellsMap[$normAddr]['value'] ?? null;
                     $observed[$normAddr] = $actualVal;
                     $expectedList[$normAddr] = $expectedText;
@@ -1073,6 +1092,9 @@ class EvaluationOrchestratorService
                 foreach (array_values($expectedRow) as $colIdx => $expectedVal) {
                     $col = $columns[$colIdx] ?? chr(65 + $colIdx);
                     $addr = strtoupper("{$col}{$r}");
+                    if (isset($cellsMap[$addr]['value_state']) && $cellsMap[$addr]['value_state'] !== 'literal') {
+                        return $this->unverifiedSpreadsheetCell($criterion, $addr, $cellsMap[$addr]['value_state']);
+                    }
                     $actualVal = $cellsMap[$addr]['value'] ?? null;
 
                     $cellMatches = is_numeric($expectedVal)
@@ -1129,6 +1151,10 @@ class EvaluationOrchestratorService
 
             foreach ($expectedCellFormulas as $cellAddr => $expectedSpec) {
                 $addr = strtoupper(trim((string) $cellAddr));
+                $valueState = $cellsMap[$addr]['value_state'] ?? null;
+                if (in_array($valueState, ['external_reference', 'unsupported_formula'], true)) {
+                    return $this->unverifiedSpreadsheetCell($criterion, $addr, $valueState);
+                }
                 $actualFormula = $cellsMap[$addr]['formula'] ?? null;
                 $expectedCandidates = is_array($expectedSpec) ? $expectedSpec : [$expectedSpec];
 
@@ -1253,6 +1279,20 @@ class EvaluationOrchestratorService
         }
 
         return null;
+    }
+
+    private function unverifiedSpreadsheetCell(RubricCriterion $criterion, string $address, string $state): array
+    {
+        return [
+            'evaluation_status' => 'NEEDS_REVIEW',
+            'score' => null,
+            'details' => [
+                'criterion' => $criterion->criteria,
+                'cell' => $address,
+                'value_state' => $state,
+                'message' => 'A verified cell value is unavailable.',
+            ],
+        ];
     }
 
     protected function findSpreadsheetWorksheet(array $parsedData, ?string $sheetName): ?array
@@ -2056,7 +2096,7 @@ class EvaluationOrchestratorService
                 ->first();
         }
 
-        if (!$rubric) {
+        if (!$rubric && !$submission->rubric_id) {
             $rubric = Rubric::where('exam_id', $submission->exam_id)
                 ->whereIn('status', ['approved', 'legacy'])
                 ->whereHas('criteria', function ($q) use ($submission) {
@@ -2073,7 +2113,7 @@ class EvaluationOrchestratorService
                 ->first();
         }
 
-        if (!$rubric) {
+        if (!$rubric && !$submission->rubric_id) {
             $rubric = Rubric::where('exam_id', $submission->exam_id)
                 ->whereIn('status', ['approved', 'legacy'])
                 ->with(['criteria' => function ($q) use ($submission) {

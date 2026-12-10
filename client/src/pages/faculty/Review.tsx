@@ -112,6 +112,7 @@ export default function FacultyReview() {
   const [queue, setQueue] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [reviewRefresh, setReviewRefresh] = useState(0);
   const [score, setScore] = useState("");
   const [feedback, setFeedback] = useState("");
   const [remark, setRemark] = useState("");
@@ -419,7 +420,7 @@ export default function FacultyReview() {
           setCriterionDrafts(
             criteriaList.map((c: ItemizedCriterionScore) => ({
               ...c,
-              awarded_points: c.awarded_points ?? 0,
+              awarded_points: c.awarded_points,
               criterion_feedback: c.criterion_feedback ?? "",
             }))
           );
@@ -458,7 +459,7 @@ export default function FacultyReview() {
         })
         .finally(() => setLoading(false));
     }
-  }, [submissionId]);
+  }, [submissionId, reviewRefresh]);
 
   const derivedTotalScore = useMemo(() => {
     if (criterionDrafts.length > 0) {
@@ -490,8 +491,13 @@ export default function FacultyReview() {
     const originalCriteria: ItemizedCriterionScore[] =
       submission?.criterion_scores || submission?.itemized_scoring?.criteria || [];
 
+    if (criterionDrafts.some((criterion) => criterion.awarded_points == null)
+      || (!override && originalCriteria.some((criterion) => criterion.awarded_points == null))) {
+      toast.error("Enter an awarded score for each unresolved criterion before confirming.");
+      return;
+    }
     const criteriaPayload =
-      criterionDrafts.length > 0
+      override && criterionDrafts.length > 0
         ? criterionDrafts.map((draft, idx) => {
             const orig = originalCriteria[idx];
             const pts = override
@@ -536,8 +542,9 @@ export default function FacultyReview() {
 
     setSaving(true);
     try {
-      const { data: resData } = await gradingApi.confirmScore(Number(submissionId), {
-        ...(criteriaPayload ? { criteria_scores: criteriaPayload } : { faculty_score: chosenScore }),
+      await gradingApi.confirmScore(Number(submissionId), {
+        review_revision: submission?.review_revision,
+        ...(criteriaPayload ? { criteria_scores: criteriaPayload } : override ? { faculty_score: chosenScore } : {}),
         feedback,
         remark: remark.trim(),
         justification: remark.trim(),
@@ -548,30 +555,17 @@ export default function FacultyReview() {
           ? "Itemized criterion scores saved. Result release is still required."
           : "Criterion scores confirmed. Result release is still required."
       );
-      const updatedItemized = resData?.itemized_scoring;
-      if (updatedItemized?.criteria) {
-        setCriterionDrafts(updatedItemized.criteria);
-      }
-      setSubmission((prev: any) => ({
-        ...prev,
-        status: "graded",
-        itemized_scoring: updatedItemized ?? prev?.itemized_scoring,
-        criterion_scores: updatedItemized?.criteria ?? prev?.criterion_scores,
-        final_score: {
-          ...prev?.final_score,
-          ...(resData?.final_score || {}),
-          faculty_score: chosenScore,
-          final_score: chosenScore,
-          status: override ? "overridden" : "confirmed",
-          is_released: false,
-        },
-      }));
-      setScore(String(chosenScore));
+      setReviewRefresh((refresh) => refresh + 1);
       setRemark("");
       setSupportingEvidence("");
       loadScoreHistory(Number(submissionId), 1);
     } catch (error: any) {
-      toast.error(error?.response?.data?.message || "Failed to confirm score.");
+      if (error?.response?.status === 409) {
+        toast.error(error.response.data?.message || "This assessment changed. The latest record is loading.");
+        setReviewRefresh((refresh) => refresh + 1);
+      } else {
+        toast.error(error?.response?.data?.message || "Failed to confirm score.");
+      }
     } finally {
       setSaving(false);
     }
@@ -586,7 +580,7 @@ export default function FacultyReview() {
       setSubmission(data);
       setScore(String(data.final_score?.faculty_score ?? data.ai_assessment?.score ?? ""));
       setFeedback(data.final_score?.faculty_feedback ?? data.ai_assessment?.feedback ?? "");
-      toast.success("Automated checks and provisional scoring completed for Proctor review.");
+      toast.success("Grading queued.");
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Unable to start the scoring pipeline.");
     } finally {

@@ -329,6 +329,13 @@ class AdminController extends Controller
         if ($actor && (int) $actor->id === (int) $user->id) {
             abort(422, 'Administrators cannot delete their own active account.');
         }
+        abort_if(
+            AuditLog::where('user_id', $user->id)->exists()
+                || \App\Models\Submission::where('student_id', $user->id)->exists()
+                || \App\Models\FinalScore::where('reviewed_by', $user->id)->orWhere('released_by', $user->id)->exists(),
+            409,
+            'This account is linked to protected audit or assessment records.'
+        );
 
         $oldSnapshot = [
             'id'            => $user->id,

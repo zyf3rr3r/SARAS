@@ -203,6 +203,10 @@ export default function Analytics() {
     try {
       const { data } = await analyticsApi.examRanking(examId, scope);
       if (request === rankingRequest.current) {
+        if (data.status === "unconfigured") {
+          setRankingError("The institutional ranking policy is unconfigured.");
+          return;
+        }
         setRanking(data.ranking);
         setRankingTieRule(data.tie_rule || "standard_competition");
         setRankingVisibilityMode(data.visibility_mode || "assigned_roster");

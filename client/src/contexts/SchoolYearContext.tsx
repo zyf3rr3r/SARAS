@@ -18,56 +18,29 @@ const SchoolYearContext = createContext<SchoolYearContextType | undefined>(undef
 
 const STORAGE_KEY = "saras_selected_sy_id";
 
-// Fallback cycles for offline demo and initial hydration
-const DEFAULT_CYCLES: RevalidaCycle[] = [
-  {
-    id: 3,
-    school_year_label: "SY 2026-2027",
-    start_date: "2026-08-01",
-    end_date: "2027-05-31",
-    status: "active",
-    is_active: true,
-    description: "Current Active Academic Year 2026-2027 Revalida assessment cycle.",
-  },
-  {
-    id: 2,
-    school_year_label: "SY 2025-2026",
-    start_date: "2025-08-01",
-    end_date: "2026-05-31",
-    status: "archived",
-    is_active: false,
-    description: "Historical Academic Year 2025-2026 Revalida assessment cycle.",
-  },
-  {
-    id: 1,
-    school_year_label: "SY 2024-2025",
-    start_date: "2024-08-01",
-    end_date: "2025-05-31",
-    status: "archived",
-    is_active: false,
-    description: "Historical Academic Year 2024-2025 Revalida assessment cycle.",
-  },
-];
-
 export const SchoolYearProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, isAuthenticated } = useAuth();
-  const [cycles, setCycles] = useState<RevalidaCycle[]>(DEFAULT_CYCLES);
-  const [selectedCycle, setSelectedCycleState] = useState<RevalidaCycle | null>(DEFAULT_CYCLES[0]);
+  const [cycles, setCycles] = useState<RevalidaCycle[]>([]);
+  const [selectedCycle, setSelectedCycleState] = useState<RevalidaCycle | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
   const fetchCycles = useCallback(async () => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated) {
+      setCycles([]);
+      setSelectedCycleState(null);
+      return;
+    }
     setIsLoading(true);
     try {
       const res = await (user?.role === "student" ? revalidaApi.myCycles() : revalidaApi.list());
-      const cycleList = Array.isArray(res.data) && res.data.length > 0 ? res.data : DEFAULT_CYCLES;
+      const cycleList = Array.isArray(res.data) ? res.data : [];
       setCycles(cycleList);
 
       const savedId = localStorage.getItem(STORAGE_KEY);
       let matched = savedId ? cycleList.find((c) => String(c.id) === String(savedId)) : null;
 
       if (!matched) {
-        matched = cycleList.find((c) => c.is_active) ?? cycleList[0];
+        matched = cycleList.find((c) => c.is_active) ?? cycleList[0] ?? null;
       }
 
       setSelectedCycleState(matched);
@@ -75,13 +48,13 @@ export const SchoolYearProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         localStorage.setItem(STORAGE_KEY, String(matched.id));
       }
     } catch {
-      toast.error("School years could not be refreshed. Showing the saved cycles; try again when connected.");
-      setCycles(DEFAULT_CYCLES);
-      setSelectedCycleState(DEFAULT_CYCLES[0]);
+      toast.error("School years could not be loaded. Check your connection and try again.");
+      setCycles([]);
+      setSelectedCycleState(null);
     } finally {
       setIsLoading(false);
     }
-  }, [isAuthenticated, user?.role]);
+  }, [isAuthenticated, user?.role, user?.id]);
 
   useEffect(() => {
     fetchCycles();

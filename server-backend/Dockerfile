@@ -8,6 +8,7 @@ RUN apk add --no-cache \
     libpng-dev \
     oniguruma-dev \
     libxml2-dev \
+    libzip-dev \
     zip \
     unzip \
     python3 \
@@ -23,7 +24,8 @@ RUN docker-php-ext-install \
     pcntl \
     bcmath \
     gd \
-    xml
+    xml \
+    zip
 
 # Install Composer
 COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
@@ -38,8 +40,9 @@ COPY . .
 RUN composer install --no-dev --optimize-autoloader --no-interaction
 
 # Install Python dependencies for file parsers
-RUN pip3 install python-docx openpyxl --break-system-packages 2>/dev/null || \
-    pip3 install python-docx openpyxl
+RUN python3 -m venv /opt/saras-parsers \
+    && /opt/saras-parsers/bin/pip install --no-cache-dir -r scripts/parsers/requirements.txt
+ENV SARAS_PARSER_PYTHON=/opt/saras-parsers/bin/python
 
 # Set permissions
 RUN chown -R www-data:www-data /var/www/html \

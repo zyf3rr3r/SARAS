@@ -184,7 +184,7 @@ class ExamRubricApprovalTest extends TestCase
             ->assertForbidden();
     }
 
-    public function test_edited_criteria_revoke_approval_and_unbalanced_rubric_cannot_be_approved(): void
+    public function test_edit_forks_approved_rubric_and_unbalanced_draft_cannot_be_approved(): void
     {
         $admin = User::create([
             'name' => 'Admin', 'email' => 'rubric-editor-admin@saras.test', 'password' => bcrypt('password123'), 'role' => 'admin',
@@ -212,10 +212,12 @@ class ExamRubricApprovalTest extends TestCase
         ])->all();
         $criteria[0]['weight'] = 10;
 
-        $this->actingAs($proctor, 'api')->postJson("/api/rubrics/{$rubric->id}/criteria/bulk", ['criteria' => $criteria])
-            ->assertOk()->assertJsonPath('status', 'draft');
-        $this->actingAs($proctor, 'api')->postJson("/api/rubrics/{$rubric->id}/approve")->assertStatus(422);
-        $this->actingAs($admin, 'api')->postJson("/api/exams/{$examId}/activate")->assertStatus(422);
+        $draftId = $this->actingAs($proctor, 'api')->postJson("/api/rubrics/{$rubric->id}/criteria/bulk", ['criteria' => $criteria])
+            ->assertOk()->assertJsonPath('status', 'draft')->json('id');
+        $this->assertNotSame($rubric->id, $draftId);
+        $this->assertSame('approved', $rubric->fresh()->status);
+        $this->actingAs($proctor, 'api')->postJson("/api/rubrics/{$draftId}/approve")->assertStatus(422);
+        $this->actingAs($admin, 'api')->postJson("/api/exams/{$examId}/activate")->assertOk();
     }
 
     public function test_invalid_web_request_tests_cannot_be_approved(): void
@@ -267,7 +269,7 @@ class ExamRubricApprovalTest extends TestCase
         $this->actingAs($proctor, 'api')->postJson("/api/rubrics/{$rubric->id}/criteria/bulk", ['criteria' => $criteria])->assertOk();
         $this->actingAs($proctor, 'api')->postJson("/api/rubrics/{$rubric->id}/approve")
             ->assertStatus(422)
-            ->assertJsonPath('message', 'Web Development scores must come from source evidence, request tests, or proctor review.');
+            ->assertJsonPath('message', 'Assessment scores must come from verified evidence or Proctor review.');
     }
 
     public function test_roomless_proctor_cannot_access_active_exam_rubric_and_lifecycle_and_submission_versions_are_protected(): void

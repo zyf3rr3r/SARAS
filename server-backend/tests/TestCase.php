@@ -28,4 +28,12 @@ abstract class TestCase extends BaseTestCase
 
         return parent::actingAs($user, $guard);
     }
+
+    protected function fixtureSessionToken(\App\Models\User $student, int $examId): string
+    {
+        return \App\Models\ActiveAssessmentSession::firstOrCreate(
+            ['student_id' => $student->id, 'exam_id' => $examId, 'status' => 'ACTIVE'],
+            ['session_token' => (string) \Illuminate\Support\Str::uuid(), 'started_at' => now(), 'last_activity_at' => now()]
+        )->session_token;
+    }
 }

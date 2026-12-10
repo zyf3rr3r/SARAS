@@ -2,16 +2,14 @@
 
 namespace App\Services;
 
+use App\Support\AssessmentScope;
 use Illuminate\Http\UploadedFile;
 use ZipArchive;
 
 class SubmissionUploadValidatorService
 {
     public const OFFICIAL_COMPETENCY_EXTENSIONS = [
-        'word'        => ['docx'],
-        'spreadsheet' => ['xlsx'],
-        'database'    => ['sql'],
-        'programming' => ['py', 'java', 'c'],
+        ...AssessmentScope::FORMATS,
         'web_development' => ['html', 'htm', 'css', 'js', 'php', 'sql'],
     ];
 
@@ -26,6 +24,7 @@ class SubmissionUploadValidatorService
     public const MAX_ARCHIVE_EXPANDED_BYTES = 52_428_800;
     public const MAX_SINGLE_ENTRY_EXPANDED_BYTES = 26_214_400;
     public const MAX_ARCHIVE_ENTRIES = 500;
+    public const MAX_SPREADSHEET_CELLS = 50_000;
     // Compression-ratio guard applied to entries expanding past 1 MiB to deter ZIP bombs.
     public const RATIO_CHECK_MIN_UNCOMPRESSED_BYTES = 1_048_576;
     public const MAX_COMPRESSION_RATIO = 100.0;
@@ -47,10 +46,10 @@ class SubmissionUploadValidatorService
     ): array {
         $skill = strtolower(trim($skillArea));
 
-        if (!array_key_exists($skill, self::OFFICIAL_COMPETENCY_EXTENSIONS)) {
+        if (!AssessmentScope::allows($skill)) {
             return [
                 'valid'   => false,
-                'message' => "Unsupported competency '{$skillArea}'. Allowed competencies are word, spreadsheet, database, programming, and web development.",
+                'message' => 'This competency is outside the supported assessment scope.',
             ];
         }
 
@@ -89,29 +88,15 @@ class SubmissionUploadValidatorService
                 return ['valid' => false, 'message' => 'Duplicate file names are not allowed in one submission.'];
             }
             $seenNames[$name] = true;
-            $allowedExtensions = self::OFFICIAL_COMPETENCY_EXTENSIONS[$skill];
+            $allowedExtensions = $skill === 'web_development'
+                ? self::OFFICIAL_COMPETENCY_EXTENSIONS[$skill]
+                : AssessmentScope::formatsFor($skill, $expectedProgrammingLanguage);
 
             if (!in_array($ext, $allowedExtensions, true)) {
                 return [
                     'valid'   => false,
                     'message' => "Invalid file format .{$ext} for " . strtoupper($skill) . ". Allowed format(s): ." . implode(', .', $allowedExtensions),
                 ];
-            }
-
-            if ($skill === 'programming' && $expectedProgrammingLanguage !== null && trim($expectedProgrammingLanguage) !== '') {
-                $langMap = [
-                    'python' => 'py',
-                    'py'     => 'py',
-                    'java'   => 'java',
-                    'c'      => 'c',
-                ];
-                $normalizedLang = strtolower(trim($expectedProgrammingLanguage));
-                if (isset($langMap[$normalizedLang]) && $ext !== $langMap[$normalizedLang]) {
-                    return [
-                        'valid'   => false,
-                        'message' => "This programming task requires a .{$langMap[$normalizedLang]} submission file, but .{$ext} was uploaded.",
-                    ];
-                }
             }
 
             $realPath = $file->getRealPath();
@@ -169,7 +154,10 @@ class SubmissionUploadValidatorService
 
         $archiveCheck = $this->inspectOoxmlZip(
             $filePath,
-            ['[Content_Types].xml', 'word/document.xml'],
+            [
+                '[Content_Types].xml' => ['Types', 'http://schemas.openxmlformats.org/package/2006/content-types'],
+                'word/document.xml' => ['document', 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'],
+            ],
             ['word/vbaProject.bin']
         );
 
@@ -194,7 +182,10 @@ class SubmissionUploadValidatorService
 
         $archiveCheck = $this->inspectOoxmlZip(
             $filePath,
-            ['[Content_Types].xml', 'xl/workbook.xml'],
+            [
+                '[Content_Types].xml' => ['Types', 'http://schemas.openxmlformats.org/package/2006/content-types'],
+                'xl/workbook.xml' => ['workbook', 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'],
+            ],
             ['xl/vbaProject.bin']
         );
 
@@ -212,7 +203,13 @@ class SubmissionUploadValidatorService
     protected function inspectOoxmlZip(string $filePath, array $requiredEntries, array $forbiddenEntries): array
     {
         $header = @file_get_contents($filePath, false, null, 0, 4);
-        if ($header !== "PK\x03\x04") {
+        $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($filePath);
+        if ($header !== "PK\x03\x04" || !in_array($mime, [
+            'application/zip',
+            'application/octet-stream',
+            'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ], true)) {
             return [
                 'valid'   => false,
                 'message' => 'Uploaded Office document is not a valid OpenXML (.docx/.xlsx) archive.',
@@ -220,7 +217,7 @@ class SubmissionUploadValidatorService
         }
 
         $zip = new ZipArchive();
-        if ($zip->open($filePath) !== true) {
+        if ($zip->open($filePath, ZipArchive::CHECKCONS | ZipArchive::RDONLY) !== true) {
             return [
                 'valid'   => false,
                 'message' => 'Uploaded Office archive could not be opened.',
@@ -236,21 +233,34 @@ class SubmissionUploadValidatorService
         }
 
         $totalExpandedBytes = 0;
+        $actualExpandedBytes = 0;
+        $spreadsheetCells = 0;
+        $entryNames = [];
         $maxRatio = (float) config('saras.max_archive_compression_ratio', self::MAX_COMPRESSION_RATIO);
 
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $stat = $zip->statIndex($i);
             if (!is_array($stat)) {
-                continue;
+                $zip->close();
+                return ['valid' => false, 'message' => 'Invalid Office archive metadata.'];
             }
             $entryName = (string) ($stat['name'] ?? '');
             $normalized = str_replace('\\', '/', $entryName);
-            if (str_starts_with($normalized, '/') || in_array('..', explode('/', $normalized), true)) {
+            $canonical = strtolower(rtrim($normalized, '/'));
+            if ($normalized !== $entryName || str_starts_with($normalized, '/') || str_contains($normalized, ':')
+                || in_array('..', explode('/', $normalized), true) || in_array('.', explode('/', $normalized), true)
+                || isset($entryNames[$canonical])) {
                 $zip->close();
                 return [
                     'valid'   => false,
                     'message' => 'Uploaded Office archive contains an unsafe internal file path.',
                 ];
+            }
+            $entryNames[$canonical] = true;
+            if (preg_match('~(^|/)(vbaproject[^/]*|vbadata\.xml|activex|embeddings|macrosheets|customui)(/|$)~i', $normalized)
+                || $zip->getExternalAttributesIndex($i, $os, $attributes) && (($attributes >> 16) & 0170000) === 0120000) {
+                $zip->close();
+                return ['valid' => false, 'message' => 'Office archives cannot contain macros, embedded objects or symbolic links.'];
             }
 
             $entrySize = max(0, (int) ($stat['size'] ?? 0));
@@ -283,6 +293,44 @@ class SubmissionUploadValidatorService
                     'message' => 'Uploaded Office archive expands beyond the 50 MiB decompressed safety limit.',
                 ];
             }
+            if (str_ends_with($entryName, '/')) {
+                continue;
+            }
+            $stream = $zip->getStream($entryName);
+            if (!is_resource($stream)) {
+                $zip->close();
+                return ['valid' => false, 'message' => 'Unreadable Office archive entry.'];
+            }
+            $content = @stream_get_contents($stream, min(self::MAX_SINGLE_ENTRY_EXPANDED_BYTES, self::MAX_ARCHIVE_EXPANDED_BYTES - $actualExpandedBytes) + 1);
+            fclose($stream);
+            if (!is_string($content) || strlen($content) !== $entrySize
+                || hash('crc32b', $content) !== sprintf('%08x', $stat['crc'])) {
+                $zip->close();
+                return ['valid' => false, 'message' => 'Office archive contents differ from their entry metadata.'];
+            }
+            $actualExpandedBytes += strlen($content);
+            if (preg_match('/\.(xml|rels)$/i', $entryName)) {
+                $dom = new \DOMDocument();
+                $parsed = $content !== '' && @$dom->loadXML($content, LIBXML_NONET | LIBXML_COMPACT);
+                if (!$parsed || $dom->doctype !== null
+                    || preg_match('/macroEnabled|application\/vnd\.ms-office\.vbaProject/i', str_replace("\0", '', $content))) {
+                    $zip->close();
+                    return ['valid' => false, 'message' => 'Malformed or unsafe XML in the Office archive.'];
+                }
+                if (isset($requiredEntries[$entryName]) && $requiredEntries[$entryName] !== [
+                    $dom->documentElement?->localName, $dom->documentElement?->namespaceURI,
+                ]) {
+                    $zip->close();
+                    return ['valid' => false, 'message' => 'An Office package part has an invalid document type.'];
+                }
+                if (str_starts_with($canonical, 'xl/') && $dom->documentElement?->localName === 'worksheet') {
+                    $spreadsheetCells += $dom->getElementsByTagNameNS($dom->documentElement->namespaceURI ?? '', 'c')->length;
+                    if ($spreadsheetCells > self::MAX_SPREADSHEET_CELLS) {
+                        $zip->close();
+                        return ['valid' => false, 'message' => 'The spreadsheet exceeds the 50,000-cell extraction limit.'];
+                    }
+                }
+            }
         }
 
         foreach ($forbiddenEntries as $forbidden) {
@@ -295,8 +343,8 @@ class SubmissionUploadValidatorService
             }
         }
 
-        foreach ($requiredEntries as $required) {
-            $idx = $zip->locateName($required, ZipArchive::FL_NOCASE);
+        foreach (array_keys($requiredEntries) as $required) {
+            $idx = $zip->locateName($required);
             if ($idx === false) {
                 $zip->close();
                 return [
@@ -305,36 +353,6 @@ class SubmissionUploadValidatorService
                 ];
             }
 
-            $xmlContent = $zip->getFromIndex($idx);
-            if (!is_string($xmlContent) || trim($xmlContent) === '') {
-                $zip->close();
-                return [
-                    'valid'   => false,
-                    'message' => "Malformed Office archive: part '{$required}' is empty.",
-                ];
-            }
-
-            if (preg_match('/<!(?:DOCTYPE|ENTITY)\b/i', $xmlContent)) {
-                $zip->close();
-                return [
-                    'valid'   => false,
-                    'message' => "Unsafe XML declaration detected in '{$required}'.",
-                ];
-            }
-
-            $dom = new \DOMDocument();
-            $prev = libxml_use_internal_errors(true);
-            $loaded = $dom->loadXML($xmlContent, LIBXML_NONET | LIBXML_COMPACT);
-            libxml_clear_errors();
-            libxml_use_internal_errors($prev);
-
-            if (!$loaded) {
-                $zip->close();
-                return [
-                    'valid'   => false,
-                    'message' => "Malformed XML structure in '{$required}'.",
-                ];
-            }
         }
 
         $zip->close();
@@ -383,7 +401,11 @@ class SubmissionUploadValidatorService
             }
         }
 
-        if (!mb_check_encoding($content, 'UTF-8')) {
+        $mime = (new \finfo(FILEINFO_MIME_TYPE))->file($filePath) ?: '';
+        if ((!str_starts_with($mime, 'text/') && !in_array($mime, [
+            'application/octet-stream', 'application/sql', 'application/x-sql', 'application/x-php',
+            'application/javascript', 'application/x-httpd-php',
+        ], true)) || !mb_check_encoding($content, 'UTF-8') || preg_match('/[\x00-\x08\x0B\x0E-\x1F]/', $content)) {
             return [
                 'valid'   => false,
                 'message' => "Uploaded .{$ext} file must be UTF-8 encoded plain text.",

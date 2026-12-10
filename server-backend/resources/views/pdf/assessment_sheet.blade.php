@@ -272,7 +272,7 @@
     <!-- Official Score Banner -->
     @php
         $finalScoreVal = $finalScore?->final_score;
-        $maxPointsVal = ($finalScore && (float) ($finalScore->max_points ?? 0.0) > 0.0) ? (float) $finalScore->max_points : 100.0;
+        $maxPointsVal = (float) ($finalScore?->max_points ?? 0);
         $pctVal = ($finalScoreVal !== null && $maxPointsVal > 0) ? round(((float) $finalScoreVal / $maxPointsVal) * 100.0, 1) : null;
         $isReleasedFlag = (bool) ($finalScore?->is_released ?? false);
         $statusText = $isReleasedFlag
@@ -288,7 +288,7 @@
             <td style="width: 35%; padding-right: 8px;">
                 <div class="score-card">
                     <div style="font-size: 10px; font-weight: bold; color: #475569; text-transform: uppercase;">Recorded Competency Score</div>
-                    <div class="score-big">{{ $finalScoreVal !== null ? number_format((float) $finalScoreVal, 1) . ' / ' . number_format($maxPointsVal, 0) : 'Pending' }}</div>
+                    <div class="score-big">{{ $finalScoreVal !== null ? number_format((float) $finalScoreVal, 1) . ($maxPointsVal > 0 ? ' / ' . number_format($maxPointsVal, 1) : ' pts') : 'Pending' }}</div>
                     <div style="font-size: 11px; font-weight: bold; color: #1e3a8a; margin-top: 2px;">{{ $pctVal !== null ? number_format($pctVal, 1) . '%' : 'N/A' }}</div>
                     <div class="{{ $statusClass }}">{{ $statusText }}</div>
                 </div>

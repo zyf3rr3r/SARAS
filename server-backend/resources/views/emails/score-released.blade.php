@@ -59,12 +59,13 @@
             
             <div class="score-box">
                 <div style="font-size: 11px; font-weight: bold; color: #64748B; text-transform: uppercase;">Official Revalida Score</div>
-                <div class="score-val">{{ number_format($finalScore->final_score ?? 0, 1) }} / 100</div>
-                @php
-                    $sc = $finalScore->final_score ?? 0;
-                    $verdict = $sc >= 85 ? 'PASSED (EXEMPLARY)' : ($sc >= 75 ? 'PASSED (COMPETENT)' : 'CONDITIONAL / RETAKE');
-                @endphp
-                <div class="score-verdict">{{ $verdict }}</div>
+                <div class="score-val">
+                    @if($finalScore->final_score !== null && $finalScore->max_points > 0)
+                        {{ number_format($finalScore->final_score, 1) }} / {{ number_format($finalScore->max_points, 1) }}
+                    @else
+                        N/A
+                    @endif
+                </div>
             </div>
 
             @if(!empty($finalScore->faculty_feedback))
@@ -79,7 +80,7 @@
             </div>
 
             <p style="font-size: 12px; color: #64748B; margin-top: 20px;">
-                You may log into the SARAS portal anytime to view your complete deterministic evidence logs and export your official institutional grade sheet.
+                Sign in to SARAS to view your approved feedback and download your official result.
             </p>
         </div>
         <div class="footer">

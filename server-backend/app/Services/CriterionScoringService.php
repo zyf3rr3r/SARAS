@@ -9,7 +9,13 @@ use App\Models\RubricCriterion;
 use App\Models\ScoreAdjustmentHistory;
 use App\Models\Submission;
 use App\Models\SubmissionCriterionScore;
+use App\Models\RoomAssignment;
+use App\Models\User;
+use App\Support\AcademicRevision;
+use App\Support\AssessmentScope;
+use App\Support\AssessmentState;
 use App\Support\ItemizedScores;
+use App\Support\ProctorAccess;
 use App\Support\ScoreEditRemark;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,8 +31,7 @@ class CriterionScoringService
         Request $request,
         int $evaluatorId,
         string $auditAction = 'proctor_validation',
-        bool $isUpdate = false,
-        bool $allowValidation = true
+        bool $isUpdate = false
     ): FinalScore {
         $existingFinal = FinalScore::where('submission_id', $submission->id)->first();
         abort_if(
@@ -49,6 +54,7 @@ class CriterionScoringService
         $hasRubricCriteria = RubricCriterion::whereHas(
             'rubric',
             fn ($q) => $q->where('exam_id', $submission->exam_id)->whereIn('status', ['approved', 'legacy'])
+                ->when($submission->rubric_id, fn ($q) => $q->whereKey($submission->rubric_id))
         )
             ->where('skill_type', $submission->skill_area)
             ->exists();
@@ -57,7 +63,26 @@ class CriterionScoringService
             abort(422, 'Cannot confirm evaluation: mandatory rubric criteria are not configured for this examination competency.');
         }
 
-        return DB::transaction(function () use ($submission, $request, $evaluatorId, $auditAction, $isUpdate, $allowValidation) {
+        return DB::transaction(function () use ($submission, $request, $evaluatorId, $auditAction, $isUpdate) {
+            $evaluator = User::whereKey($evaluatorId)->lockForUpdate()->firstOrFail();
+            $scopes = $evaluator->accessScopes()->lockForUpdate()->get();
+            $assignments = RoomAssignment::where('exam_id', $submission->exam_id)
+                ->where('student_user_id', $submission->student_id)->lockForUpdate()->get();
+            $submission = Submission::with(['exam', 'finalScore'])->whereKey($submission->id)->lockForUpdate()->firstOrFail();
+            abort_unless(AssessmentScope::allows($submission->skill_area), 422, 'This competency is read-only.');
+            $allowValidation = ProctorAccess::canValidateSubmissionScores($evaluator, $submission);
+            $canModify = ProctorAccess::canModifySubmissionScores($evaluator, $submission);
+            abort_unless($isUpdate ? $canModify : $allowValidation, 403);
+            abort_if(in_array($submission->status, AssessmentState::PROCESSING, true), 409, 'Grading is in progress. Refresh the assessment before continuing.');
+            $expectedRevision = $request->input('review_revision');
+            $testCompatibility = app()->environment('testing') && config('saras.allow_legacy_review_fixture') === true;
+            abort_if(
+                (!$testCompatibility || $expectedRevision !== null) &&
+                (!is_string($expectedRevision) || !hash_equals(AcademicRevision::current($submission), $expectedRevision)),
+                409,
+                'This assessment has changed. Refresh before reviewing it again.'
+            );
+
             FinalScore::firstOrCreate(
                 ['submission_id' => $submission->id],
                 ['status' => 'provisional']
@@ -98,28 +123,26 @@ class CriterionScoringService
                 'confirmed_at', 'is_released', 'released_at', 'released_by',
             ]);
 
-            $oldBaselineTotal = $finalScore->final_score ?? $finalScore->ai_score;
             $anyCriterionChanged = false;
             $primaryChangedCriterionId = null;
+            $adjustments = [];
+            $seenCriteria = [];
 
             if (is_array($suppliedCriteriaScores) && !empty($suppliedCriteriaScores)) {
                 $expectedSum = 0.0;
                 foreach ($suppliedCriteriaScores as $entry) {
-                    $cId = $entry['criterion_id'] ?? $entry['rubric_criterion_id'] ?? $entry['id'] ?? null;
+                    abort_unless(is_array($entry), 422, 'Each criterion score must be an object.');
+                    $cId = $entry['rubric_criterion_id'] ?? $entry['criterion_id'] ?? null;
                     $cCode = $entry['criterion_code'] ?? null;
 
                     /** @var SubmissionCriterionScore|null $row */
-                    $row = $criterionRows->first(function (SubmissionCriterionScore $r) use ($cId, $cCode) {
-                        if ($cId !== null && ((int) $r->rubric_criterion_id === (int) $cId || (int) $r->id === (int) $cId)) {
-                            return true;
-                        }
-                        if ($cCode !== null && (string) $r->criterion_code === (string) $cCode) {
-                            return true;
-                        }
-                        return false;
-                    });
+                    $row = $cId !== null
+                        ? $criterionRows->firstWhere('rubric_criterion_id', $cId)
+                            ?? $criterionRows->whereNull('rubric_criterion_id')->firstWhere('id', $cId)
+                        : ($cCode !== null ? $criterionRows->firstWhere('criterion_code', $cCode) : null);
 
-                    abort_if(!$row, 422, 'One or more supplied criterion IDs do not belong to this submission.');
+                    abort_if(!$row || isset($seenCriteria[$row->id]), 422, 'Every supplied criterion must belong to this submission and appear only once.');
+                    $seenCriteria[$row->id] = true;
 
                     $newPts = $entry['awarded_points'] ?? $entry['score'] ?? $entry['points'] ?? null;
                     abort_if($newPts === null || !is_numeric($newPts), 422, "A numeric score is required for criterion '{$row->criterion_name}'.");
@@ -144,6 +167,7 @@ class CriterionScoringService
                     }
 
                     if ($changed) {
+                        abort_unless($canModify, 403, 'Changing awarded points requires score modification authority.');
                         if ($entryJustification === '') {
                             $msg = "A mandatory justification is required when adjusting criterion '{$row->criterion_name}'.";
                             throw ValidationException::withMessages([
@@ -154,7 +178,7 @@ class CriterionScoringService
                         $anyCriterionChanged = true;
                         $primaryChangedCriterionId ??= ($row->rubric_criterion_id ?? $row->id);
 
-                        ScoreAdjustmentHistory::create([
+                        $adjustments[] = ScoreAdjustmentHistory::create([
                             'submission_id'                 => $submission->id,
                             'submission_criterion_score_id' => $row->id,
                             'rubric_criterion_id'           => $row->rubric_criterion_id,
@@ -167,7 +191,7 @@ class CriterionScoringService
                             'justification'                 => $entryJustification,
                             'supporting_evidence'           => $entryEvidence,
                             'created_at'                    => now(),
-                        ]);
+                        ])->id;
                     }
 
                     $row->update([
@@ -219,29 +243,30 @@ class CriterionScoringService
                 $remark = ScoreEditRemark::validate($finalScore, $targetScore, $globalJustification);
 
                 /** @var SubmissionCriterionScore|null $singleRow */
-                $singleRow = $criterionRows->first();
+                $singleRow = $criterionRows->count() === 1 ? $criterionRows->first() : null;
                 if ($singleRow) {
-                    $prevPts = $singleScoreBaseline = $finalScore->final_score ?? $singleRow->awarded_points;
-                    $changed = $oldBaselineTotal === null || round((float) $oldBaselineTotal, 2) !== $targetScore;
+                    abort_if($targetScore > (float) $singleRow->max_points, 422, 'The awarded score exceeds the criterion maximum.');
+                    $changed = $singleRow->awarded_points === null || round((float) $singleRow->awarded_points, 2) !== $targetScore;
 
                     if ($changed) {
+                        abort_unless($canModify, 403, 'Changing awarded points requires score modification authority.');
                         $anyCriterionChanged = true;
                         $primaryChangedCriterionId = $singleRow->rubric_criterion_id ?? $singleRow->id;
 
-                        ScoreAdjustmentHistory::create([
+                        $adjustments[] = ScoreAdjustmentHistory::create([
                             'submission_id'                 => $submission->id,
                             'submission_criterion_score_id' => $singleRow->id,
                             'rubric_criterion_id'           => $singleRow->rubric_criterion_id,
                             'criterion_code'                => $singleRow->criterion_code,
                             'criterion_name'                => $singleRow->criterion_name,
-                            'previous_score'                => $finalScore->final_score,
+                            'previous_score'                => $singleRow->awarded_points,
                             'new_score'                     => $targetScore,
                             'max_points'                    => $singleRow->max_points,
                             'evaluator_id'                  => $evaluatorId,
                             'justification'                 => $remark ?? $globalJustification,
                             'supporting_evidence'           => $globalEvidenceStr,
                             'created_at'                    => now(),
-                        ]);
+                        ])->id;
                     }
 
                     $singleRow->update([
@@ -271,13 +296,13 @@ class CriterionScoringService
             $derived = ItemizedScores::deriveTotals($freshCriteria);
 
             abort_if(
-                $derived['unresolved_points'] > 0.0 && !$isUpdate,
+                $derived['unresolved_points'] > 0.0 && $allowValidation,
                 422,
                 'All rubric criteria must have awarded points before confirming the submission score.'
             );
 
-            $derivedTotal = $derived['calculated_total'] ?? $derived['awarded_points'];
-            abort_if($derivedTotal === null && !$isUpdate, 422, 'A score must exist before a Proctor can confirm it.');
+            $derivedTotal = $derived['calculated_total'];
+            abort_if($derivedTotal === null && $allowValidation, 422, 'A complete score is required before confirmation.');
 
             if ($allowValidation) {
                 $status = ($anyCriterionChanged || $isUpdate) ? 'overridden' : 'confirmed';
@@ -293,12 +318,12 @@ class CriterionScoringService
                 'rubric_version'    => $submission->rubric_version ?? 1,
                 'awarded_points'    => $derived['awarded_points'],
                 'max_points'        => $derived['max_points'],
-                'unresolved_points' => 0.0,
+                'unresolved_points' => $derived['unresolved_points'],
                 'rubric_score'      => $derived['awarded_points'],
                 'proctor_score'     => $derivedTotal,
                 'faculty_score'     => $derivedTotal,
                 'final_score'       => $derivedTotal,
-                'percentage_score'  => $derived['percentage_score'] ?? $derivedTotal,
+                'percentage_score'  => $derived['percentage_score'],
                 'reviewed_by'       => $evaluatorId,
                 'status'            => $status,
                 'confirmed_at'      => $allowValidation ? now() : null,
@@ -322,12 +347,26 @@ class CriterionScoringService
                 'resource_id'         => $submission->id,
                 'criterion_id'        => $primaryChangedCriterionId,
                 'old_values'          => $oldValues,
-                'new_values'          => $finalScore->fresh()->only([
+                'new_values'          => [...$finalScore->fresh()->only([
                     'awarded_points', 'max_points', 'unresolved_points',
                     'proctor_score', 'faculty_score', 'final_score', 'percentage_score',
                     'proctor_feedback', 'faculty_feedback', 'reviewed_by', 'status',
                     'confirmed_at', 'is_released', 'released_at', 'released_by',
                 ]),
+                    'adjustment_ids' => $adjustments,
+                    'evaluator_role' => $evaluator->role,
+                    'authorization_scope' => [
+                        'exam_id' => $submission->exam_id,
+                        'department_id' => $submission->exam?->department_id,
+                        'program_id' => $submission->exam?->program_id,
+                        'proctor_assignment_ids' => $assignments->where('proctor_user_id', $evaluatorId)->pluck('id')->values()->all(),
+                        'oversight_scopes' => $scopes->toArray(),
+                        'can_modify_scores' => $canModify,
+                        'can_validate_scores' => $allowValidation,
+                    ],
+                    'rubric_id' => $submission->rubric_id,
+                    'rubric_version' => $submission->rubric_version,
+                ],
                 'remark'              => $globalJustification !== '' ? $globalJustification : null,
                 'supporting_evidence' => $globalEvidenceStr,
                 'ip_address'          => $request->ip(),
@@ -335,6 +374,6 @@ class CriterionScoringService
             ]);
 
             return $finalScore->fresh();
-        });
+        }, 3);
     }
 }

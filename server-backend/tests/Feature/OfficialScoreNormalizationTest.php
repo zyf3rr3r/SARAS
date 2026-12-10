@@ -19,6 +19,12 @@ class OfficialScoreNormalizationTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['saras.allow_legacy_review_fixture' => true]);
+    }
+
     private function makeScope(array $skills): array
     {
         $mk = fn (string $role, string $email, ?string $sid = null) => User::create([
@@ -102,7 +108,7 @@ class OfficialScoreNormalizationTest extends TestCase
         $this->assertEquals(100.0, $by['database']['percentage']);
     }
 
-    public function test_legacy_score_without_max_points_is_treated_as_hundred_point_scale(): void
+    public function test_legacy_score_without_max_points_has_no_normalized_percentage(): void
     {
         $s = $this->makeScope(['word']);
         $this->released($s, 'word', 88, null);
@@ -110,12 +116,13 @@ class OfficialScoreNormalizationTest extends TestCase
         $res = $this->actingAs($s['student'], 'api')
             ->getJson("/api/results/student/{$s['student']->id}/summary?cycle_id={$s['cycle']->id}&exam_id={$s['exam']->id}")
             ->assertOk();
-        $this->assertEquals(100.0, $res->json('competencies.0.max_score'));
-        $this->assertEquals(88.0, $res->json('competencies.0.percentage'));
+        $this->assertNull($res->json('competencies.0.max_score'));
+        $this->assertNull($res->json('competencies.0.percentage'));
     }
 
     public function test_ranking_averages_percentages_not_raw_points(): void
     {
+        config(['saras.allow_synthetic_ranking' => true]);
         $s = $this->makeScope(['word', 'spreadsheet']);
         $this->released($s, 'word', 14, 20);
         $this->released($s, 'spreadsheet', 15, 20);

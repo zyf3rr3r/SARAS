@@ -27,6 +27,7 @@ class YearFourWebAssessmentFlowTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['saras.allow_legacy_review_fixture' => true]);
         config(['saras.enable_web_dev' => true]);
     }
 
@@ -34,6 +35,7 @@ class YearFourWebAssessmentFlowTest extends TestCase
     {
         Storage::fake('local');
         Config::set('queue.default', 'database');
+        config(['saras.allow_synthetic_ai_inference' => true]);
         Http::fake(['*' => Http::response(['error' => 'Ollama offline'], 503)]);
 
         $admin = $this->user('admin', 'flow-admin@saras.test');
@@ -74,7 +76,9 @@ class YearFourWebAssessmentFlowTest extends TestCase
         $this->actingAs($admin, 'api')->postJson("/api/exams/{$examId}/activate")
             ->assertOk()->assertJsonPath('exam.status', 'active');
 
+        $token = $this->fixtureSessionToken($student, $examId);
         $webId = $this->actingAs($student, 'api')->post('/api/submissions', [
+            'session_token' => $token,
             'exam_id' => $examId,
             'skill_area' => 'web_development',
             'files' => [
@@ -88,6 +92,7 @@ class YearFourWebAssessmentFlowTest extends TestCase
 
         $xlsx = base_path('tests/Fixtures/Evaluation/SARAS_Spreadsheet_Test01_Correct.xlsx');
         $spreadsheetId = $this->post('/api/submissions', [
+            'session_token' => $token,
             'exam_id' => $examId,
             'skill_area' => 'spreadsheet',
             'file' => UploadedFile::fake()->createWithContent('analysis.xlsx', file_get_contents($xlsx)),
@@ -168,15 +173,11 @@ class YearFourWebAssessmentFlowTest extends TestCase
             'remark'           => 'Resolved the qualitative model organization criterion after reviewing the workbook.',
         ])->assertOk();
 
-        $this->actingAs($proctor, 'api')->putJson("/api/rubrics/{$rubric->id}", [
+        $revision = $this->actingAs($proctor, 'api')->putJson("/api/rubrics/{$rubric->id}", [
             'name' => 'Year 4 reviewed rubric',
-        ])->assertOk()->assertJsonPath('status', 'draft');
-        $this->actingAs($proctor, 'api')->postJson($releaseUrl, [
-            'cycle_id' => $cycle->id, 'exam_id' => $examId,
-        ])->assertStatus(422);
-        $this->actingAs($proctor, 'api')->postJson("/api/rubrics/{$rubric->id}/approve")
-            ->assertOk()->assertJsonPath('status', 'approved');
-        $this->actingAs($proctor, 'api');
+        ])->assertOk()->assertJsonPath('status', 'draft')->json('id');
+        $this->assertNotSame($rubric->id, $revision);
+        $this->assertSame('approved', $rubric->fresh()->status);
 
         $this->postJson($releaseUrl, [
             'cycle_id' => $cycle->id, 'exam_id' => $examId,

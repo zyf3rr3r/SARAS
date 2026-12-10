@@ -5,7 +5,8 @@
  */
 import AppShell from "@/components/saras/AppShell";
 import SkillIcon from "@/components/saras/SkillIcon";
-import { examsApi, submissionsApi } from "@/api/services";
+import { examsApi, sessionApi, submissionsApi } from "@/api/services";
+import { setAssessmentSessionToken } from "@/api/client";
 import type { Exam } from "@/api/services";
 import { useAuth } from "@/contexts/AuthContext";
 import { getExamCurriculumSkills, SkillDomainMeta } from "@/lib/revalida-curriculum";
@@ -198,7 +199,7 @@ export default function SubmissionPortal() {
     shortName: "Word",
     badge: "DOCX",
     desc: "Technical documentation & formatting",
-    accept: ".docx,.doc",
+    accept: ".docx",
     max: "20 MB",
     title: "Technical Documentation",
     instruction: "Submit your document.",
@@ -370,6 +371,11 @@ export default function SubmissionPortal() {
         });
       } else {
         const f = incoming[0];
+        const extension = f.name.slice(f.name.lastIndexOf(".")).toLowerCase();
+        if (incoming.length !== 1 || f.size === 0 || !tab.accept.split(",").includes(extension)) {
+          toast.error(`Choose one non-empty file in an accepted format (${tab.accept}).`);
+          return;
+        }
         if (f.size > maxBytes) {
           toast.error(`File too large. Maximum allowed size is ${tab.max}`);
           return;
@@ -383,7 +389,7 @@ export default function SubmissionPortal() {
         setRenameError(null);
       }
     },
-    [isWebDev, files, maxBytes, tab.max]
+    [isWebDev, files, maxBytes, tab.max, tab.accept]
   );
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -429,6 +435,8 @@ export default function SubmissionPortal() {
     setUploadProgress(0);
     setUploadedBytes(0);
     try {
+      const { data } = await sessionApi.start(selectedExam.id);
+      setAssessmentSessionToken(data.session.session_token);
       const formData = new FormData();
       formData.append("exam_id", String(selectedExam.id));
       formData.append("skill_area", tab.key);
@@ -471,7 +479,7 @@ export default function SubmissionPortal() {
     }
   };
 
-  const isLocked = loadingExams || !selectedExam || selectedExam.status !== "active";
+  const isLocked = loadingExams || !selectedExam || selectedExam.status !== "active" || curriculumTabs.length === 0;
   const totalFileSizeMB = files.reduce((acc, f) => acc + f.size, 0) / 1024 / 1024;
 
   return (

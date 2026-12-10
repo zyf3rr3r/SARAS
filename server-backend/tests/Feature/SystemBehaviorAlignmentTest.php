@@ -30,6 +30,12 @@ class SystemBehaviorAlignmentTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['saras.allow_legacy_review_fixture' => true]);
+    }
+
     public function test_itemized_scoring_derives_totals_from_criteria_and_exposes_all_required_fields_on_release(): void
     {
         $ctx = $this->createMultiCriterionContext('CBA', 'College of Business Administration', 'BSBA', 'BS Business Administration');
@@ -278,6 +284,7 @@ class SystemBehaviorAlignmentTest extends TestCase
 
     public function test_analytics_and_privacy_aware_ranking_with_ties_and_trends(): void
     {
+        config(['saras.allow_synthetic_ranking' => true]);
         $ctx = $this->createMultiCriterionContext('CCIS', 'College of Computing and Information Sciences', 'BSIT', 'BS Information Technology');
         $exam = $ctx['exam'];
         $cycle = $ctx['cycle'];

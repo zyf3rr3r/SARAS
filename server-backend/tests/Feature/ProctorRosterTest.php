@@ -19,6 +19,12 @@ class ProctorRosterTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['saras.allow_legacy_review_fixture' => true]);
+    }
+
     public function test_admin_can_assign_a_roster_and_duplicate_students_are_rejected(): void
     {
         $admin = $this->user('admin');
@@ -254,9 +260,10 @@ class ProctorRosterTest extends TestCase
 
         // Student submits an answer; its roster assignment makes it visible to the Proctor.
         $this->actingAs($student, 'api')->post('/api/submissions', [
+            'session_token' => $this->fixtureSessionToken($student, $exam->id),
             'exam_id' => $exam->id,
             'skill_area' => 'programming',
-            'file' => UploadedFile::fake()->create('answer.py', 1, 'text/plain'),
+            'file' => UploadedFile::fake()->createWithContent('answer.py', 'print(1)'),
         ])->assertCreated();
         $submission = Submission::where('student_id', $student->id)->where('exam_id', $exam->id)->firstOrFail();
         $this->assertDatabaseHas('submission_files', ['submission_id' => $submission->id, 'file_type' => 'py']);

@@ -11,14 +11,17 @@ use App\Models\SubmissionCriterionScore;
 use App\Models\TestCase;
 use App\Services\WebProjectRuntimeService;
 use App\Support\ProctorAccess;
+use App\Support\AssessmentScope;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 class RubricController extends Controller
 {
     private function ensureExamAllowsRubricMutation(Exam $exam): void
     {
+        AssessmentScope::requireMutableExam($exam);
         abort_if(
             in_array($exam->status, ['closed', 'archived'], true),
             422,
@@ -44,6 +47,7 @@ class RubricController extends Controller
             'exam_id'  => 'required|exists:exams,id',
             'name'     => 'nullable|string',
             'criteria' => 'nullable|array',
+            'criteria.*.skill_type' => ['required', Rule::in(AssessmentScope::mutableCompetencies())],
         ]);
         if ($validator->fails()) return response()->json($validator->errors(), 400);
 
@@ -56,47 +60,52 @@ class RubricController extends Controller
         );
         $this->ensureExamAllowsRubricMutation($exam);
 
-        $rubric = Rubric::create([
-            'exam_id'    => $request->exam_id,
-            'name'       => $request->name ?? 'Standard Assessment Rubric',
-            'created_by' => $user->id,
-            'version'    => 1,
-            'status'     => 'draft',
-        ]);
+        return DB::transaction(function () use ($exam, $request, $user) {
+            $exam = Exam::whereKey($exam->id)->lockForUpdate()->firstOrFail();
+            $this->ensureExamAllowsRubricMutation($exam);
+            $version = ((int) $exam->rubrics()->max('version')) + 1;
+            $rubric = Rubric::create([
+                'exam_id'    => $request->exam_id,
+                'name'       => $request->name ?? 'Standard Assessment Rubric',
+                'created_by' => $user->id,
+                'version'    => $version,
+                'status'     => 'draft',
+            ]);
 
-        if ($request->has('criteria')) {
-            foreach ($request->criteria as $criterionData) {
-                $testCases = $criterionData['test_cases'] ?? ($criterionData['testCases'] ?? []);
-                unset($criterionData['test_cases'], $criterionData['testCases']);
+            if ($request->has('criteria')) {
+                foreach ($request->criteria as $criterionData) {
+                    $testCases = $criterionData['test_cases'] ?? ($criterionData['testCases'] ?? []);
+                    unset($criterionData['test_cases'], $criterionData['testCases']);
 
-                $criterion = RubricCriterion::create(array_merge($criterionData, ['rubric_id' => $rubric->id]));
+                    $criterion = RubricCriterion::create(array_merge($criterionData, ['rubric_id' => $rubric->id]));
 
-                if (!empty($testCases) && is_array($testCases)) {
-                    foreach ($testCases as $tc) {
-                        TestCase::create([
-                            'rubric_criterion_id' => $criterion->id,
-                            'input'               => $tc['input'] ?? '',
-                            'expected_output'     => $tc['expected_output'] ?? '',
-                            'is_hidden'           => (bool)($tc['is_hidden'] ?? false),
-                            'points'              => (float)($tc['points'] ?? 10.0),
-                            'description'         => $tc['description'] ?? null,
-                        ]);
+                    if (!empty($testCases) && is_array($testCases)) {
+                        foreach ($testCases as $tc) {
+                            TestCase::create([
+                                'rubric_criterion_id' => $criterion->id,
+                                'input'               => $tc['input'] ?? '',
+                                'expected_output'     => $tc['expected_output'] ?? '',
+                                'is_hidden'           => (bool)($tc['is_hidden'] ?? false),
+                                'points'              => (float)($tc['points'] ?? 10.0),
+                                'description'         => $tc['description'] ?? null,
+                            ]);
+                        }
                     }
                 }
             }
-        }
 
-        AuditLog::create([
-            'user_id'       => $user->id,
-            'action'        => 'rubric_created',
-            'resource_type' => 'Rubric',
-            'resource_id'   => $rubric->id,
-            'new_values'    => ['exam_id' => $exam->id, 'version' => 1, 'status' => 'draft'],
-            'ip_address'    => $request->ip(),
-            'user_agent'    => $request->userAgent(),
-        ]);
+            AuditLog::create([
+                'user_id'       => $user->id,
+                'action'        => 'rubric_created',
+                'resource_type' => 'Rubric',
+                'resource_id'   => $rubric->id,
+                'new_values'    => ['exam_id' => $exam->id, 'version' => $version, 'status' => 'draft'],
+                'ip_address'    => $request->ip(),
+                'user_agent'    => $request->userAgent(),
+            ]);
 
-        return response()->json($rubric->load('criteria.testCases'), 201);
+            return response()->json($rubric->load('criteria.testCases'), 201);
+        });
     }
 
     public function show($id)
@@ -118,34 +127,66 @@ class RubricController extends Controller
         );
         $this->ensureExamAllowsRubricMutation($rubric->exam);
 
-        $hasReleasedResults = Submission::where('rubric_id', $rubric->id)
-            ->whereHas('finalScore', fn ($q) => $q->where('is_released', true))
-            ->exists();
-        abort_if(
-            $hasReleasedResults,
-            422,
-            'Cannot modify a rubric version linked to officially released results. Create a new rubric version instead.'
-        );
+        return DB::transaction(function () use ($rubric, $user, $request) {
+            $exam = Exam::whereKey($rubric->exam_id)->lockForUpdate()->firstOrFail();
+            $this->ensureExamAllowsRubricMutation($exam);
+            $rubric = Rubric::whereKey($rubric->id)->lockForUpdate()->firstOrFail();
+            $this->ensureMutableCompetencies($rubric);
+            $oldValues = $rubric->only(['name', 'status', 'version', 'approved_by', 'approved_at']);
 
-        $oldValues = $rubric->only(['name', 'status', 'version', 'approved_by', 'approved_at']);
-        $rubric->update(array_merge($request->only(['name']), [
-            'status'      => 'draft',
-            'approved_by' => null,
-            'approved_at' => null,
-        ]));
+            if ($this->isImmutable($rubric)) {
+                $draft = $this->newDraft($rubric, $user->id);
+                foreach ($rubric->criteria()->with('testCases')->get() as $criterion) {
+                    $copy = $criterion->replicate();
+                    $copy->rubric_id = $draft->id;
+                    $copy->save();
+                    foreach ($criterion->testCases as $testCase) {
+                        $testCopy = $testCase->replicate();
+                        $testCopy->rubric_criterion_id = $copy->id;
+                        $testCopy->save();
+                    }
+                }
+                $rubric = $draft;
+            }
+            $rubric->update($request->only(['name']));
 
-        AuditLog::create([
-            'user_id'       => $user->id,
-            'action'        => 'rubric_updated',
-            'resource_type' => 'Rubric',
-            'resource_id'   => $rubric->id,
-            'old_values'    => $oldValues,
-            'new_values'    => $rubric->fresh()->only(['name', 'status', 'version', 'approved_by', 'approved_at']),
-            'ip_address'    => $request->ip(),
-            'user_agent'    => $request->userAgent(),
+            AuditLog::create([
+                'user_id'       => $user->id,
+                'action'        => 'rubric_updated',
+                'resource_type' => 'Rubric',
+                'resource_id'   => $rubric->id,
+                'old_values'    => $oldValues,
+                'new_values'    => $rubric->fresh()->only(['name', 'status', 'version', 'approved_by', 'approved_at']),
+                'ip_address'    => $request->ip(),
+                'user_agent'    => $request->userAgent(),
+            ]);
+
+            return response()->json($rubric->load('criteria.testCases'));
+        });
+    }
+
+    private function isImmutable(Rubric $rubric): bool
+    {
+        return $rubric->status !== 'draft'
+            || Submission::where('rubric_id', $rubric->id)->exists()
+            || SubmissionCriterionScore::where('rubric_id', $rubric->id)->exists();
+    }
+
+    private function ensureMutableCompetencies(Rubric $rubric): void
+    {
+        abort_if($rubric->criteria()->whereNotIn('skill_type', AssessmentScope::mutableCompetencies())->exists(), 422, 'This rubric contains a historical competency and is read-only.');
+    }
+
+    private function newDraft(Rubric $rubric, int $userId): Rubric
+    {
+        return Rubric::create([
+            'exam_id' => $rubric->exam_id,
+            'name' => $rubric->name,
+            'title' => $rubric->title,
+            'created_by' => $userId,
+            'version' => ((int) Rubric::where('exam_id', $rubric->exam_id)->max('version')) + 1,
+            'status' => 'draft',
         ]);
-
-        return response()->json($rubric->load('criteria.testCases'));
     }
 
     public function destroy(Request $request, $id)
@@ -159,9 +200,8 @@ class RubricController extends Controller
         );
         $this->ensureExamAllowsRubricMutation($rubric->exam);
 
-        $isReferenced = Submission::where('rubric_id', $rubric->id)->exists()
-            || SubmissionCriterionScore::where('rubric_id', $rubric->id)->exists();
-        abort_if($isReferenced, 422, 'Cannot delete a rubric version already associated with student submissions.');
+        $this->ensureMutableCompetencies($rubric);
+        abort_if($this->isImmutable($rubric), 422, 'Only unused draft rubrics may be deleted.');
 
         $rubric->delete();
 
@@ -211,6 +251,8 @@ class RubricController extends Controller
         }
 
         return DB::transaction(function () use ($request, $user, $exam, $template) {
+            $exam = Exam::whereKey($exam->id)->lockForUpdate()->firstOrFail();
+            $this->ensureExamAllowsRubricMutation($exam);
             $nextVersion = ((int) Rubric::where('exam_id', $exam->id)->max('version')) + 1;
             $rubric = Rubric::create([
                 'exam_id'    => $exam->id,
@@ -410,32 +452,20 @@ class RubricController extends Controller
             'Only assigned Proctor Evaluators or explicitly authorized Deans/Program Chairs may modify rubric criteria.'
         );
         $this->ensureExamAllowsRubricMutation($rubric->exam);
-        $criteria = $request->input('criteria', []);
+        $request->validate([
+            'criteria' => 'present|array',
+            'criteria.*.skill_type' => ['required', Rule::in(AssessmentScope::mutableCompetencies())],
+        ]);
+        $criteria = $request->input('criteria');
 
         return DB::transaction(function () use ($request, $user, $rubric, $criteria) {
-            $isReferencedBySubmissions = Submission::where('rubric_id', $rubric->id)->exists()
-                || SubmissionCriterionScore::where('rubric_id', $rubric->id)->exists();
-
-            if ($isReferencedBySubmissions) {
-                $nextVersion = ((int) Rubric::where('exam_id', $rubric->exam_id)->max('version')) + 1;
-                $targetRubric = Rubric::create([
-                    'exam_id'    => $rubric->exam_id,
-                    'name'       => $rubric->name ?? $rubric->title ?? 'Standard Assessment Rubric',
-                    'title'      => $rubric->title ?? $rubric->name ?? 'Standard Assessment Rubric',
-                    'created_by' => $user->id,
-                    'version'    => max(2, $nextVersion),
-                    'status'     => 'draft',
-                ]);
+            $exam = Exam::whereKey($rubric->exam_id)->lockForUpdate()->firstOrFail();
+            $this->ensureExamAllowsRubricMutation($exam);
+            $rubric = Rubric::whereKey($rubric->id)->lockForUpdate()->firstOrFail();
+            $this->ensureMutableCompetencies($rubric);
+            if ($this->isImmutable($rubric)) {
+                $targetRubric = $this->newDraft($rubric, $user->id);
             } else {
-                $nextVersion = $rubric->status === 'approved'
-                    ? ((int) ($rubric->version ?? 1)) + 1
-                    : ((int) ($rubric->version ?? 1));
-                $rubric->update([
-                    'version'     => $nextVersion,
-                    'status'      => 'draft',
-                    'approved_by' => null,
-                    'approved_at' => null,
-                ]);
                 $rubric->criteria()->delete();
                 $targetRubric = $rubric;
             }
@@ -484,6 +514,8 @@ class RubricController extends Controller
         $user = auth('api')->user();
 
         return DB::transaction(function () use ($request, $user, $id) {
+            $source = Rubric::findOrFail($id);
+            Exam::whereKey($source->exam_id)->lockForUpdate()->firstOrFail();
             $rubric = Rubric::whereKey($id)->lockForUpdate()->firstOrFail();
             $rubric->load(['criteria', 'exam.skills']);
 
@@ -493,9 +525,20 @@ class RubricController extends Controller
                 'Only assigned Proctor Evaluators or explicitly authorized Deans/Program Chairs may approve academic rubrics. EDP System Administrators cannot approve academic rubrics.'
             );
             $this->ensureExamAllowsRubricMutation($rubric->exam);
+            $this->ensureMutableCompetencies($rubric);
+            if ($rubric->status === 'approved') {
+                return response()->json($rubric->load('criteria.testCases'));
+            }
+            abort_if($this->isImmutable($rubric), 422, 'Create a new draft to change this rubric.');
 
             $enabledSkills = $rubric->exam->skills->where('enabled', true)->pluck('skill_type')->unique();
             $groups = $rubric->criteria->groupBy('skill_type');
+            if ($rubric->exam->status === 'active') {
+                $alreadyApproved = $rubric->exam->rubrics()->where('status', 'approved')
+                    ->whereHas('criteria', fn ($q) => $q->whereIn('skill_type', $groups->keys()))
+                    ->exists();
+                abort_if($alreadyApproved, 409, 'This active examination already has an approved rubric for one or more of these competencies.');
+            }
             if ($groups->isEmpty()) {
                 return response()->json(['message' => 'Add criteria before approving this rubric.'], 422);
             }
@@ -511,8 +554,8 @@ class RubricController extends Controller
                     if (trim((string) $criterion->criteria) === '' || $criterion->weight <= 0 || $criterion->max_points <= 0) {
                         return response()->json(['message' => "Complete each {$skill} criterion before approval."], 422);
                     }
-                    if ($skill === 'web_development' && array_key_exists('expected_status', $criterion->rule_config ?? [])) {
-                        return response()->json(['message' => 'Web Development scores must come from source evidence, request tests, or proctor review.'], 422);
+                    if (array_key_exists('expected_status', $criterion->rule_config ?? [])) {
+                        return response()->json(['message' => 'Assessment scores must come from verified evidence or Proctor review.'], 422);
                     }
                     if ($skill === 'web_development' && $criterion->eval_type === 'deterministic'
                         && !in_array($criterion->rule_config['check'] ?? null, [

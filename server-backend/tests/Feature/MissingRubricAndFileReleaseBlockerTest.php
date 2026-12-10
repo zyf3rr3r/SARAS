@@ -22,6 +22,12 @@ class MissingRubricAndFileReleaseBlockerTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['saras.allow_legacy_review_fixture' => true]);
+    }
+
     private function createScope(string $suffix, string $skill = 'word'): array
     {
         $admin = User::create([

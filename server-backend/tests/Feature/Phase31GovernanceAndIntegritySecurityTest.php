@@ -31,6 +31,12 @@ class Phase31GovernanceAndIntegritySecurityTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['saras.allow_legacy_review_fixture' => true]);
+    }
+
     public function test_edp_cannot_mutate_delete_reprocess_confirmed_records_or_be_assigned_as_proctor(): void
     {
         $edp = User::create([

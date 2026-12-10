@@ -31,7 +31,6 @@ export default function ProctorRoster() {
   const isAdmin = user?.role === "admin";
   const [rows, setRows] = useState<RoomAssignment[]>([]);
   const [loading, setLoading] = useState(true);
-  const [checkingInId, setCheckingInId] = useState<number | null>(null);
   const [releasingId, setReleasingId] = useState<number | null>(null);
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -92,35 +91,6 @@ export default function ProctorRoster() {
     setRoomFilter("all");
     setProgramFilter("all");
     setYearLevelFilter("all");
-  };
-
-  const handleCheckIn = async (
-    row: RoomAssignment,
-    status: "present" | "absent" | "pending"
-  ) => {
-    setCheckingInId(row.id);
-    try {
-      const { data } = await proctorApi.checkIn(row.id, {
-        attendance_status: status,
-        seat_number: row.seat_number ?? null,
-      });
-      setRows((prev) =>
-        prev.map((item) =>
-          item.id === row.id
-            ? { ...item, attendance_status: data?.attendance_status ?? status }
-            : item
-        )
-      );
-      toast.success(
-        `Attendance for ${row.student_name} updated to ${status}.`
-      );
-    } catch (err: any) {
-      toast.error(
-        err?.response?.data?.message || "Failed to update attendance status."
-      );
-    } finally {
-      setCheckingInId(null);
-    }
   };
 
   const handleReleaseResults = async (row: RoomAssignment) => {
@@ -195,11 +165,11 @@ export default function ProctorRoster() {
                 {isAdmin ? "Supervised Exam Roster" : "My Assigned Students"}
               </h1>
               <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-bold text-white border border-white/20 tabular-nums">
-                {selectedCycle?.school_year_label ?? "SY 2026-2027"}
+                {selectedCycle?.school_year_label ?? "Cycle unavailable"}
               </span>
             </div>
             <p className="mt-1 text-xs text-white/75">
-              Manage attendance, seat assignments, result release, and PDF reports.
+              View seat assignments, release results, and download PDF reports.
             </p>
           </div>
           <button
@@ -360,14 +330,12 @@ export default function ProctorRoster() {
                         <th className="px-4 py-3">Student</th>
                         <th className="px-4 py-3">Exam</th>
                         <th className="px-4 py-3">Room / Seat</th>
-                        <th className="px-4 py-3">Attendance</th>
                         <th className="px-4 py-3 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#E4E7EE]">
                       {filtered.map((row) => {
                         const targetStudentUserId = row.student_user_id;
-                        const attendance = row.attendance_status ?? "pending";
 
                         return (
                           <tr key={row.id}>
@@ -394,23 +362,6 @@ export default function ProctorRoster() {
                             <td className="px-4 py-3 text-[#475467]">
                               {row.room?.name ?? "-"}
                               {row.seat_number ? ` · ${row.seat_number}` : ""}
-                            </td>
-                            <td className="px-4 py-3">
-                              <span
-                                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold capitalize ${
-                                  attendance === "present"
-                                    ? "border-[#0A6B0A]/30 bg-[#0A6B0A]/10 text-[#0A6B0A]"
-                                    : attendance === "absent"
-                                    ? "border-[#D92D20]/30 bg-[#FEE2E2]/60 text-[#D92D20]"
-                                    : "border-[#E4E7EE] bg-[#F8FAFC] text-[#475467]"
-                                }`}
-                                title="Attendance recording is disabled under the approved SARAS scope"
-                              >
-                                {attendance === "present" && (
-                                  <CheckCircle2 size={13} className="text-[#0A6B0A] shrink-0" />
-                                )}
-                                {attendance === "pending" ? "Not tracked" : attendance}
-                              </span>
                             </td>
                             <td className="px-4 py-3 text-right">
                               <div className="flex items-center justify-end gap-1.5">

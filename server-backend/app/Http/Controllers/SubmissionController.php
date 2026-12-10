@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Events\GradingStatusUpdated;
 use App\Jobs\ProcessGradingJob;
+use App\Models\ActiveAssessmentSession;
 use App\Models\AuditLog;
 use App\Models\Exam;
 use App\Models\ExamSkill;
@@ -11,7 +12,10 @@ use App\Models\RoomAssignment;
 use App\Models\Rubric;
 use App\Models\Submission;
 use App\Models\SubmissionFile;
+use App\Models\User;
 use App\Support\ProctorAccess;
+use App\Support\AssessmentScope;
+use App\Support\AssessmentState;
 use App\Support\ItemizedScores;
 use App\Support\StudentResultVisibility;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -21,6 +25,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use App\Services\FileParserService;
 
 class SubmissionController extends Controller
@@ -77,32 +82,7 @@ class SubmissionController extends Controller
             ], 422);
         }
 
-        // 2b. Verify Active Assessment Session integrity
         $sessionToken = $request->header('X-Assessment-Session-Token') ?? $request->input('session_token');
-        $activeSession = \App\Models\ActiveAssessmentSession::where('student_id', auth('api')->id())
-            ->where('status', 'ACTIVE')
-            ->whereNull('ended_at')
-            ->latest('started_at')
-            ->first();
-
-        if ($activeSession) {
-            if (!$sessionToken || !hash_equals((string) $activeSession->session_token, (string) $sessionToken)) {
-                return response()->json([
-                    'error'   => 'Active Assessment Session Mismatch',
-                    'message' => 'An active assessment session exists on another workstation. Continue from your authorized workstation or contact your Proctor to reset the session.',
-                ], 403);
-            }
-        } elseif ($sessionToken) {
-            $currentSession = \App\Models\ActiveAssessmentSession::where('session_token', $sessionToken)
-                ->where('student_id', auth('api')->id())
-                ->first();
-            if (!$currentSession || in_array($currentSession->status, ['RESET_BY_PROCTOR', 'RESET_BY_ADMIN', 'TERMINATED', 'COMPLETED'], true)) {
-                return response()->json([
-                    'error'   => 'Assessment Session Reset',
-                    'message' => 'Your active assessment session is no longer active. Please start a new session on your authorized device.',
-                ], 403);
-            }
-        }
 
         // 3. Collect upload files
         $uploadFiles = [];
@@ -130,7 +110,25 @@ class SubmissionController extends Controller
         $storedPaths = [];
 
         try {
-            $submission = DB::transaction(function () use ($request, $studentId, $uploadFiles, $customName, $hashes, &$storedPaths) {
+            $submission = DB::transaction(function () use ($request, $studentId, $sessionToken, $uploadFiles, $customName, $hashes, &$storedPaths) {
+                // The student row serializes first uploads even when no submission exists yet.
+                $student = User::whereKey($studentId)->lockForUpdate()->firstOrFail();
+                abort_unless($student->role === 'student', 403);
+                $exam = Exam::whereKey($request->exam_id)->lockForUpdate()->firstOrFail();
+                ProctorAccess::requireExam($student, $exam);
+                AssessmentScope::requireMutableExam($exam);
+                abort_unless($exam->status === 'active' && (!$exam->deadline || now()->lte(Carbon::parse($exam->deadline))), 422, 'This examination is closed to submissions.');
+
+                if (config('saras.require_assessment_session', true) || $sessionToken !== null) {
+                    $session = ActiveAssessmentSession::where('student_id', $studentId)
+                        ->where('exam_id', $exam->id)
+                        ->where('status', 'ACTIVE')
+                        ->whereNull('ended_at')
+                        ->lockForUpdate()
+                        ->first();
+                    abort_unless($session?->matchesToken($sessionToken), 403, 'Start or resume the active session for this examination before submitting.');
+                }
+
                 $existing = Submission::where('student_id', $studentId)
                     ->where('exam_id', $request->exam_id)
                     ->where('skill_area', $request->skill_area)
@@ -146,27 +144,29 @@ class SubmissionController extends Controller
                         abort(409, 'A submission for this competency is currently queued or being evaluated. Please wait for processing to finish.');
                     }
 
-                    $submission = $existing;
-                    $submission->update([
-                        'status'       => 'queued',
-                        'submitted_at' => now(),
-                    ]);
-
-                    $submission->files()->delete();
+                    abort(409, 'A submission already exists for this examination and competency.');
                 } else {
+                    $rubric = $exam->rubrics()->where('status', 'approved')
+                        ->whereHas('criteria', fn ($q) => $q->where('skill_type', $request->skill_area))
+                        ->orderByDesc('version')->orderByDesc('id')->first();
                     $submission = Submission::create([
                         'student_id'   => $studentId,
                         'exam_id'      => $request->exam_id,
                         'skill_area'   => $request->skill_area,
                         'status'       => 'queued',
                         'submitted_at' => now(),
+                        'rubric_id'    => $rubric?->id,
+                        'rubric_version' => $rubric?->version,
                     ]);
                 }
 
                 foreach ($uploadFiles as $idx => $f) {
                     $ext = strtolower($f->getClientOriginalExtension());
                     $origName = (count($uploadFiles) === 1 && !empty($customName)) ? $customName : $f->getClientOriginalName();
-                    $path = $f->store('submissions/' . $submission->id, 'local');
+                    $path = $f->storeAs('submissions/' . $submission->id, (string) Str::uuid() . '.' . $ext, 'local');
+                    if ($path === false) {
+                        throw new \RuntimeException('Submission storage failed.');
+                    }
                     $storedPaths[] = $path;
 
                     SubmissionFile::create([
@@ -175,7 +175,7 @@ class SubmissionController extends Controller
                         'file_path'        => $path,
                         'original_name'    => $origName,
                         'file_size'        => $f->getSize(),
-                        'mime_type'        => $f->getMimeType(),
+                        'mime_type'        => (new \finfo(FILEINFO_MIME_TYPE))->file($f->getRealPath()) ?: 'application/octet-stream',
                         'file_hash_sha256' => $hashes[$idx] ?? null,
                     ]);
                 }
@@ -227,18 +227,24 @@ class SubmissionController extends Controller
 
     public function update(Request $request, $id)
     {
-        $user = auth('api')->user();
-        $submission = Submission::with('finalScore')->findOrFail($id);
+        return DB::transaction(fn () => $this->updateLockedSubmission($request, $id));
+    }
+
+    private function updateLockedSubmission(Request $request, $id)
+    {
+        $user = User::whereKey(auth('api')->id())->lockForUpdate()->firstOrFail();
+        $submission = Submission::with('finalScore')->whereKey($id)->lockForUpdate()->firstOrFail();
         ProctorAccess::requireSubmission($user, $submission);
         abort_unless(ProctorAccess::isAdministrator($user), 403, 'Submission status is managed by the assessment workflow.');
+        abort_unless(AssessmentScope::allows($submission->skill_area), 422, 'This competency is read-only.');
 
-        if (StudentResultVisibility::isSubmissionLockedForAutomatedReprocessing($submission)) {
+        if (!AssessmentState::mayReprocess($submission)) {
             abort(403, 'Confirmed or officially released academic submissions are protected and cannot be modified by administrative endpoints.');
         }
 
         // Administrative recovery is restricted to re-queuing failed/stuck technical evaluations only
         $request->validate(['status' => 'required|in:queued']);
-        if (!in_array((string) $submission->status, ['submitted', 'grading_failed', 'queued'], true)) {
+        if (!in_array((string) $submission->status, AssessmentState::RECOVERABLE, true)) {
             abort(422, 'Administrative status recovery is only permitted for ungraded or failed technical processing states.');
         }
 
@@ -262,10 +268,16 @@ class SubmissionController extends Controller
 
     public function destroy(Request $request, $id)
     {
-        $user = auth('api')->user();
-        $submission = Submission::with('finalScore')->findOrFail($id);
+        return DB::transaction(fn () => $this->deleteLockedSubmission($id));
+    }
+
+    private function deleteLockedSubmission($id)
+    {
+        $user = User::whereKey(auth('api')->id())->lockForUpdate()->firstOrFail();
+        $submission = Submission::with('finalScore')->whereKey($id)->lockForUpdate()->firstOrFail();
         ProctorAccess::requireSubmission($user, $submission);
         abort_unless(ProctorAccess::isAdministrator($user), 403, 'Only administrators can delete ungraded submission stubs.');
+        abort_unless(AssessmentScope::allows($submission->skill_area), 422, 'This competency is read-only.');
 
         $hasAcademicRecords = StudentResultVisibility::isSubmissionLockedForAutomatedReprocessing($submission)
             || $submission->finalScore !== null
@@ -273,7 +285,7 @@ class SubmissionController extends Controller
             || $submission->aiAssessment()->exists()
             || $submission->scoreAdjustments()->exists();
 
-        if ($submission->status !== 'submitted' || $hasAcademicRecords) {
+        if ($submission->status !== 'submitted' || $hasAcademicRecords || $submission->files()->exists()) {
             return response()->json(['error' => 'Cannot delete a submission with evaluation or academic records.'], 403);
         }
 
@@ -307,35 +319,49 @@ class SubmissionController extends Controller
         ProctorAccess::requireSubmission(auth('api')->user(), $submission);
         $file = SubmissionFile::where('submission_id', $id)->findOrFail($fileId);
 
-        if (!Storage::exists($file->file_path)) {
-            abort(404, 'File not found on storage server.');
-        }
-
+        $disk = Storage::disk('local');
+        $path = $this->submissionStoragePath($file);
+        $name = basename(str_replace('\\', '/', preg_replace('/[\x00-\x1F\x7F]/', '', (string) $file->original_name))) ?: 'submission';
+        $headers = [
+            'Content-Type' => 'application/octet-stream',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Security-Policy' => "default-src 'none'; sandbox",
+            'Cache-Control' => 'private, no-store',
+        ];
         if ($request->boolean('preview') || $request->query('disposition') === 'inline') {
-            $ext = strtolower(pathinfo($file->original_name, PATHINFO_EXTENSION));
+            $ext = strtolower((string) $file->file_type);
             $textExtensions = [
                 'c', 'h', 'cpp', 'cc', 'java', 'py', 'sql', 'js', 'jsx',
                 'ts', 'tsx', 'php', 'html', 'htm', 'css', 'json', 'xml',
                 'txt', 'md', 'csv', 'yaml', 'yml'
             ];
 
+            $mime = $disk->mimeType($path);
             if (in_array($ext, $textExtensions, true)) {
-                $mimeType = 'text/plain; charset=utf-8';
-            } elseif ($ext === 'pdf') {
-                $mimeType = 'application/pdf';
-            } elseif (in_array($ext, ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp'], true)) {
-                $mimeType = Storage::mimeType($file->file_path) ?: 'image/' . ($ext === 'svg' ? 'svg+xml' : $ext);
-            } else {
-                $mimeType = Storage::mimeType($file->file_path) ?: 'application/octet-stream';
+                $headers['Content-Type'] = 'text/plain; charset=utf-8';
+            } elseif (in_array($ext, ['png', 'jpg', 'jpeg', 'gif', 'webp'], true)
+                && in_array($mime, ['image/png', 'image/jpeg', 'image/gif', 'image/webp'], true)) {
+                $headers['Content-Type'] = $mime;
             }
 
-            return Storage::response($file->file_path, $file->original_name, [
-                'Content-Type' => $mimeType,
-                'Content-Disposition' => 'inline; filename="' . addslashes($file->original_name) . '"',
-            ]);
+            if ($headers['Content-Type'] !== 'application/octet-stream') {
+                return $disk->response($path, $name, $headers);
+            }
         }
 
-        return Storage::download($file->file_path, $file->original_name);
+        return $disk->download($path, $name, $headers);
+    }
+
+    private function submissionStoragePath(SubmissionFile $file): string
+    {
+        $disk = Storage::disk('local');
+        $path = (string) $file->file_path;
+        abort_unless(preg_match('~^submissions/(?:[a-zA-Z0-9_.-]+/)*[a-zA-Z0-9_.-]+$~D', $path)
+            && !array_intersect(explode('/', $path), ['.', '..']), 404);
+        $root = realpath($disk->path('submissions'));
+        $actual = realpath($disk->path($path));
+        abort_unless($root && $actual && str_starts_with($actual, $root . DIRECTORY_SEPARATOR) && is_file($actual), 404);
+        return $path;
     }
 
     /**
@@ -347,12 +373,8 @@ class SubmissionController extends Controller
         ProctorAccess::requireSubmission(auth('api')->user(), $submission);
         $file = SubmissionFile::where('submission_id', $id)->findOrFail($fileId);
 
-        if (!Storage::exists($file->file_path)) {
-            abort(404, 'File not found on storage server.');
-        }
-
-        $fullPath = Storage::path($file->file_path);
-        $ext = strtolower(pathinfo($file->original_name, PATHINFO_EXTENSION));
+        $fullPath = Storage::disk('local')->path($this->submissionStoragePath($file));
+        $ext = strtolower((string) $file->file_type);
 
         if (in_array($ext, ['docx', 'doc'])) {
             $data = $parser->parseDocxForPreview($fullPath);

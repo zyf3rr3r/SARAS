@@ -94,28 +94,30 @@ Route::middleware(['auth:api', 'single.session'])->group(function () {
         }
 
         $zipOk = class_exists(\ZipArchive::class);
+        $aiEnabled = app()->environment('testing') && config('saras.allow_synthetic_ai_inference') === true;
+        $sandboxesEnabled = app()->environment('testing') && config('saras.allow_synthetic_sandbox_execution') === true;
         $ollamaAvailable = false;
         try {
-            $ollamaAvailable = app(\App\Services\OllamaService::class)->isAvailable();
+            $ollamaAvailable = $aiEnabled && app(\App\Services\OllamaService::class)->isAvailable();
         } catch (\Throwable) {
             $ollamaAvailable = false;
         }
 
         $progAvailable = false;
         try {
-            $progAvailable = app(\App\Services\ProgrammingSandboxService::class)->isAvailable();
+            $progAvailable = $sandboxesEnabled && app(\App\Services\ProgrammingSandboxService::class)->isAvailable();
         } catch (\Throwable) {
             $progAvailable = false;
         }
 
         $dbSandboxAvailable = false;
         try {
-            $dbSandboxAvailable = app(\App\Services\DatabaseSandboxService::class)->isAvailable();
+            $dbSandboxAvailable = $sandboxesEnabled && app(\App\Services\DatabaseSandboxService::class)->isAvailable();
         } catch (\Throwable) {
             $dbSandboxAvailable = false;
         }
 
-        $webRunnerConfigured = trim((string) config('services.web_runner.url')) !== ''
+        $webRunnerConfigured = $sandboxesEnabled && trim((string) config('services.web_runner.url')) !== ''
             && trim((string) config('services.web_runner.token')) !== '';
 
         return response()->json([
@@ -124,9 +126,9 @@ Route::middleware(['auth:api', 'single.session'])->group(function () {
             'engines'   => [
                 'database'            => $dbOk ? 'online' : 'offline',
                 'docx_xlsx_parser'    => $zipOk ? 'online' : 'offline',
-                'ollama_ai'           => $ollamaAvailable ? 'online' : 'offline',
-                'programming_sandbox' => $progAvailable ? 'online' : 'offline',
-                'database_sandbox'    => $dbSandboxAvailable ? 'online' : 'offline',
+                'ollama_ai'           => !$aiEnabled ? 'disabled' : ($ollamaAvailable ? 'online' : 'offline'),
+                'programming_sandbox' => !$sandboxesEnabled ? 'disabled' : ($progAvailable ? 'online' : 'offline'),
+                'database_sandbox'    => !$sandboxesEnabled ? 'disabled' : ($dbSandboxAvailable ? 'online' : 'offline'),
                 'web_runner'          => $webRunnerConfigured ? 'configured' : 'proctor_review',
                 'queue_connection'    => (string) config('queue.default', 'sync'),
             ],

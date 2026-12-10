@@ -1,4 +1,3 @@
-/** Animated score ring — green when passing (>=75), amber for provisional, red when failing */
 import { useEffect, useState } from "react";
 
 export default function ScoreRing({
@@ -22,7 +21,7 @@ export default function ScoreRing({
 
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
-  const ringColor = color ?? (score >= 75 ? "#0A6B0A" : score >= 60 ? "#B45309" : "#D92D20");
+  const ringColor = color ?? "#2A4AA8";
 
   return (
     <div className="relative inline-flex items-center justify-center" style={{ width: size, height: size }}>

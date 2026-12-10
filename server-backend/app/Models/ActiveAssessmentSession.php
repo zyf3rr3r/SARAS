@@ -11,6 +11,8 @@ class ActiveAssessmentSession extends Model
 
     protected $table = 'active_assessment_sessions';
 
+    protected $hidden = ['session_token'];
+
     protected $fillable = [
         'student_id',
         'revalida_cycle_id',
@@ -55,5 +57,10 @@ class ActiveAssessmentSession extends Model
     public function isActive(): bool
     {
         return $this->status === 'ACTIVE' && is_null($this->ended_at);
+    }
+
+    public function matchesToken(mixed $token): bool
+    {
+        return is_string($token) && hash_equals($this->session_token, $token);
     }
 }

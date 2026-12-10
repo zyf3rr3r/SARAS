@@ -378,7 +378,7 @@ class Phase31AuthAndConfidentialitySecurityTest extends TestCase
         $this->actingAs($student, 'api')->getJson("/api/submissions/{$wordSub->id}/ai-assessment")->assertForbidden();
 
         // Released rubric cannot be renamed/mutated in-place
-        $this->actingAs($proctor, 'api')->putJson("/api/rubrics/{$rubric->id}", ['name' => 'Post-Release Mutated'])->assertStatus(422);
+        $this->actingAs($proctor, 'api')->putJson("/api/rubrics/{$rubric->id}", ['name' => 'New draft'])->assertOk()->assertJsonPath('status', 'draft');
     }
 
     public function test_pdf_templates_contain_no_fabricated_fallback_scores_or_hardcoded_evaluator_names(): void

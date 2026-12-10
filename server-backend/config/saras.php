@@ -10,8 +10,12 @@ return [
     | - Web Development disabled for new assessments (historical records preserved)
     | - Attendance check-in mutations disabled (room/seat/proctor rosters preserved)
     */
-    'enable_web_dev' => filter_var(env('SARAS_ENABLE_WEB_DEV', false), FILTER_VALIDATE_BOOLEAN),
-    'enable_attendance' => filter_var(env('SARAS_ENABLE_ATTENDANCE', false), FILTER_VALIDATE_BOOLEAN),
+    'enable_web_dev' => false,
+    'enable_attendance' => false,
+    'require_assessment_session' => true,
+    'allow_synthetic_ai_inference' => false,
+    'allow_synthetic_sandbox_execution' => false,
+    'parser_python' => env('SARAS_PARSER_PYTHON'),
     /*
     |--------------------------------------------------------------------------
     | Institutional Activation Lock — Expanded Dean / Program Chair Authority
@@ -22,5 +26,5 @@ return [
     | operational flags) CANNOT bypass this institutional activation gate.
     */
     'enable_expanded_oversight_authority' => filter_var(env('SARAS_ENABLE_EXPANDED_OVERSIGHT_AUTHORITY', false), FILTER_VALIDATE_BOOLEAN),
-    'official_competencies' => ['word', 'spreadsheet', 'database', 'programming'],
+    'official_competencies' => array_keys(\App\Support\AssessmentScope::FORMATS),
 ];

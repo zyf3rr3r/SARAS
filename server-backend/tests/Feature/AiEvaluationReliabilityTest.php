@@ -230,6 +230,7 @@ class AiEvaluationReliabilityTest extends TestCase
     public function test_evaluation_pipeline_offline_ai_marks_status_unavailable_and_zero_fabricated_scores(): void
     {
         Storage::fake('local');
+        config(['saras.allow_synthetic_ai_inference' => true]);
         Http::fake([
             '*/api/generate' => Http::response(['error' => 'Connection refused'], 503),
         ]);
@@ -261,6 +262,7 @@ class AiEvaluationReliabilityTest extends TestCase
         $uploaded = new UploadedFile($fixturePath, 'SARAS_Test07_Complete.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', null, true);
 
         $uploadResp = $this->actingAs($scope['student'], 'api')->post('/api/submissions', [
+            'session_token' => $this->fixtureSessionToken($scope['student'], $scope['exam']->id),
             'exam_id'    => $scope['exam']->id,
             'skill_area' => 'word',
             'file'       => $uploaded,
@@ -285,6 +287,7 @@ class AiEvaluationReliabilityTest extends TestCase
         Storage::fake('local');
 
         // AI proposes 3.5 out of 5.0 qualitative points
+        config(['saras.allow_synthetic_ai_inference' => true]);
         Http::fake([
             '*/api/generate' => Http::response([
                 'response' => json_encode([
@@ -335,6 +338,7 @@ class AiEvaluationReliabilityTest extends TestCase
 
         $uploaded = new UploadedFile($tmpFile, 'solution.py', 'text/x-python', null, true);
         $uploadResp = $this->actingAs($scope['student'], 'api')->post('/api/submissions', [
+            'session_token' => $this->fixtureSessionToken($scope['student'], $scope['exam']->id),
             'exam_id'    => $scope['exam']->id,
             'skill_area' => 'programming',
             'file'       => $uploaded,
@@ -392,6 +396,7 @@ class AiEvaluationReliabilityTest extends TestCase
     public function test_telemetry_captures_duration_breakdown(): void
     {
         Storage::fake('local');
+        config(['saras.allow_synthetic_ai_inference' => true]);
         Http::fake([
             '*/api/generate' => Http::response([
                 'response' => json_encode([
@@ -429,6 +434,7 @@ class AiEvaluationReliabilityTest extends TestCase
         $uploaded = new UploadedFile($fixturePath, 'SARAS_Test07_Complete.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', null, true);
 
         $uploadResp = $this->actingAs($scope['student'], 'api')->post('/api/submissions', [
+            'session_token' => $this->fixtureSessionToken($scope['student'], $scope['exam']->id),
             'exam_id'    => $scope['exam']->id,
             'skill_area' => 'word',
             'file'       => $uploaded,

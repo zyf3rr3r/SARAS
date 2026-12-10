@@ -11,6 +11,8 @@ use App\Models\Submission;
 use App\Services\CriterionScoringService;
 use App\Services\EvaluationOrchestratorService;
 use App\Support\ItemizedScores;
+use App\Support\AssessmentState;
+use App\Support\AssessmentScope;
 use App\Support\ProctorAccess;
 use App\Support\StudentResultVisibility;
 use Illuminate\Http\Request;
@@ -35,7 +37,7 @@ class GradingController extends Controller
         );
         $this->assertMutableForAutomatedPipeline($submission);
 
-        $results = $this->orchestrator->runDeterministicChecks($submission, $user->id);
+        $results = $this->withLockedPipeline($submission, $user, fn ($locked) => $this->orchestrator->runDeterministicChecks($locked, $user->id));
 
         return response()->json([
             'message' => 'Deterministic checks completed',
@@ -64,7 +66,7 @@ class GradingController extends Controller
         );
         $this->assertMutableForAutomatedPipeline($submission);
 
-        $assessment = $this->orchestrator->runAiAssessment($submission, $user->id);
+        $assessment = $this->withLockedPipeline($submission, $user, fn ($locked) => $this->orchestrator->runAiAssessment($locked, $user->id));
 
         return response()->json($assessment);
     }
@@ -91,12 +93,14 @@ class GradingController extends Controller
 
         $lockedOutcome = DB::transaction(function () use ($request, $user, $id) {
             $locked = Submission::with('finalScore')->whereKey($id)->lockForUpdate()->firstOrFail();
+            abort_unless(ProctorAccess::canRunPipelineForSubmission($user->fresh(), $locked), 403);
+            abort_unless(AssessmentScope::allows($locked->skill_area), 422, 'This competency is read-only.');
 
-            if (StudentResultVisibility::isSubmissionLockedForAutomatedReprocessing($locked)) {
+            if (!AssessmentState::mayReprocess($locked)) {
                 return ['blocked' => 'locked', 'status' => $locked->status];
             }
 
-            if (in_array($locked->status, ['checking', 'checked', 'ai_grading'], true)) {
+            if (in_array($locked->status, AssessmentState::PROCESSING, true)) {
                 return ['blocked' => 'in_progress', 'status' => $locked->status];
             }
 
@@ -206,15 +210,27 @@ class GradingController extends Controller
             'message'          => 'Score confirmed. The result has not been released.',
             'final_score'      => $finalScore,
             'itemized_scoring' => ItemizedScores::formatForSubmission($submission->fresh()),
+            'review_revision' => \App\Support\AcademicRevision::current($submission->fresh()),
         ]);
     }
 
     private function assertMutableForAutomatedPipeline(Submission $submission): void
     {
         abort_if(
-            StudentResultVisibility::isSubmissionLockedForAutomatedReprocessing($submission),
+            !AssessmentState::mayReprocess($submission),
             403,
             'Confirmed or officially released academic evaluations are locked and cannot be overwritten by automated pipelines.'
         );
+    }
+
+    private function withLockedPipeline(Submission $submission, $user, callable $operation): mixed
+    {
+        return DB::transaction(function () use ($submission, $user, $operation) {
+            $locked = Submission::with('finalScore')->whereKey($submission->id)->lockForUpdate()->firstOrFail();
+            abort_unless(ProctorAccess::canRunPipelineForSubmission($user->fresh(), $locked), 403);
+            $this->assertMutableForAutomatedPipeline($locked);
+            abort_if(in_array($locked->status, ['queued', 'processing', 'checking', 'ai_grading'], true), 409, 'Grading is already in progress.');
+            return $operation($locked);
+        });
     }
 }

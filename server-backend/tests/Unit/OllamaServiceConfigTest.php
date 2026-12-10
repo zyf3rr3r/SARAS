@@ -10,6 +10,7 @@ class OllamaServiceConfigTest extends TestCase
 {
     public function test_default_generation_payload_matches_manuscript_qwen3_8b_configuration(): void
     {
+        config(['saras.allow_synthetic_ai_inference' => true]);
         Http::fake([
             '*/api/generate' => Http::response([
                 'response' => '{"justification":"Verified.","feedback":"Good work."}',
@@ -47,6 +48,7 @@ class OllamaServiceConfigTest extends TestCase
             'services.ollama.num_predict' => 1024,
         ]);
 
+        config(['saras.allow_synthetic_ai_inference' => true]);
         Http::fake([
             '*/api/generate' => Http::response([
                 'response' => '{"justification":"Dev override ok.","feedback":"OK."}',

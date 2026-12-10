@@ -336,8 +336,13 @@
                         </td>
                         <td style="text-align: center; font-family: monospace; font-size: 11px;">
                             @if ($comp['score'] !== null)
-                                <strong>{{ number_format((float) ($comp['calculated_total'] ?? $comp['score']), 1) }}</strong> / {{ number_format((float) $comp['max_score'], 1) }}
-                                <div style="font-size: 9px; color: #1e3a8a;">{{ number_format((float) $comp['percentage'], 1) }}%</div>
+                                <strong>{{ number_format((float) ($comp['calculated_total'] ?? $comp['score']), 1) }}</strong>
+                                @if ($comp['max_score'] !== null)
+                                    / {{ number_format((float) $comp['max_score'], 1) }}
+                                @else
+                                    pts
+                                @endif
+                                <div style="font-size: 9px; color: #1e3a8a;">{{ $comp['percentage'] !== null ? number_format((float) $comp['percentage'], 1) . '%' : 'N/A' }}</div>
                             @else
                                 <span style="color: #64748b;">Pending</span>
                             @endif

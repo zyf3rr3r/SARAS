@@ -67,6 +67,10 @@ class ProgrammingSandboxService
         array $testCases,
         array $options = []
     ): array {
+        if (!app()->environment('testing') || config('saras.allow_synthetic_sandbox_execution') !== true) {
+            return ['success' => false, 'sandbox_offline' => true, 'error' => 'Programming execution is disabled.', 'tests' => []];
+        }
+
         if (!$this->isAvailable()) {
             return [
                 'success' => false,
@@ -105,6 +109,10 @@ class ProgrammingSandboxService
      */
     public function validateSyntax(string $language, string $sourceCode): array
     {
+        if (!app()->environment('testing') || config('saras.allow_synthetic_sandbox_execution') !== true) {
+            return ['passed' => null, 'status' => 'Offline', 'message' => 'Programming execution is disabled.'];
+        }
+
         if (!$this->isAvailable()) {
             return [
                 'passed'  => false,

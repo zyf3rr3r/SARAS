@@ -20,6 +20,12 @@ class ScoreHistoryTest extends TestCase
 {
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['saras.allow_legacy_review_fixture' => true]);
+    }
+
     public function test_score_changes_need_internal_remarks_and_appear_in_history(): void
     {
         [$submission, $score, $student, $proctor] = $this->submissionWithScore();
@@ -58,6 +64,10 @@ class ScoreHistoryTest extends TestCase
     public function test_unchanged_first_confirmation_needs_no_remark_and_legacy_history_is_paginated(): void
     {
         [$submission, $score, , $proctor] = $this->submissionWithScore();
+        \App\Models\DeterministicCheck::create([
+            'submission_id' => $submission->id, 'criterion_code' => 'DB-01', 'check_type' => 'fixture',
+            'status' => 'passed', 'evaluation_status' => 'MET', 'score' => 80, 'max_score' => 100,
+        ]);
         $this->actingAs($proctor, 'api')->postJson("/api/submissions/{$submission->id}/confirm-score", [])
             ->assertOk();
         $this->assertSame(80.0, $score->fresh()->final_score);

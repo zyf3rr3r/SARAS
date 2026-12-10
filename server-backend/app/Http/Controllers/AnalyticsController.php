@@ -9,6 +9,7 @@ use App\Models\RoomAssignment;
 use App\Models\Submission;
 use App\Models\User;
 use App\Support\ProctorAccess;
+use App\Support\AssessmentScope;
 use App\Services\OfficialResultService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -18,6 +19,16 @@ class AnalyticsController extends Controller
 {
     public function __construct(private readonly OfficialResultService $officialResults)
     {
+    }
+
+    private function normalizedScore(Submission $submission): ?float
+    {
+        $score = $submission->finalScore?->final_score;
+        $max = (float) $submission->finalScore?->max_points;
+
+        return $score !== null && $max > 0 && $score >= 0 && $score <= $max
+            ? round(100 * (float) $score / $max, 2)
+            : null;
     }
 
     private function computeMedian(Collection $values): ?float
@@ -43,16 +54,13 @@ class AnalyticsController extends Controller
         $viewer = auth('api')->user();
         $exam = Exam::with(['department', 'program', 'course', 'revalidaCycle'])->findOrFail($id);
         ProctorAccess::requireExam($viewer, $exam);
-        $allSubmissions = ProctorAccess::submissionsFor($viewer)->where('exam_id', $id)->with('finalScore', 'aiAssessment')->get();
+        $allSubmissions = ProctorAccess::submissionsFor($viewer)->where('exam_id', $id)->whereIn('skill_area', array_keys(AssessmentScope::FORMATS))->with('finalScore', 'aiAssessment')->get();
         $officialIds = $this->officialResults->officiallyReleasedSubmissionIdsForExam($exam, $viewer);
         $submissions = $allSubmissions->whereIn('id', $officialIds);
 
         $total = $allSubmissions->count();
         $graded = $allSubmissions->where('status', 'graded')->count();
-        $normalized = fn ($s) => $s->finalScore?->final_score === null ? null : round(
-            ((float) $s->finalScore->final_score / ((float) ($s->finalScore->max_points ?? 0) > 0 ? (float) $s->finalScore->max_points : 100.0)) * 100.0,
-            2
-        );
+        $normalized = fn (Submission $submission) => $this->normalizedScore($submission);
         $scores = $submissions->map($normalized)->filter(fn($sc) => $sc !== null);
 
         $avgScore = $scores->count() > 0 ? $scores->avg() : null;
@@ -123,12 +131,12 @@ class AnalyticsController extends Controller
         $avgDivergence = count($deltas) > 0 ? round(array_sum($deltas) / count($deltas), 1) : null;
 
         // Skill Breakdown to find lowest skill
-        $skills = $exam->skills()->where('enabled', true)->pluck('skill_type')->all();
+        $skills = $exam->skills()->where('enabled', true)->whereIn('skill_type', array_keys(AssessmentScope::FORMATS))->pluck('skill_type')->all();
         if (empty($skills)) {
             $skills = $submissions->pluck('skill_area')->unique()->all();
         }
         if (empty($skills)) {
-            $skills = ['word', 'spreadsheet', 'programming', 'database'];
+            $skills = array_keys(AssessmentScope::FORMATS);
         }
 
         $skillAvgs = [];
@@ -172,6 +180,15 @@ class AnalyticsController extends Controller
 
         $scopeMode = strtolower((string) $request->query('scope', 'roster'));
         $isCohortView = $scopeMode === 'cohort';
+        if (!app()->environment('testing') || config('saras.allow_synthetic_ranking') !== true) {
+            return response()->json([
+                'exam_id' => $exam->id,
+                'status' => 'unconfigured',
+                'tie_rule' => null,
+                'eligible_count' => 0,
+                'ranking' => [],
+            ]);
+        }
 
         $ranking = [];
         $cycle = $exam->revalidaCycle;
@@ -274,7 +291,7 @@ class AnalyticsController extends Controller
         ProctorAccess::requireExam($viewer, $exam);
         $officialIds = $this->officialResults->officiallyReleasedSubmissionIdsForExam($exam, $viewer);
         $allExamSubs = ProctorAccess::submissionsFor($viewer)->where('exam_id', $id)->with('finalScore')->get();
-        $skills = ['word', 'spreadsheet', 'programming', 'database', 'web_development'];
+        $skills = array_keys(AssessmentScope::FORMATS);
         $result = [];
 
         foreach ($skills as $skill) {
@@ -285,13 +302,7 @@ class AnalyticsController extends Controller
             $allSkillSubs = $allExamSubs->where('skill_area', $skill)->values();
             $allSkillSubIds = $allSkillSubs->pluck('id');
 
-            $scores = $subs->map(function ($s) {
-                if ($s->finalScore?->final_score === null) {
-                    return null;
-                }
-                $max = (float) ($s->finalScore->max_points ?? 0.0) > 0.0 ? (float) $s->finalScore->max_points : 100.0;
-                return round(((float) $s->finalScore->final_score / $max) * 100.0, 2);
-            })->filter(fn($s) => $s !== null)->values();
+            $scores = $subs->map(fn (Submission $submission) => $this->normalizedScore($submission))->filter(fn($s) => $s !== null)->values();
 
             $distribution = [
                 '0_49'   => $scores->filter(fn ($v) => $v < 50.0)->count(),
@@ -344,13 +355,7 @@ class AnalyticsController extends Controller
                 ->whereIn('id', $officialIds)
                 ->get();
 
-            $scores = $releasedSubs->map(function (Submission $s) {
-                if ($s->finalScore?->final_score === null) {
-                    return null;
-                }
-                $max = (float) ($s->finalScore->max_points ?? 0.0) > 0.0 ? (float) $s->finalScore->max_points : 100.0;
-                return round(((float) $s->finalScore->final_score / $max) * 100.0, 2);
-            })->filter(fn ($v) => $v !== null)->values();
+            $scores = $releasedSubs->map(fn (Submission $submission) => $this->normalizedScore($submission))->filter(fn ($v) => $v !== null)->values();
 
             $latestRelease = $releasedSubs
                 ->map(fn (Submission $s) => $s->finalScore?->released_at)
@@ -392,13 +397,13 @@ class AnalyticsController extends Controller
 
         $bySec = [];
         foreach ($submissions as $s) {
-            $studentName = $s->student?->name ?? 'Student';
             $sec = $assignments->get($s->student_id)?->section ?? 'Unassigned';
             if (!isset($bySec[$sec])) {
                 $bySec[$sec] = [];
             }
-            if ($s->finalScore?->final_score !== null) {
-                $bySec[$sec][] = $s->finalScore->final_score;
+            $percentage = $this->normalizedScore($s);
+            if ($percentage !== null) {
+                $bySec[$sec][] = $percentage;
             }
         }
 
@@ -565,8 +570,10 @@ class AnalyticsController extends Controller
                 $rosterGrouped[$sId]['scores'][$sub->skill_area] = (float) $score;
                 $rosterGrouped[$sId][$sub->skill_area] = (float) $score;
                 $rosterGrouped[$sId]['scores_array'][] = (float) $score;
-                $maxPts = (float) ($sub->finalScore?->max_points ?? 0.0) > 0.0 ? (float) $sub->finalScore->max_points : 100.0;
-                $releasedNormalizedScores[] = round(((float) $score / $maxPts) * 100.0, 2);
+                $percentage = $this->normalizedScore($sub);
+                if ($percentage !== null) {
+                    $releasedNormalizedScores[] = $percentage;
+                }
             }
         }
 

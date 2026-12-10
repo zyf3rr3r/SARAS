@@ -401,7 +401,7 @@ class RoomAssignmentController extends Controller
     public function upload(Request $request)
     {
         $validator = Validator::make($request->all(), [
-            'file' => 'required|file|max:10240',
+            'file' => 'required|file|max:10240|extensions:csv,xlsx',
             'exam_id' => 'required|integer|exists:exams,id',
             'room_id' => 'required|integer|exists:rooms,id',
         ]);
@@ -413,14 +413,13 @@ class RoomAssignmentController extends Controller
         $ext  = strtolower($file->getClientOriginalExtension());
 
         try {
-            if (in_array($ext, ['xlsx', 'xls'])) {
+            if ($ext === 'xlsx') {
                 $rows = $this->parseExcel($file->getRealPath());
             } else {
                 $rows = $this->parseCsv($file->getRealPath());
             }
-        } catch (\Exception $e) {
-            Log::error('CSV upload parse error: ' . $e->getMessage());
-            return response()->json(['error' => 'Could not parse file: ' . $e->getMessage()], 422);
+        } catch (\RuntimeException $e) {
+            return response()->json(['message' => $e->getMessage()], 422);
         }
 
         if (empty($rows)) {
@@ -439,8 +438,10 @@ class RoomAssignmentController extends Controller
             }
 
             $studentId = $data['student_id'] ?? $data['studentid'] ?? $data['id'] ?? null;
-            if (!$studentId) {
-                $errors[] = "Row " . ($i + 2) . ": missing student_id";
+            $studentName = $data['student_name'] ?? $data['name'] ?? $data['studentname'] ?? '';
+            if (!$studentId || strlen($studentId) > 64 || $studentName === '' || mb_strlen($studentName) > 255
+                || collect($data)->contains(fn ($value) => mb_strlen($value) > 255)) {
+                $errors[] = "Row " . ($i + 2) . ": invalid student ID, name, or field length";
                 continue;
             }
 
@@ -472,7 +473,7 @@ class RoomAssignmentController extends Controller
             $studentUser = User::where('email', strtolower($studentId) . '@smccnasipit.edu.ph')
                 ->where('role', 'student')->first();
             $assignmentValues = [
-                'student_name'  => $data['student_name'] ?? $data['name'] ?? $data['studentname'] ?? 'Unknown',
+                'student_name'  => $studentName,
                 'section'       => $data['section'] ?? null,
                 'program'       => $academic['program'],
                 'year_level'    => $academic['year_level'],
@@ -498,6 +499,10 @@ class RoomAssignmentController extends Controller
     /** Parse CSV into array of associative arrays (first row = headers) */
     private function parseCsv(string $path): array
     {
+        $content = file_get_contents($path);
+        if ($content === false || !mb_check_encoding($content, 'UTF-8') || str_contains($content, "\0")) {
+            throw new \RuntimeException('Upload a UTF-8 CSV roster.');
+        }
         $rows   = [];
         $handle = fopen($path, 'r');
         if (!$handle) throw new \Exception("Cannot open file.");
@@ -507,27 +512,57 @@ class RoomAssignmentController extends Controller
         if ($bom !== "\xEF\xBB\xBF") rewind($handle);
 
         $header = null;
-        while (($line = fgetcsv($handle, 0, ',')) !== false) {
+        while (($line = fgetcsv($handle, 0, ',', '"', '')) !== false) {
             if (count($line) === 1 && trim($line[0]) === '') continue;
             if ($header === null) {
                 $header = array_map('trim', $line);
                 continue;
             }
             while (count($line) < count($header)) $line[] = '';
-            $rows[] = array_combine($header, array_slice($line, 0, count($header)));
+            if (count($line) !== count($header) || count($rows) >= 5000 || count($header) > 40) {
+                fclose($handle);
+                throw new \RuntimeException('The roster exceeds its row or column limit, or contains mismatched columns.');
+            }
+            $rows[] = array_combine($header, $line);
         }
         fclose($handle);
         return $rows;
     }
 
-    /** Parse Excel using Python openpyxl */
     private function parseExcel(string $path): array
     {
-        $script = base_path('scripts/parsers/parse_xlsx.py');
-        $output = shell_exec("python3 " . escapeshellarg($script) . " " . escapeshellarg($path) . " 2>&1");
-        $data   = json_decode($output, true);
-        if (!is_array($data)) throw new \Exception("Excel parse failed: " . ($output ?? 'no output'));
-        return $data;
+        $parsed = app(\App\Services\FileParserService::class)->parseXlsx($path);
+        if (isset($parsed['error']) || !($parsed['parsed'] ?? false)) {
+            throw new \RuntimeException('Upload a valid XLSX roster.');
+        }
+        $cells = $parsed['sheets'][0]['cells_map'] ?? [];
+        $headers = [];
+        $rows = [];
+        foreach ($cells as $address => $cell) {
+            if (!preg_match('/^([A-Z]+)([1-9][0-9]*)$/D', $address, $matches)) {
+                continue;
+            }
+            [, $column, $number] = $matches;
+            if ((int) $number > 5001 || ($cell['value_state'] ?? 'literal') !== 'literal') {
+                throw new \RuntimeException('The roster must contain up to 5,000 rows of literal values.');
+            }
+            if ($number === '1' && trim((string) $cell['value']) !== '') {
+                $headers[$column] = trim((string) $cell['value']);
+            } elseif ($number !== '1') {
+                $rows[$number][$column] = $cell['value'];
+            }
+        }
+        if (count($headers) > 40 || count(array_unique($headers)) !== count($headers)) {
+            throw new \RuntimeException('Use up to 40 unique roster column names.');
+        }
+        ksort($rows, SORT_NUMERIC);
+        return array_map(function ($row) use ($headers) {
+            $entry = [];
+            foreach ($headers as $column => $header) {
+                $entry[$header] = $row[$column] ?? '';
+            }
+            return $entry;
+        }, $rows);
     }
 
     /**

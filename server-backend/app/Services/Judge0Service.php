@@ -52,6 +52,10 @@ class Judge0Service
      */
     public function execute(string $sourceCode, string $language, string $stdin = ''): array
     {
+        if (!app()->environment('testing') || config('saras.allow_synthetic_sandbox_execution') !== true) {
+            return ['success' => false, 'error' => 'Judge0 execution is disabled.'];
+        }
+
         $languageId = $this->languageMap[strtolower($language)] ?? 71;
 
         try {

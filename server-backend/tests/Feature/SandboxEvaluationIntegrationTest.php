@@ -25,6 +25,7 @@ class SandboxEvaluationIntegrationTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['saras.allow_synthetic_sandbox_execution' => true]);
 
         $this->orchestrator = app(EvaluationOrchestratorService::class);
 

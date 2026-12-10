@@ -17,6 +17,9 @@ class SarasSeeder extends Seeder
 {
     public function run(): void
     {
+        if (!app()->environment('testing') || User::exists() || Exam::exists()) {
+            throw new \LogicException('SARAS fixtures require an empty isolated test database.');
+        }
         // 1. Create admin user
         User::updateOrCreate(
             ['email' => 'admin@smccnasipit.edu.ph'],
@@ -185,7 +188,7 @@ class SarasSeeder extends Seeder
         $y3 = Exam::updateOrCreate(
             ['code' => 'REV-2026-Y3'],
             [
-                'name'                  => '3rd Year Practical Revalida — Web Systems',
+                'name'                  => 'Synthetic Year 3 Assessment',
                 'year_level'            => '3rd Year',
                 'track'                 => 'standard',
                 'required_skills_count' => 2,
@@ -196,7 +199,7 @@ class SarasSeeder extends Seeder
             ]
         );
         ExamSkill::updateOrCreate(['exam_id' => $y3->id, 'skill_type' => 'spreadsheet'], ['task_description' => 'Advanced Spreadsheet Modeling & Analytics', 'enabled' => true]);
-        ExamSkill::updateOrCreate(['exam_id' => $y3->id, 'skill_type' => 'web_development'], ['task_description' => 'Full-Stack Web Development (HTML, CSS, JS, PHP with MySQL)', 'programming_language' => 'php', 'enabled' => true]);
+        ExamSkill::create(['exam_id' => $y3->id, 'skill_type' => 'database', 'enabled' => true]);
 
         // Default Active Exam: 4th Year Practical Revalida
         $exam = Exam::updateOrCreate(
@@ -205,7 +208,7 @@ class SarasSeeder extends Seeder
                 'name'                  => 'Practical Revalida Examination 2026 — 4th Year',
                 'year_level'            => '4th Year',
                 'track'                 => 'standard',
-                'required_skills_count' => 2,
+                'required_skills_count' => 4,
                 'date'                  => '2026-07-21',
                 'deadline'              => '2026-07-25 17:00:00',
                 'status'                => 'active',
@@ -213,15 +216,9 @@ class SarasSeeder extends Seeder
             ]
         );
 
-        // 4th Year Skills: Spreadsheet + Web Development
-        ExamSkill::updateOrCreate(
-            ['exam_id' => $exam->id, 'skill_type' => 'spreadsheet'],
-            ['task_description' => 'Spreadsheet Modeling & Pivot Analysis', 'enabled' => true]
-        );
-        ExamSkill::updateOrCreate(
-            ['exam_id' => $exam->id, 'skill_type' => 'web_development'],
-            ['task_description' => 'Full-Stack Web Application (HTML, CSS, JS, PHP with MySQL)', 'programming_language' => 'php', 'enabled' => true]
-        );
+        foreach (array_keys(\App\Support\AssessmentScope::FORMATS) as $competency) {
+            ExamSkill::create(['exam_id' => $exam->id, 'skill_type' => $competency, 'enabled' => true]);
+        }
 
         // Link sample student room assignment to active exam
         RoomAssignment::where('student_id', '2022-01438')->update(['exam_id' => $exam->id]);
@@ -237,7 +234,6 @@ class SarasSeeder extends Seeder
         );
 
         // Clean existing criteria before re-seeding
-        $rubric->criteria()->delete();
 
         // ── Programming Criteria with Test Cases ──
         $cProg1 = RubricCriterion::create([
@@ -404,61 +400,6 @@ class SarasSeeder extends Seeder
             'eval_type'   => 'manual',
             'criteria'    => 'Visual Formatting & Hierarchy',
             'description' => 'Font hierarchy and margins',
-            'max_points'  => 20,
-            'weight'      => 20,
-        ]);
-
-        // ── Web Development Criteria (HTML, CSS, JS, PHP, SQL) ──
-        RubricCriterion::create([
-            'rubric_id'   => $rubric->id,
-            'skill_type'  => 'web_development',
-            'eval_type'   => 'deterministic',
-            'criteria'    => 'Frontend HTML5 Semantic Markup & Forms',
-            'description' => 'Presence of semantic layout elements, functional input forms, and data controls',
-            'rule_config' => ['check' => 'frontend_structure'],
-            'max_points'  => 20,
-            'weight'      => 20,
-        ]);
-
-        RubricCriterion::create([
-            'rubric_id'   => $rubric->id,
-            'skill_type'  => 'web_development',
-            'eval_type'   => 'deterministic',
-            'criteria'    => 'Visual Styling & Responsive CSS Design',
-            'description' => 'External stylesheet linkage, UI box model hierarchy, and responsive layout styling',
-            'rule_config' => ['check' => 'styling_and_layout'],
-            'max_points'  => 20,
-            'weight'      => 20,
-        ]);
-
-        RubricCriterion::create([
-            'rubric_id'   => $rubric->id,
-            'skill_type'  => 'web_development',
-            'eval_type'   => 'deterministic',
-            'criteria'    => 'Client-Side Interactivity & JavaScript Logic',
-            'description' => 'DOM event listeners, client-side validation routines, and dynamic manipulation',
-            'rule_config' => ['check' => 'client_interactivity'],
-            'max_points'  => 15,
-            'weight'      => 15,
-        ]);
-
-        RubricCriterion::create([
-            'rubric_id'   => $rubric->id,
-            'skill_type'  => 'web_development',
-            'eval_type'   => 'deterministic',
-            'criteria'    => 'Backend PHP Architecture & Request Handling',
-            'description' => 'Zero PHP syntax errors, clean request routing, and session state management',
-            'rule_config' => ['check' => 'backend_processing'],
-            'max_points'  => 25,
-            'weight'      => 25,
-        ]);
-
-        RubricCriterion::create([
-            'rubric_id'   => $rubric->id,
-            'skill_type'  => 'web_development',
-            'eval_type'   => 'ai_assisted',
-            'criteria'    => 'Relational Database Schema & CRUD Integration',
-            'description' => 'Database persistence layer using PDO/MySQLi and SQL data operations',
             'max_points'  => 20,
             'weight'      => 20,
         ]);

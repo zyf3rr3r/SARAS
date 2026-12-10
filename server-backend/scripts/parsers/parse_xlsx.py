@@ -10,6 +10,7 @@ import sys
 import json
 import os
 import re
+import posixpath
 import zipfile
 import xml.etree.ElementTree as ET
 
@@ -17,6 +18,47 @@ MAIN_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 REL_DOC_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 REL_PKG_NS = "http://schemas.openxmlformats.org/package/2006/relationships"
 NS = {"m": MAIN_NS}
+CHART_NS = "{http://schemas.openxmlformats.org/drawingml/2006/chart}"
+MAX_FILE_BYTES = 20_971_520
+MAX_EXPANDED_BYTES = 52_428_800
+MAX_ENTRY_BYTES = 26_214_400
+MAX_ENTRIES = 500
+MAX_CELLS = 50_000
+
+
+def validate_archive(archive):
+    entries = archive.infolist()
+    if len(entries) > MAX_ENTRIES:
+        raise ValueError("XLSX has too many archive entries")
+    expanded = 0
+    names = set()
+    for entry in entries:
+        name = entry.filename
+        normalized = name.rstrip("/").lower()
+        if (name.startswith("/") or "\\" in name or ":" in name
+                or {".", ".."}.intersection(name.split("/")) or normalized in names
+                or (entry.external_attr >> 16) & 0o170000 == 0o120000
+                or re.search(r"(^|/)(vbaproject[^/]*|vbadata\.xml|activex|embeddings|macrosheets|customui)(/|$)", normalized)):
+            raise ValueError("Unsafe XLSX archive entry")
+        names.add(normalized)
+        if entry.file_size > MAX_ENTRY_BYTES or expanded + entry.file_size > MAX_EXPANDED_BYTES:
+            raise ValueError("XLSX exceeds the expanded archive limit")
+        if entry.file_size >= 1_048_576 and entry.file_size > 100 * entry.compress_size:
+            raise ValueError("XLSX exceeds the archive compression ratio")
+        if entry.is_dir():
+            continue
+        with archive.open(entry) as stream:
+            content = stream.read(min(MAX_ENTRY_BYTES, MAX_EXPANDED_BYTES - expanded) + 1)
+        if len(content) != entry.file_size:
+            raise ValueError("XLSX archive size metadata is invalid")
+        expanded += len(content)
+        if normalized.endswith((".xml", ".rels")):
+            markup = content.replace(b"\x00", b"").lower()
+            if any(token in markup for token in (b"<!doctype", b"<!entity", b"macroenabled")):
+                raise ValueError("Unsafe XLSX XML declaration")
+            ET.fromstring(content)
+    if not {"[content_types].xml", "xl/workbook.xml"}.issubset(names):
+        raise ValueError("XLSX is missing required parts")
 
 
 def extract_ooxml_cells_and_formats(file_path: str) -> dict:
@@ -24,14 +66,16 @@ def extract_ooxml_cells_and_formats(file_path: str) -> dict:
     sheets_map = {}
     try:
         with zipfile.ZipFile(file_path, "r") as arc:
-            if sum(item.file_size for item in arc.infolist()) > 20_000_000:
-                return {"_error": "XLSX expands beyond 20 MB safety limit"}
+            validate_archive(arc)
 
             if "xl/workbook.xml" not in arc.namelist():
-                return sheets_map
+                raise ValueError("XLSX workbook part is missing")
 
             workbook = ET.fromstring(arc.read("xl/workbook.xml"))
             sheets = workbook.findall("m:sheets/m:sheet", NS)
+            if not sheets:
+                raise ValueError("XLSX workbook contains no worksheets")
+            total_cells = 0
 
             relation_paths = {}
             if "xl/_rels/workbook.xml.rels" in arc.namelist():
@@ -65,17 +109,45 @@ def extract_ooxml_cells_and_formats(file_path: str) -> dict:
                 target = relation_paths.get(rid, f"worksheets/sheet{idx + 1}.xml")
                 target = target.lstrip("/") if target.startswith("/") else ("xl/" + target if not target.startswith("xl/") else target)
                 if ".." in target.split("/") or target not in arc.namelist():
-                    continue
+                    raise ValueError("XLSX worksheet part is missing")
 
                 sheet_xml = ET.fromstring(arc.read(target))
+                charts = []
+                for drawing in related_parts(arc, target, "drawing"):
+                    for chart in related_parts(arc, drawing, "chart"):
+                        chart_document = ET.fromstring(arc.read(chart))
+                        chart_types = [
+                            node.tag.removeprefix(CHART_NS)
+                            for node in chart_document.findall(".//" + CHART_NS + "plotArea/*")
+                            if node.tag.startswith(CHART_NS) and node.tag.endswith("Chart")
+                        ]
+                        charts.extend({"type": name[0].upper() + name[1:]} for name in chart_types)
                 cells = {}
+                max_row = 0
+                max_column = 0
                 for cell in sheet_xml.findall(".//m:sheetData/m:row/m:c", NS):
+                    total_cells += 1
+                    if total_cells > MAX_CELLS:
+                        raise ValueError("XLSX exceeds the cell extraction limit")
                     address = cell.get("r")
                     if not address:
                         continue
+                    address_match = re.fullmatch(r"([A-Z]{1,3})([1-9][0-9]{0,6})", address.upper())
+                    if not address_match:
+                        raise ValueError("Invalid XLSX cell address")
+                    letters, row = address_match.groups()
+                    column = 0
+                    for letter in letters:
+                        column = 26 * column + ord(letter) - ord("A") + 1
+                    if int(row) > 1_048_576 or column > 16_384:
+                        raise ValueError("XLSX cell address exceeds the worksheet bounds")
+                    max_row = max(max_row, int(row))
+                    max_column = max(max_column, column)
                     formula_el = cell.find("m:f", NS)
                     raw_el = cell.find("m:v", NS)
                     inline_el = cell.find("m:is", NS)
+                    if formula_el is None and raw_el is None and inline_el is None:
+                        continue
                     v = raw_el.text if raw_el is not None else None
                     cell_type = cell.get("t")
                     if cell_type == "s" and v is not None:
@@ -102,36 +174,58 @@ def extract_ooxml_cells_and_formats(file_path: str) -> dict:
                     cells[address.upper()] = {
                         "value": v,
                         "formula": formula_text,
+                        "has_formula": formula_el is not None,
+                        "error": cell_type == "e",
                         "number_format": num_fmt,
                     }
 
-                sheets_map[sname] = cells
-    except Exception:
-        pass
-    return sheets_map
+                dimension = sheet_xml.find("m:dimension", NS)
+                sheets_map[sname] = {
+                    "dimensions": dimension.get("ref") if dimension is not None else None,
+                    "max_row": max_row,
+                    "max_column": max_column,
+                    "cells": cells,
+                    "charts": charts,
+                    "validations": [
+                        {"type": node.get("type"), "sqref": node.get("sqref", "")}
+                        for node in sheet_xml.findall("m:dataValidations/m:dataValidation", NS)
+                    ],
+                }
+    except (ValueError, RuntimeError, OSError, ET.ParseError, zipfile.BadZipFile) as exc:
+        return {"_error": str(exc)}
+    named_ranges = [
+        {"name": node.get("name"), "value": node.text or ""}
+        for node in workbook.findall("m:definedNames/m:definedName", NS)
+        if "localSheetId" not in node.attrib
+    ]
+    return {"sheets": sheets_map, "named_ranges": named_ranges}
+
+
+def related_parts(archive, part, relationship_type):
+    directory, filename = posixpath.split(part)
+    relations_path = posixpath.join(directory, "_rels", filename + ".rels")
+    names = set(archive.namelist())
+    if relations_path not in names:
+        return
+    relations = ET.fromstring(archive.read(relations_path))
+    for relation in relations:
+        if relation.get("TargetMode") == "External" or not relation.get("Type", "").endswith("/" + relationship_type):
+            continue
+        target = relation.get("Target", "")
+        resolved = posixpath.normpath(target.lstrip("/") if target.startswith("/") else posixpath.join(directory, target))
+        if resolved in names:
+            yield resolved
 
 
 def parse_xlsx(file_path: str) -> dict:
     if not os.path.exists(file_path):
         return {"error": f"File not found: {file_path}"}
+    if os.path.getsize(file_path) > MAX_FILE_BYTES:
+        return {"error": "XLSX exceeds the 20 MiB upload limit"}
 
     ooxml_cells_by_sheet = extract_ooxml_cells_and_formats(file_path)
     if "_error" in ooxml_cells_by_sheet:
         return {"error": ooxml_cells_by_sheet["_error"], "file_path": file_path}
-
-    try:
-        import openpyxl
-    except ImportError:
-        return {
-            "error": "openpyxl not installed. Run: pip install openpyxl",
-            "file_path": file_path
-        }
-
-    try:
-        wb = openpyxl.load_workbook(file_path, data_only=False)
-        wb_values = openpyxl.load_workbook(file_path, data_only=True)
-    except Exception as e:
-        return {"error": f"Failed to open XLSX: {str(e)}"}
 
     sheets_data = []
     total_formulas = 0
@@ -140,96 +234,56 @@ def parse_xlsx(file_path: str) -> dict:
     all_formula_names = set()
     formula_regex = re.compile(r'([A-Z][A-Z0-9_\.]*)\s*\(')
 
-    for sheet_name in wb.sheetnames:
-        ws = wb[sheet_name]
-        ws_values = wb_values[sheet_name]
-        ooxml_sheet_cells = ooxml_cells_by_sheet.get(sheet_name, {})
+    for sheet_name, sheet_evidence in ooxml_cells_by_sheet["sheets"].items():
+        ooxml_sheet_cells = sheet_evidence.get("cells", {})
 
         formulas = []
-        cell_data = []
         cells_map = {}
+        sheet_formula_count = 0
 
-        for row in ws.iter_rows():
-            for cell in row:
-                coord = cell.coordinate.upper()
-                val_cell = ws_values[coord] if coord in ws_values else None
-                cached_val = val_cell.value if val_cell is not None else None
-                ooxml_entry = ooxml_sheet_cells.get(coord, {})
+        for coord, entry in ooxml_sheet_cells.items():
+            total_cells += 1
+            formula = entry["formula"]
+            stored = entry["value"]
+            state = "literal"
+            if entry["error"]:
+                state = "error"
+            elif entry["has_formula"]:
+                if re.search(r"\[[^\]]+\][^!]*!", formula or ""):
+                    state = "external_reference"
+                elif not formula or re.search(r"_xl(?:fn|udf)\.", formula, re.IGNORECASE):
+                    state = "unsupported_formula"
+                else:
+                    state = "missing_cache" if stored is None else "unverified_cache"
+            cells_map[coord] = {
+                "value": stored if state == "literal" else None,
+                "formula": formula,
+                "stored_cache": stored if entry["has_formula"] else None,
+                "value_state": state,
+                "number_format": entry["number_format"],
+            }
+            if entry["has_formula"]:
+                total_formulas += 1
+                sheet_formula_count += 1
+                if formula:
+                    formulas.append({"address": coord, "formula": "=" + formula.lstrip("=")})
+                    all_formula_names.update(formula_regex.findall(formula.upper()))
 
-                if cell.value is not None or coord in ooxml_sheet_cells:
-                    total_cells += 1
-                    cell_val_str = str(cell.value) if cell.value is not None else ""
-                    is_formula = isinstance(cell.value, str) and cell_val_str.startswith("=")
-
-                    raw_formula = cell_val_str.lstrip("=") if is_formula else ooxml_entry.get("formula")
-                    if raw_formula is not None and not is_formula:
-                        is_formula = True
-                        cell_val_str = "=" + raw_formula
-
-                    effective_value = ooxml_entry.get("value") if not is_formula else cached_val
-                    if effective_value is None and not is_formula:
-                        effective_value = cell.value
-
-                    num_format = ooxml_entry.get("number_format") or (cell.number_format if cell.number_format and cell.number_format != "General" else "")
-
-                    cell_info = {
-                        "address": coord,
-                        "value": cell_val_str if cell.value is not None else None,
-                        "evaluated_value": effective_value,
-                        "formula": raw_formula,
-                        "is_formula": is_formula,
-                        "data_type": cell.data_type,
-                        "number_format": num_format,
-                    }
-
-                    cells_map[coord] = {
-                        "value": effective_value,
-                        "formula": raw_formula,
-                        "number_format": num_format,
-                    }
-
-                    if is_formula:
-                        formulas.append({
-                            "address": coord,
-                            "formula": "=" + raw_formula.lstrip("="),
-                        })
-                        total_formulas += 1
-                        matches = formula_regex.findall(cell_val_str.upper())
-                        for m in matches:
-                            all_formula_names.add(m)
-
-                    cell_data.append(cell_info)
-
-        if hasattr(ws, '_charts') and ws._charts:
-            has_charts = True
-            chart_info = [{"type": type(c).__name__} for c in ws._charts]
-        else:
-            chart_info = []
-
-        validations = []
-        if hasattr(ws, 'data_validations') and ws.data_validations:
-            for dv in ws.data_validations.dataValidation:
-                validations.append({
-                    "type": dv.type,
-                    "sqref": str(dv.sqref),
-                })
+        chart_info = sheet_evidence.get("charts", [])
+        has_charts = has_charts or bool(chart_info)
 
         sheets_data.append({
             "name": sheet_name,
-            "dimensions": ws.dimensions,
-            "max_row": ws.max_row,
-            "max_column": ws.max_column,
-            "formula_count": len(formulas),
+            "dimensions": sheet_evidence["dimensions"],
+            "max_row": sheet_evidence["max_row"],
+            "max_column": sheet_evidence["max_column"],
+            "formula_count": sheet_formula_count,
             "formulas": formulas[:200],
             "cells_map": cells_map,
             "charts": chart_info,
-            "data_validations": validations,
-            "cell_count": len(cell_data),
+            "data_validations": sheet_evidence.get("validations", []),
+            "cell_count": len(cells_map),
         })
-
-    named_ranges_list = []
-    for name, defn in wb.defined_names.items():
-        named_ranges_list.append({"name": name, "value": str(defn.value)})
 
     return {
         "file_path": file_path,
@@ -239,7 +293,7 @@ def parse_xlsx(file_path: str) -> dict:
         "formula_count": total_formulas,
         "total_cells": total_cells,
         "has_charts": has_charts,
-        "named_ranges": named_ranges_list,
+        "named_ranges": ooxml_cells_by_sheet["named_ranges"],
         "formula_names": sorted(list(all_formula_names)),
         "parsed": True
     }

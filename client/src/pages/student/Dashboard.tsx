@@ -15,7 +15,6 @@ import {
   StudentRoomAssignment,
 } from "@/api/services";
 import { setAssessmentSessionToken } from "@/api/client";
-import { toPercentage } from "@/lib/scoreFormat";
 import { Link, useLocation } from "wouter";
 import {
   ChevronRight,
@@ -58,7 +57,7 @@ interface DomainCardInfo {
   };
   sub: any | null;
   score: number | null;
-  maxScore: number;
+  maxScore: number | null;
   isReleased: boolean;
 }
 
@@ -376,7 +375,7 @@ export default function StudentDashboard() {
           maxScore:
             compResult?.max_score && compResult.max_score > 0
               ? compResult.max_score
-              : 100,
+              : null,
           statusInfo,
           isReleased,
         };
@@ -792,12 +791,8 @@ export default function StudentDashboard() {
                         />
                         {domain.isReleased && domain.score !== null && (
                           <p className="mt-1.5 font-mono text-xs font-bold tabular-nums text-[#1D2433]">
-                            {domain.score.toFixed(1)} / {domain.maxScore} (
-                            {toPercentage(
-                              domain.score,
-                              domain.maxScore
-                            ).toFixed(1)}
-                            %)
+                            {domain.score.toFixed(1)} pts
+                            {domain.maxScore !== null && ` / ${domain.maxScore}`}
                           </p>
                         )}
                       </div>

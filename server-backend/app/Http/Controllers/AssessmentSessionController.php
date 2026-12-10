@@ -10,6 +10,7 @@ use App\Models\RoomAssignment;
 use App\Models\User;
 use App\Support\ProctorAccess;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class AssessmentSessionController extends Controller
@@ -30,6 +31,16 @@ class AssessmentSessionController extends Controller
         } else {
             $exam = ProctorAccess::examsFor($user)->where('status', 'active')->first();
         }
+        abort_unless($exam?->status === 'active', 422, 'Select an active assigned examination.');
+
+        return DB::transaction(function () use ($user, $request, $exam) {
+            User::whereKey($user->id)->lockForUpdate()->firstOrFail();
+            return $this->startForExam($request, $user, $exam);
+        });
+    }
+
+    private function startForExam(Request $request, User $user, Exam $exam)
+    {
         $cycleId = $exam?->revalida_cycle_id ?? RevalidaCycle::activeCycle()?->id;
 
         $tokenFromClient = $request->header('X-Assessment-Session-Token')
@@ -44,7 +55,7 @@ class AssessmentSessionController extends Controller
 
         if ($existingSession) {
             // Case C: Student refreshes or reconnects using the SAME authorized session token
-            if ($tokenFromClient && hash_equals($existingSession->session_token, $tokenFromClient)) {
+            if ((int) $existingSession->exam_id === (int) $exam->id && $existingSession->matchesToken($tokenFromClient)) {
                 $existingSession->update([
                     'last_activity_at' => now(),
                     'ip_address'       => $request->ip(),
@@ -52,7 +63,7 @@ class AssessmentSessionController extends Controller
 
                 return response()->json([
                     'message'          => 'Assessment session active.',
-                    'session'          => $existingSession,
+                    'session'          => $existingSession->makeVisible('session_token'),
                     'is_new_session'   => false,
                 ]);
             }
@@ -100,7 +111,7 @@ class AssessmentSessionController extends Controller
 
         return response()->json([
             'message'        => 'Active assessment session created.',
-            'session'        => $newSession,
+            'session'        => $newSession->makeVisible('session_token'),
             'is_new_session' => true,
         ], 201);
     }
@@ -295,19 +306,27 @@ class AssessmentSessionController extends Controller
         $user = auth('api')->user();
         abort_unless($user && ProctorAccess::isStudent($user), 403, 'Unauthorized.');
 
+        return DB::transaction(fn () => $this->completeActiveSession($request, $user));
+    }
+
+    private function completeActiveSession(Request $request, User $user)
+    {
         $token = $request->header('X-Assessment-Session-Token')
             ?? $request->input('session_token');
 
         $session = ActiveAssessmentSession::where('student_id', $user->id)
             ->where('status', 'ACTIVE')
+            ->whereNull('ended_at')
             ->latest('started_at')
+            ->lockForUpdate()
             ->first();
 
         if (!$session) {
+            abort_if(config('saras.require_assessment_session', true), 403, 'A valid active assessment session is required.');
             return response()->json(['message' => 'No active assessment session to complete.']);
         }
 
-        if (!$token || !hash_equals((string) $session->session_token, (string) $token)) {
+        if (!$session->matchesToken($token)) {
             return response()->json([
                 'error'   => 'Invalid Assessment Session Token',
                 'message' => 'A valid active assessment session token is required to complete this session.',
