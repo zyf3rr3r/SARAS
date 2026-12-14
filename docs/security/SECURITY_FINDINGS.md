@@ -1,5 +1,7 @@
 # Security findings register
 
+Phase 3.3 added a mocked Ollama transport guard. A test with inference enabled and an unmatched HTTP stub returned `unavailable` without sending a request. SEC-P0-6 remains open for prompt-injection defenses and live synthetic inference verification.
+
 The Phase 3.2A authorization restores the original finding IDs, titles and priority labels. The history follows the Phase 3.0 and 3.1 commits and the December 10, 2026 Phase 3.2 report. Application regressions used synthetic fixtures. Operational changes need their own verification evidence. See the [Phase 3.2 report](../../SARAS_PHASE_3_2_VERIFICATION.md), [historical alignment audit](../../SARAS_SYSTEM_MANUSCRIPT_ALIGNMENT_AUDIT.md) and [verification matrix](../development/VERIFICATION_MATRIX.md).
 
 | Finding | Original priority and title | Remediation and verification through Phase 3.2 | Status and remaining evidence |

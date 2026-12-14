@@ -8,6 +8,20 @@ use Tests\TestCase;
 
 class OllamaServiceConfigTest extends TestCase
 {
+    public function test_mocked_evaluation_rejects_an_unstubbed_runtime(): void
+    {
+        config([
+            'saras.allow_synthetic_ai_inference' => true,
+            'services.ollama.url' => 'http://127.0.0.1:1',
+        ]);
+        Http::fake(['https://fixture.invalid/*' => Http::response()]);
+
+        $result = (new OllamaService())->generate('qwen3:8b', 'Synthetic evidence.');
+
+        $this->assertSame('unavailable', $result['status']);
+        Http::assertNothingSent();
+    }
+
     public function test_default_generation_payload_matches_manuscript_qwen3_8b_configuration(): void
     {
         config(['saras.allow_synthetic_ai_inference' => true]);

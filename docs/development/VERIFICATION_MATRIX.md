@@ -1,5 +1,42 @@
 # Development verification matrix
 
+## Phase 3.3 acceptance checklist
+
+Targeted PHPUnit verification on PHP 8.4.19 and SQLite passed 35 tests with 234 assertions. The filter covered DOCX/XLSX parsers, official results, Phase 3.2 workflow, AI reliability, and Ollama configuration. A separate Ollama configuration run after the HTTP guard change passed 3 tests with 8 assertions. These suites overlap. Neither run used live model inference.
+
+### Phase 3.2A closeout
+
+- [x] Preserve Phase 3.2 changes and create local checkpoint `3452f11`.
+- [x] Restore the 29 requirements and security findings in `f17c7f1`. [Requirements](../requirements/TRACEABILITY_MATRIX.md) · [Security findings](../security/SECURITY_FINDINGS.md)
+
+### Infrastructure
+
+- [ ] Verify Docker environment and harden Docker services. Docker Compose is installed, but the Docker Desktop Linux engine pipe is missing. On Windows, open Docker Desktop and wait for the Linux engine, then run `docker info`.
+- [ ] Verify MySQL 8 compatibility on a disposable instance.
+- [ ] Verify Redis workers, duplicate delivery, and recovery.
+- [ ] Verify database-level audit protection with restricted application credentials.
+
+### Deterministic evaluation
+
+- [x] Verify DOCX extraction and XLSX formula, cache, and literal evidence on synthetic parser fixtures.
+- [ ] Verify isolated MySQL 8 SQL execution and limits.
+- [ ] Verify live Judge0 execution and resource limits separately for Python, Java, and C.
+
+### Artificial intelligence
+
+- [ ] Verify live Qwen3 8B Q4_K_M identity, digest, and generation. The last local Ollama startup returned access denied.
+- [ ] Implement and verify prompt-injection safeguards and strict structured rubric responses. Prior mocked response tests cover only the existing contract.
+- [ ] Preserve per-attempt evaluation provenance.
+- [ ] Verify controlled execution activation end to end. The Phase 3.2 default remains closed. Mocked Ollama calls also reject unregistered HTTP requests.
+
+### Final verification
+
+- [ ] Execute a live synthetic assessment pipeline with the applicable engines.
+- [x] Verify academic validation and release in synthetic Laravel API tests. The live worker and full browser journey remain open.
+- [ ] Close the applicable Phase 3.2 verification gaps listed below.
+- [ ] Update the standing traceability and security registers with the final Phase 3.3 evidence.
+- [ ] Create a reviewed Phase 3.3 closeout checkpoint. Commit `40b027f` is an interim Ollama timeout and diagnostics checkpoint.
+
 The December 10, 2026 Phase 3.2 report records the results below. Phase 3.2A carries the evidence forward. SQLite, targeted PHPUnit, and MariaDB include overlapping tests. Browser, API, parser, and build checks cover different surfaces. See [Phase 3.2 Report 10](../../SARAS_PHASE_3_2_VERIFICATION.md#report-10--test-and-build-results).
 
 ## Completed Phase 3.2 checks

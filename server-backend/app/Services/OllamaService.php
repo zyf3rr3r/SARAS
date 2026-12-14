@@ -74,6 +74,7 @@ class OllamaService
             }
 
             $response = Http::timeout($this->timeout)
+                ->preventStrayRequests()
                 ->post("{$this->baseUrl}/api/generate", $payload);
 
             $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
