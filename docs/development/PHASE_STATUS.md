@@ -1,6 +1,6 @@
 # Development phase status
 
-Phase 3.2A preserves the Phase 3.2 implementation and restores its standing development references. The December 10, 2026 authorization accepts Phase 3.2 as substantially implemented and partially verified. See the [Phase 3.2 report](../../SARAS_PHASE_3_2_VERIFICATION.md) and [verification matrix](VERIFICATION_MATRIX.md).
+Phase 3.2A preserves the Phase 3.2 implementation and restores its standing development references. The December 10, 2026 authorization accepts Phase 3.2 as substantially implemented and partially verified. See the [Phase 3.2 report](../reports/SARAS_PHASE_3_2_VERIFICATION.md) and [verification matrix](VERIFICATION_MATRIX.md).
 
 ## Checkpoints
 

@@ -7,7 +7,7 @@ Use the November 16 Route 2 DOCX and the November 23 PDF copy as the provisional
 | November 16 Route 2 DOCX | `Downloads/CAPSTONE RESEARCH/ROUTING/SARAS_Route2_Manuscript_Ready_For_Review.docx` | Read relevant body paragraphs and table cells. SHA-256 `c11fdc8858b5d71fdb545ab7777437277a374ce5ca0b1b2c22cca87d9fb68ab6`. |
 | November 23 PDF copy | Local Downloads PDF identified by SHA-256 `bc433d8a3782bc572bb47781dd9b426b9d77d20ff9a52ff9a183efe6937ac0ef` | Compared text and section/figure locations across the 133-page PDF. The November 16 `SARAS_Route2_Manuscript_Ready_For_Review.pdf` in the routing folder has the same hash. |
 | November 24 alignment report | `Downloads/saras_phase2_manuscript_alignment_report.md` | Read the historical comparison and discrepancy classifications. The Phase 2 report records findings against its earlier worktree. Current code and tests supply implementation evidence. |
-| October 10 system and manuscript audit | [Repository historical audit](../../SARAS_SYSTEM_MANUSCRIPT_ALIGNMENT_AUDIT.md) | Read the prior scope, scoring, authentication, and reporting findings. Its October 23 Web Development note is superseded for ordinary assessments by J-5. |
+| October 10 system and manuscript audit | [Repository historical audit](../reports/SARAS_SYSTEM_MANUSCRIPT_ALIGNMENT_AUDIT.md) | Read the prior scope, scoring, authentication, and reporting findings. Its October 23 Web Development note is superseded for ordinary assessments by J-5. |
 | November 24 manuscript attachment | Separate attachment referenced in the Phase 3.3 authorization | Unverified. The local Route 2 DOCX has November 16 file metadata. |
 
 ## Confirmed draft directions

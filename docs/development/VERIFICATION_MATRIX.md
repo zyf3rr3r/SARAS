@@ -37,7 +37,7 @@ Targeted PHPUnit verification on PHP 8.4.19 and SQLite passed 35 tests with 234 
 - [ ] Update the standing traceability and security registers with the final Phase 3.3 evidence.
 - [ ] Create a reviewed Phase 3.3 closeout checkpoint. Commit `40b027f` is an interim Ollama timeout and diagnostics checkpoint.
 
-The December 10, 2026 Phase 3.2 report records the results below. Phase 3.2A carries the evidence forward. SQLite, targeted PHPUnit, and MariaDB include overlapping tests. Browser, API, parser, and build checks cover different surfaces. See [Phase 3.2 Report 10](../../SARAS_PHASE_3_2_VERIFICATION.md#report-10--test-and-build-results).
+The December 10, 2026 Phase 3.2 report records the results below. Phase 3.2A carries the evidence forward. SQLite, targeted PHPUnit, and MariaDB include overlapping tests. Browser, API, parser, and build checks cover different surfaces. See [Phase 3.2 Report 10](../reports/SARAS_PHASE_3_2_VERIFICATION.md#report-10--test-and-build-results).
 
 ## Completed Phase 3.2 checks
 
@@ -51,7 +51,7 @@ The December 10, 2026 Phase 3.2 report records the results below. Phase 3.2A car
 | Python parsers | Python 3.14.0. `py -B -m unittest discover -s server-backend/scripts/parsers -p test_parse_xlsx.py -v`. | 3 | 0 | 0 | Not reported |
 | PHP syntax | `php -l` across application, configuration, routing, database and tests. Counts refer to file checks. | 171 | 0 | 0 | Not applicable |
 
-TypeScript passed with `node node_modules/typescript/bin/tsc --noEmit`. The production build passed using the installed Vite and esbuild binaries. The full commands and the build advisory are in [Phase 3.2 Report 10](../../SARAS_PHASE_3_2_VERIFICATION.md#report-10--test-and-build-results).
+TypeScript passed with `node node_modules/typescript/bin/tsc --noEmit`. The production build passed using the installed Vite and esbuild binaries. The full commands and the build advisory are in [Phase 3.2 Report 10](../reports/SARAS_PHASE_3_2_VERIFICATION.md#report-10--test-and-build-results).
 
 The Edge test reached the four role surfaces and the assigned Proctor roster. The other two harness tests made concurrent HTTP requests to real Laravel workers. Password reset allowed one use and rejected the other use and its replay. Criterion editing accepted one revision and rejected the competing stale revision. The criterion requests used the same evaluator identity.
 
