@@ -82,6 +82,24 @@ return [
             ]) : [],
         ],
 
+        'eval_mysql' => [
+            'driver' => 'mysql',
+            'host' => env('EVAL_DB_HOST', '127.0.0.1'),
+            'port' => env('EVAL_DB_PORT', '3307'),
+            'database' => null,
+            'username' => env('EVAL_DB_ROOT_USER', 'root'),
+            'password' => env('EVAL_DB_ROOT_PASSWORD', 'saras_eval_root_secret'),
+            'charset' => 'utf8mb4',
+            'collation' => 'utf8mb4_unicode_ci',
+            'prefix' => '',
+            'strict' => true,
+            'engine' => null,
+            'options' => [
+                PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+                PDO::ATTR_TIMEOUT => 5,
+            ],
+        ],
+
         'eval_mariadb' => [
             'driver' => 'mysql',
             'host' => env('EVAL_DB_HOST', '127.0.0.1'),
@@ -161,7 +179,7 @@ return [
 
     'redis' => [
 
-        'client' => env('REDIS_CLIENT', 'phpredis'),
+        'client' => env('REDIS_CLIENT', extension_loaded('redis') ? 'phpredis' : 'predis'),
 
         'options' => [
             'cluster' => env('REDIS_CLUSTER', 'redis'),

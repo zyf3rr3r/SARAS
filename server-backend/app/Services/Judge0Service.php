@@ -62,8 +62,8 @@ class Judge0Service
         $this->timeout = max(1, min(60, (int) config('services.judge0.timeout', 20)));
         $this->cpuTimeLimit = max(0.5, min(15.0, (float) config('services.judge0.cpu_time_limit', 5.0)));
         $this->wallTimeLimit = max(1.0, min(30.0, (float) config('services.judge0.wall_time_limit', 10.0)));
-        $this->memoryLimit = max(16384, min(524288, (int) config('services.judge0.memory_limit', 262144)));
-        $this->maxProcesses = max(1, min(64, (int) config('services.judge0.max_processes_and_or_threads', 32)));
+        $this->memoryLimit = max(16384, min(1048576, (int) config('services.judge0.memory_limit', 512000)));
+        $this->maxProcesses = max(1, min(128, (int) config('services.judge0.max_processes_and_or_threads', 64)));
         $this->maxFileSize = max(64, min(8192, (int) config('services.judge0.max_file_size', 1024)));
         $configuredAllowed = config('services.judge0.allowed_languages', ['python', 'java', 'c']);
         $this->allowedLanguages = array_values(array_unique(array_map(
@@ -162,6 +162,7 @@ class Judge0Service
                 'time'           => $result['time'] ?? null,
                 'memory'         => $result['memory'] ?? null,
                 'exit_code'      => $result['exit_code'] ?? null,
+            'message'        => $result['message'] ?? null,
             ];
         } catch (\Throwable $e) {
             Log::warning('Judge0 execution failed', ['exception' => $e::class]);

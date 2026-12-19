@@ -461,4 +461,76 @@ class Phase33ProvenanceAndGuardsTest extends TestCase
         $this->assertSame('queued', $sub->fresh()->status);
         $this->assertDatabaseCount('ai_evaluation_attempts', 0);
     }
+
+    public function test_orphan_file_reconciliation_preserves_referenced_and_recent_files_and_deletes_old_orphans(): void
+    {
+        Storage::fake('local');
+        $fx = $this->createFixture('ORPHAN');
+
+        $sub = Submission::create([
+            'student_id' => $fx['student']->id, 'exam_id' => $fx['exam']->id,
+            'skill_area' => 'programming', 'status' => 'submitted', 'submitted_at' => now(),
+        ]);
+        $referencedPath = "submissions/{$sub->id}/referenced.py";
+        $orphanPath = "submissions/999999/crash-orphan.py";
+        Storage::disk('local')->put($referencedPath, "print('keep')\n");
+        Storage::disk('local')->put($orphanPath, "print('orphan')\n");
+        SubmissionFile::create([
+            'submission_id' => $sub->id, 'file_type' => 'py', 'file_path' => $referencedPath,
+            'original_name' => 'referenced.py', 'file_size' => 14,
+        ]);
+
+        // Dry-run never deletes anything
+        $this->artisan('saras:reconcile-orphan-files', ['--min-age-minutes' => 0])
+            ->assertSuccessful();
+        $this->assertTrue(Storage::disk('local')->exists($referencedPath));
+        $this->assertTrue(Storage::disk('local')->exists($orphanPath));
+
+        // Default 60-minute age guard skips freshly written orphans (protects in-flight uploads)
+        $this->artisan('saras:reconcile-orphan-files', ['--delete' => true, '--min-age-minutes' => 60])
+            ->assertSuccessful();
+        $this->assertTrue(Storage::disk('local')->exists($orphanPath));
+
+        // Explicit --delete with --min-age-minutes=0 deletes only the unreferenced file and logs audit
+        $this->artisan('saras:reconcile-orphan-files', ['--delete' => true, '--min-age-minutes' => 0])
+            ->assertSuccessful();
+        $this->assertTrue(Storage::disk('local')->exists($referencedPath));
+        $this->assertFalse(Storage::disk('local')->exists($orphanPath));
+
+        $log = AuditLog::where('action', 'reconcile_orphan_files')->latest('id')->first();
+        $this->assertNotNull($log);
+        $this->assertSame(1, $log->new_values['deleted_count']);
+        $this->assertSame(1, $log->new_values['referenced_count']);
+    }
+
+    public function test_custom_programming_function_signature_does_not_falsely_match_count_even(): void
+    {
+        Storage::fake('local');
+        $fx = $this->createFixture('FNCHK');
+        $rubric = Rubric::create([
+            'exam_id' => $fx['exam']->id, 'created_by' => $fx['proctor']->id,
+            'version' => 1, 'name' => 'Custom Fn Rubric', 'status' => 'approved',
+        ]);
+        RubricCriterion::create([
+            'rubric_id' => $rubric->id, 'criterion_code' => 'PROG-02', 'skill_type' => 'programming',
+            'eval_type' => 'deterministic', 'criteria' => 'Function Signature', 'max_points' => 10, 'sort_order' => 1,
+            'rule_config' => ['check' => 'function_signature', 'function_name' => 'compute_gpa'],
+        ]);
+
+        $subWrong = Submission::create([
+            'student_id' => $fx['student']->id, 'exam_id' => $fx['exam']->id,
+            'rubric_id' => $rubric->id, 'rubric_version' => 1,
+            'skill_area' => 'programming', 'status' => 'submitted', 'submitted_at' => now(),
+        ]);
+        Storage::disk('local')->put("submissions/{$subWrong->id}/wrong.py", "def count_even(xs):\n    return 0\n");
+        SubmissionFile::create([
+            'submission_id' => $subWrong->id, 'file_type' => 'py', 'file_path' => "submissions/{$subWrong->id}/wrong.py",
+            'original_name' => 'wrong.py', 'file_size' => 33,
+        ]);
+
+        app(EvaluationOrchestratorService::class)->runDeterministicChecks($subWrong->fresh(), $fx['proctor']->id);
+        $wrongCheck = DeterministicCheck::where('submission_id', $subWrong->id)->firstOrFail();
+        $this->assertSame('NOT_MET', $wrongCheck->evaluation_status);
+        $this->assertSame(0.0, (float) $wrongCheck->score);
+    }
 }

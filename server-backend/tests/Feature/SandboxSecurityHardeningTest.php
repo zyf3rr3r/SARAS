@@ -26,6 +26,7 @@ class SandboxSecurityHardeningTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['saras.allow_synthetic_sandbox_execution' => true]);
         $this->progSandbox = app(ProgrammingSandboxService::class);
         $this->dbSandbox = app(DatabaseSandboxService::class);
     }

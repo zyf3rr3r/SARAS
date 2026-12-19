@@ -1,8 +1,8 @@
-version: '3.8'
-
 # ─── SARAS Docker Compose ──────────────────────────────────────────────────
 # Skill-Based Automated Revalida Assessment System
-# Services: Frontend (React), Backend (Laravel), Queue Worker, MySQL, Redis, Ollama, Judge0
+# Services: Frontend (React), Backend (Laravel), Reverb, Queue Worker,
+#           Operational MySQL 8, Isolated SQL Eval MySQL 8, Redis 7,
+#           Ollama (Qwen3 8B), Judge0 (+ workers + Postgres), Nginx
 
 services:
 
@@ -24,6 +24,10 @@ services:
       - VITE_REVERB_SCHEME=http
     depends_on:
       - backend
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 128
     networks:
       - saras-network
 
@@ -42,13 +46,24 @@ services:
       - DB_HOST=mysql
       - DB_PORT=3306
       - DB_DATABASE=saras
-      - DB_USERNAME=saras_user
+      - DB_USERNAME=${DB_USERNAME:-saras_app}
       - DB_PASSWORD=${DB_PASSWORD:-saras_secret}
+      - EVAL_DB_HOST=mysql-eval
+      - EVAL_DB_PORT=3306
+      - EVAL_DB_ROOT_USER=root
+      - EVAL_DB_ROOT_PASSWORD=${EVAL_DB_ROOT_PASSWORD:-saras_eval_root_secret}
       - JWT_SECRET=${JWT_SECRET}
-      - OLLAMA_URL=http://ollama:11434
+      - SARAS_ENABLE_WEB_DEV=false
+      - SARAS_ENABLE_ATTENDANCE=false
+      - SARAS_ENABLE_EXPANDED_OVERSIGHT_AUTHORITY=false
+      - OLLAMA_URL=${OLLAMA_URL:-http://ollama:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-qwen3:8b}
+      - OLLAMA_QUANTIZATION=${OLLAMA_QUANTIZATION:-Q4_K_M}
+      - OLLAMA_TIMEOUT=${OLLAMA_TIMEOUT:-180}
       - JUDGE0_URL=http://judge0:2358
       - WEB_RUNNER_URL=http://web-runner:8081
       - WEB_RUNNER_TOKEN=${WEB_RUNNER_TOKEN:-}
+      - REDIS_CLIENT=predis
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - QUEUE_CONNECTION=redis
@@ -71,16 +86,19 @@ services:
       mysql:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
     volumes:
       - ./server-backend/storage:/var/www/html/storage
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 256
     networks:
       - saras-network
+      - eval-db-network
       - web-runner-network
 
-  # ── Reverb WebSocket Server (real-time grading push) ─────────────────────
-  # Serves the private "submissions.{id}" channels the tracking page listens
-  # on. Broadcast auth flows through /api/broadcasting/auth (JWT-protected).
+  # Reverb WebSocket Server (real-time grading push)
   reverb:
     build:
       context: ./server-backend
@@ -94,9 +112,10 @@ services:
       - DB_HOST=mysql
       - DB_PORT=3306
       - DB_DATABASE=saras
-      - DB_USERNAME=saras_user
+      - DB_USERNAME=${DB_USERNAME:-saras_app}
       - DB_PASSWORD=${DB_PASSWORD:-saras_secret}
       - JWT_SECRET=${JWT_SECRET}
+      - REDIS_CLIENT=predis
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - QUEUE_CONNECTION=redis
@@ -111,20 +130,21 @@ services:
       mysql:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 128
     networks:
       - saras-network
 
-  # ── Queue Worker (B6 FIX) ────────────────────────────────────────────────
-  # Processes async grading jobs dispatched by ProcessGradingJob.
-  # Without this service, queued jobs sit in Redis forever and grading never runs.
+  # Queue Worker (processes async ProcessGradingJob)
   queue-worker:
     build:
       context: ./server-backend
       dockerfile: Dockerfile
     container_name: saras-queue-worker
-    # Override the default CMD to run the queue worker instead of php artisan serve
     command: ["php", "artisan", "queue:work", "redis", "--sleep=3", "--tries=3", "--timeout=300", "--max-time=3600"]
     environment:
       - APP_ENV=production
@@ -133,13 +153,24 @@ services:
       - DB_HOST=mysql
       - DB_PORT=3306
       - DB_DATABASE=saras
-      - DB_USERNAME=saras_user
+      - DB_USERNAME=${DB_USERNAME:-saras_app}
       - DB_PASSWORD=${DB_PASSWORD:-saras_secret}
+      - EVAL_DB_HOST=mysql-eval
+      - EVAL_DB_PORT=3306
+      - EVAL_DB_ROOT_USER=root
+      - EVAL_DB_ROOT_PASSWORD=${EVAL_DB_ROOT_PASSWORD:-saras_eval_root_secret}
       - JWT_SECRET=${JWT_SECRET}
-      - OLLAMA_URL=http://ollama:11434
+      - SARAS_ENABLE_WEB_DEV=false
+      - SARAS_ENABLE_ATTENDANCE=false
+      - SARAS_ENABLE_EXPANDED_OVERSIGHT_AUTHORITY=false
+      - OLLAMA_URL=${OLLAMA_URL:-http://ollama:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-qwen3:8b}
+      - OLLAMA_QUANTIZATION=${OLLAMA_QUANTIZATION:-Q4_K_M}
+      - OLLAMA_TIMEOUT=${OLLAMA_TIMEOUT:-180}
       - JUDGE0_URL=http://judge0:2358
       - WEB_RUNNER_URL=http://web-runner:8081
       - WEB_RUNNER_TOKEN=${WEB_RUNNER_TOKEN:-}
+      - REDIS_CLIENT=predis
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - QUEUE_CONNECTION=redis
@@ -162,14 +193,19 @@ services:
       mysql:
         condition: service_healthy
       redis:
-        condition: service_started
+        condition: service_healthy
       backend:
         condition: service_started
     volumes:
       - ./server-backend/storage:/var/www/html/storage
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 256
     networks:
       - saras-network
+      - eval-db-network
       - web-runner-network
 
   web-runner:
@@ -197,38 +233,83 @@ services:
     networks:
       - web-runner-network
 
-  # MySQL Database
+  # Operational MySQL 8 Database (application records only; never runs student SQL)
   mysql:
-    image: mysql:8.0
+    image: mysql:8.4
     container_name: saras-mysql
+    command:
+      - "--local-infile=0"
+      - "--secure-file-priv="
     environment:
       MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-root_secret}
       MYSQL_DATABASE: saras
-      MYSQL_USER: saras_user
+      MYSQL_USER: ${DB_USERNAME:-saras_app}
       MYSQL_PASSWORD: ${DB_PASSWORD:-saras_secret}
     ports:
       - "127.0.0.1:3306:3306"
     volumes:
       - mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
-      timeout: 20s
-      retries: 10
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 1g
+    pids_limit: 256
     networks:
       - saras-network
 
-  # Redis (Cache & Queue)
+  # Isolated MySQL 8 SQL Assessment Sandbox (J-3: separate service, network, data, credentials)
+  mysql-eval:
+    image: mysql:8.4
+    container_name: saras-mysql-eval
+    command:
+      - "--local-infile=0"
+      - "--secure-file-priv="
+      - "--max-connections=50"
+      - "--max-execution-time=10000"
+    environment:
+      MYSQL_ROOT_PASSWORD: ${EVAL_DB_ROOT_PASSWORD:-saras_eval_root_secret}
+    ports:
+      - "127.0.0.1:3307:3306"
+    tmpfs:
+      - /var/lib/mysql:rw,size=512m
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 768m
+    pids_limit: 128
+    networks:
+      - eval-db-network
+
+  # Redis (Cache, Locks & Queue)
   redis:
     image: redis:7-alpine
     container_name: saras-redis
+    command: ["redis-server", "--appendonly", "yes"]
     ports:
       - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 64
     networks:
       - saras-network
 
-  # Ollama (Local LLM Server)
+  # Ollama (Local LLM Server — Qwen3 8B Q4_K_M)
   ollama:
     image: ollama/ollama:latest
     container_name: saras-ollama
@@ -236,29 +317,88 @@ services:
       - "127.0.0.1:11434:11434"
     volumes:
       - ollama_data:/root/.ollama
+    security_opt:
+      - no-new-privileges:true
     networks:
       - saras-network
 
-  # Judge0 (Code Execution Sandbox)
+  # Judge0 API Server (Code Execution Sandbox — J-2: Python, Java, C)
   judge0:
-    image: judge0/judge0:latest
+    build:
+      context: ./docker
+      dockerfile: judge0.Dockerfile
+    image: saras-judge0:1.13.1
     container_name: saras-judge0
     ports:
       - "127.0.0.1:2358:2358"
+    privileged: true
+    cgroup: host
     environment:
-      REDIS_URL: redis://redis:6379
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
       POSTGRES_HOST: judge0-postgres
+      POSTGRES_PORT: 5432
       POSTGRES_USER: judge0
       POSTGRES_PASSWORD: ${JUDGE0_DB_PASSWORD:-judge0_secret}
       POSTGRES_DB: judge0
+      ENABLE_WAIT_RESULT: "true"
+      ALLOW_ENABLE_NETWORK: "false"
+      ENABLE_NETWORK: "false"
+      ENABLE_PER_PROCESS_AND_THREAD_TIME_LIMIT: "true"
+      ENABLE_PER_PROCESS_AND_THREAD_MEMORY_LIMIT: "true"
+      MAX_CPU_TIME_LIMIT: "15"
+      MAX_WALL_TIME_LIMIT: "20"
+      MAX_MEMORY_LIMIT: "1048576"
+      MAX_PROCESSES_AND_OR_THREADS: "128"
+      MAX_FILE_SIZE: "4096"
     depends_on:
-      - redis
-      - judge0-postgres
+      redis:
+        condition: service_healthy
+      judge0-postgres:
+        condition: service_healthy
+    mem_limit: 1g
+    networks:
+      - saras-network
+
+  # Judge0 Background Execution Workers
+  judge0-workers:
+    build:
+      context: ./docker
+      dockerfile: judge0.Dockerfile
+    image: saras-judge0:1.13.1
+    container_name: saras-judge0-workers
+    command: ["./scripts/workers"]
+    privileged: true
+    cgroup: host
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      POSTGRES_HOST: judge0-postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: judge0
+      POSTGRES_PASSWORD: ${JUDGE0_DB_PASSWORD:-judge0_secret}
+      POSTGRES_DB: judge0
+      ENABLE_WAIT_RESULT: "true"
+      ALLOW_ENABLE_NETWORK: "false"
+      ENABLE_NETWORK: "false"
+      ENABLE_PER_PROCESS_AND_THREAD_TIME_LIMIT: "true"
+      ENABLE_PER_PROCESS_AND_THREAD_MEMORY_LIMIT: "true"
+      MAX_CPU_TIME_LIMIT: "15"
+      MAX_WALL_TIME_LIMIT: "20"
+      MAX_MEMORY_LIMIT: "1048576"
+      MAX_PROCESSES_AND_OR_THREADS: "128"
+      MAX_FILE_SIZE: "4096"
+    depends_on:
+      redis:
+        condition: service_healthy
+      judge0-postgres:
+        condition: service_healthy
+    mem_limit: 1536m
     networks:
       - saras-network
 
   judge0-postgres:
-    image: postgres:14
+    image: postgres:16-alpine
     container_name: saras-judge0-postgres
     environment:
       POSTGRES_USER: judge0
@@ -266,10 +406,19 @@ services:
       POSTGRES_DB: judge0
     volumes:
       - judge0_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U judge0 -d judge0"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    pids_limit: 128
     networks:
       - saras-network
 
-  # ── Nginx Reverse Proxy ──────────────────────────────────────────────────
+  # Nginx Reverse Proxy
   nginx:
     image: nginx:alpine
     container_name: saras-nginx
@@ -282,6 +431,10 @@ services:
     depends_on:
       - frontend
       - backend
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 256m
+    pids_limit: 128
     networks:
       - saras-network
 
@@ -296,6 +449,9 @@ volumes:
 networks:
   saras-network:
     driver: bridge
+  eval-db-network:
+    driver: bridge
+    internal: true
   web-runner-network:
     driver: bridge
     internal: true

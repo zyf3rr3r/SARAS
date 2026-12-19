@@ -344,8 +344,8 @@ class Phase33SecurityAndConfigTest extends TestCase
                     && ($body['enable_network'] ?? true) === false
                     && (float) ($body['cpu_time_limit'] ?? 0) === 5.0
                     && (float) ($body['wall_time_limit'] ?? 0) === 10.0
-                    && (int) ($body['memory_limit'] ?? 0) === 262144
-                    && (int) ($body['max_processes_and_or_threads'] ?? 0) === 32
+                    && (int) ($body['memory_limit'] ?? 0) === 512000
+                    && (int) ($body['max_processes_and_or_threads'] ?? 0) === 64
                     && (int) ($body['max_file_size'] ?? 0) === 1024;
             });
         }

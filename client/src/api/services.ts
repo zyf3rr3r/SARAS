@@ -204,14 +204,84 @@ export interface DeterministicCheck {
   details: Record<string, any> | null;
 }
 
+export interface AiEvaluationProvenance {
+  attempt_number?: number;
+  trigger_source?: string;
+  model_requested?: string;
+  model_reported?: string | null;
+  model_digest?: string | null;
+  quantization?: string | null;
+  prompt_version?: string | null;
+  schema_version?: string | null;
+  parser_version?: string | null;
+  rubric_id?: number | null;
+  rubric_version?: number | null;
+  inference_enabled?: boolean;
+  think_enabled?: boolean;
+  generation_settings?: Record<string, unknown> | null;
+  input_sha256?: string | null;
+  system_prompt_sha256?: string | null;
+  response_sha256?: string | null;
+  submission_file_hashes?: Array<{ file_id?: number; file_type?: string; sha256?: string | null }>;
+  injection_signals_detected?: boolean;
+  injection_signals?: string[];
+  rejected_proposals?: Array<{ criterion_code: string; reason: string }>;
+  prompt_eval_count?: number | null;
+  eval_count?: number | null;
+  duration_ms?: number | null;
+  attempted_at?: string | null;
+}
+
+export interface AiEvaluationAttempt {
+  id: number;
+  submission_id: number;
+  ai_assessment_id: number | null;
+  attempt_number: number;
+  actor_id: number | null;
+  trigger_source: string;
+  model_requested: string;
+  model_reported: string | null;
+  model_digest: string | null;
+  quantization: string | null;
+  prompt_version: string | null;
+  schema_version: string | null;
+  parser_version: string | null;
+  rubric_id: number | null;
+  rubric_version: number | null;
+  status: string;
+  inference_enabled: boolean;
+  think_enabled: boolean;
+  generation_settings: Record<string, unknown> | null;
+  input_sha256: string | null;
+  system_prompt_sha256: string | null;
+  response_sha256: string | null;
+  submission_file_hashes: Array<{ file_id?: number; file_type?: string; sha256?: string | null }> | null;
+  injection_signals_detected: boolean;
+  injection_signals: string[] | null;
+  rejected_proposals: Array<{ criterion_code: string; reason: string }> | null;
+  prompt_eval_count: number | null;
+  eval_count: number | null;
+  duration_ms: number | null;
+  error_message: string | null;
+  attempted_at: string;
+}
+
 export interface AiAssessment {
   id: number;
   submission_id: number;
   model_used: string;
+  model_digest?: string | null;
+  status?: string;
+  attempt_count?: number;
   score: number;
   confidence: number;
+  justification?: string | null;
   feedback: string;
   rubric_breakdown: Record<string, number> | null;
+  prompt_version?: string | null;
+  provenance?: AiEvaluationProvenance | null;
+  duration_ms?: number | null;
+  error_message?: string | null;
   assessed_at: string;
 }
 
@@ -428,6 +498,8 @@ export const gradingApi = {
     api.post<AiAssessment>(`/submissions/${id}/run-ai-assessment`),
   getAiAssessment: (id: number) =>
     api.get<AiAssessment>(`/submissions/${id}/ai-assessment`),
+  getAiAttempts: (id: number) =>
+    api.get<AiEvaluationAttempt[]>(`/submissions/${id}/ai-attempts`),
   startGrading: (id: number) => api.post(`/submissions/${id}/grade`),
   gradingStatus: (id: number) => api.get(`/submissions/${id}/grading-status`),
   confirmScore: (id: number, data: ReviewSubmissionPayload) =>

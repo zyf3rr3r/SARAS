@@ -1587,6 +1587,9 @@ class EvaluationOrchestratorService
             ];
             $expectedCols = $ruleConfig['expected_columns'] ?? ['student_id', 'full_name'];
             $requiredTable = $ruleConfig['required_table'] ?? 'students';
+            $expectedOrderBy = array_key_exists('expected_order_by', $ruleConfig)
+                ? $ruleConfig['expected_order_by']
+                : 'student_id ASC';
 
             if ($this->dbSandbox && $this->dbSandbox->isAvailable()) {
                 $this->dbEvaluationCache[$cacheKey] = $this->dbSandbox->evaluateSubmission(
@@ -1596,12 +1599,13 @@ class EvaluationOrchestratorService
                     $expectedRows,
                     $expectedQuery,
                     $expectedCols,
-                    $requiredTable
+                    $requiredTable,
+                    $expectedOrderBy
                 );
             } else {
                 $this->dbEvaluationCache[$cacheKey] = [
                     'sandbox_offline' => true,
-                    'error'           => 'MariaDB evaluation sandbox is offline or unavailable',
+                    'error'           => 'SQL evaluation sandbox is offline or unavailable',
                 ];
             }
         }
@@ -1752,12 +1756,14 @@ class EvaluationOrchestratorService
         // 2. Functional test cases check
         if (in_array($criterionCode, ['PROG-03', 'P-03'], true) || in_array($checkKind, ['test_cases', 'functional_tests'], true) || str_contains($criteriaName, 'test case') || str_contains($criteriaName, 'functional test') || str_contains($criteriaName, 'test suite')) {
             $testCases = [];
+            $useLegacySandbox = $this->progSandbox && $this->progSandbox->isAvailable();
+
             if ($criterion->testCases && $criterion->testCases->isNotEmpty()) {
                 $testCases = $criterion->testCases->toArray();
             } elseif (!empty($ruleConfig['test_cases'])) {
                 $testCases = $ruleConfig['test_cases'];
-            } else {
-                // Default canonical 6 test cases for Count Even Numbers
+            } elseif ($useLegacySandbox) {
+                // Default canonical 6 test cases for legacy ProgrammingSandboxService
                 $testCases = [
                     ["name" => "positive even integers", "values" => [2, 4, 6, 8], "expected" => 4],
                     ["name" => "no even integers", "values" => [1, 3, 5], "expected" => 0],
@@ -1768,10 +1774,14 @@ class EvaluationOrchestratorService
                 ];
             }
 
-            if ($this->progSandbox && $this->progSandbox->isAvailable()) {
+            if ($useLegacySandbox) {
                 $suite = $this->progSandbox->runTestSuite($language, $sourceCode, $testCases);
             } else {
-                $suite = $this->judge0->runTestCases($sourceCode, $language, $testCases);
+                $judge0Cases = array_values(array_filter(
+                    $testCases,
+                    fn ($tc) => is_array($tc) && (array_key_exists('input', $tc) || array_key_exists('expected_output', $tc))
+                ));
+                $suite = $this->judge0->runTestCases($sourceCode, $language, $judge0Cases);
             }
 
             if (!empty($suite['sandbox_offline'])) {
@@ -1804,13 +1814,18 @@ class EvaluationOrchestratorService
 
         // 3. Function Signature / Modularity check
         if (in_array($criterionCode, ['PROG-02', 'P-02'], true) || in_array($checkKind, ['signature', 'function_signature'], true) || str_contains($criteriaName, 'signature') || (preg_match('/\b(function|method|modularity)\b/i', $criteriaName) && !str_contains($criteriaName, 'test'))) {
-            $requiredFn = strtolower(trim((string) ($ruleConfig['function_name'] ?? 'count_even')));
-            $fnFound = collect($parsedData['functions_found'] ?? [])->map(fn($f) => strtolower(trim((string)$f)))->all();
-            
-            // Also regex check count_even or countEven
+            $configuredFn = trim((string) ($ruleConfig['function_name'] ?? ''));
+            $requiredFn = strtolower($configuredFn !== '' ? $configuredFn : 'count_even');
+            $fnFound = collect($parsedData['functions_found'] ?? [])->map(fn ($f) => strtolower(trim((string) $f)))->all();
+            $escapedFn = preg_quote($requiredFn, '/');
+
             $hasFn = in_array($requiredFn, $fnFound, true)
-                || in_array('counteven', $fnFound, true)
-                || preg_match('/\b(def|int|public\s+int)\s+(count_even|countEven)\s*\(/i', $sourceCode);
+                || preg_match('/\b(?:def|function|public\s+(?:static\s+)?[a-zA-Z0-9_<>\[\]]+|int|void|float|double|char|long|bool|static\s+[a-zA-Z0-9_]+)\s+' . $escapedFn . '\s*\(/i', $sourceCode) === 1;
+
+            if (!$hasFn && $configuredFn === '') {
+                $hasFn = in_array('counteven', $fnFound, true)
+                    || preg_match('/\b(?:def|int|public\s+(?:static\s+)?int)\s+(?:count_even|countEven)\s*\(/i', $sourceCode) === 1;
+            }
 
             $signaturePassed = (bool) $hasFn;
             return [

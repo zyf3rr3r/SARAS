@@ -111,7 +111,7 @@ class SandboxEvaluationIntegrationTest extends TestCase
             'submitted_at'  => now(),
         ]);
 
-        $sqlPath = 'C:/Users/gabri/Downloads/SARAS_Database_Test01/SARAS_Database_Test01/SARAS_SQL_Test01_Correct.sql';
+        $sqlPath = base_path('tests/Fixtures/Evaluation/SARAS_SQL_Test01_Correct.sql');
         SubmissionFile::create([
             'submission_id' => $submission->id,
             'file_type'     => 'sql',
@@ -170,7 +170,7 @@ class SandboxEvaluationIntegrationTest extends TestCase
             'submitted_at'  => now(),
         ]);
 
-        $sqlPath = 'C:/Users/gabri/Downloads/SARAS_Database_Test01/SARAS_Database_Test01/SARAS_SQL_Test01_Buggy.sql';
+        $sqlPath = base_path('tests/Fixtures/Evaluation/SARAS_SQL_Test01_Buggy.sql');
         SubmissionFile::create([
             'submission_id' => $submission->id,
             'file_type'     => 'sql',
@@ -242,7 +242,7 @@ class SandboxEvaluationIntegrationTest extends TestCase
             'submitted_at'  => now(),
         ]);
 
-        $pyPath = 'C:/Users/gabri/Downloads/SARAS_Programming_Test01/SARAS_Programming_01_Correct.py';
+        $pyPath = base_path('tests/Fixtures/Evaluation/SARAS_Programming_01_Correct.py');
         SubmissionFile::create([
             'submission_id' => $submission->id,
             'file_type'     => 'python',
@@ -313,7 +313,7 @@ class SandboxEvaluationIntegrationTest extends TestCase
             'submitted_at'  => now(),
         ]);
 
-        $pyPath = 'C:/Users/gabri/Downloads/SARAS_Programming_Test01/SARAS_Programming_01_Buggy.py';
+        $pyPath = base_path('tests/Fixtures/Evaluation/SARAS_Programming_01_Buggy.py');
         SubmissionFile::create([
             'submission_id' => $submission->id,
             'file_type'     => 'python',
@@ -672,7 +672,7 @@ PY;
             $this->markTestSkipped('MariaDB evaluation container not available');
         }
 
-        $sqlPath = 'C:/Users/gabri/Downloads/SARAS_Database_Test01/SARAS_Database_Test01/SARAS_SQL_Test01_Correct.sql';
+        $sqlPath = base_path('tests/Fixtures/Evaluation/SARAS_SQL_Test01_Correct.sql');
         $sqlContent = file_get_contents($sqlPath);
         $res = $dbSandbox->evaluateSubmission(
             99999,

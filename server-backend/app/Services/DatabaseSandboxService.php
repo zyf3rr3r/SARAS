@@ -24,6 +24,8 @@ use Throwable;
  */
 class DatabaseSandboxService
 {
+    public const MAX_RESULT_ROWS = 1000;
+
     protected string $host;
     protected int $port;
     protected string $rootUser;
@@ -37,11 +39,15 @@ class DatabaseSandboxService
         ?string $rootPassword = null,
         int $timeoutSeconds = 10
     ) {
-        $this->host = $host ?? config('database.connections.eval_mariadb.host', '127.0.0.1');
-        $this->port = (int) ($port ?? config('database.connections.eval_mariadb.port', 3307));
-        $this->rootUser = $rootUser ?? config('database.connections.eval_mariadb.username', 'root');
-        $this->rootPassword = $rootPassword ?? config('database.connections.eval_mariadb.password', 'saras_eval_root_secret');
-        $this->timeoutSeconds = $timeoutSeconds;
+        $conn = is_array(config('database.connections.eval_mysql'))
+            ? 'eval_mysql'
+            : 'eval_mariadb';
+
+        $this->host = $host ?? config("database.connections.{$conn}.host", '127.0.0.1');
+        $this->port = (int) ($port ?? config("database.connections.{$conn}.port", 3307));
+        $this->rootUser = $rootUser ?? config("database.connections.{$conn}.username", 'root');
+        $this->rootPassword = $rootPassword ?? config("database.connections.{$conn}.password", 'saras_eval_root_secret');
+        $this->timeoutSeconds = max(1, min(30, $timeoutSeconds));
     }
 
     /**
@@ -82,17 +88,22 @@ class DatabaseSandboxService
         array $expectedRows = [],
         array $expectedQuery = [],
         array $expectedColumns = ['student_id', 'full_name'],
-        ?string $requiredTable = 'students'
+        ?string $requiredTable = 'students',
+        ?string $expectedOrderBy = 'student_id ASC'
     ): array {
         if (!app()->environment('testing') || config('saras.allow_synthetic_sandbox_execution') !== true) {
             return ['success' => false, 'sandbox_offline' => true, 'error' => 'SQL execution is disabled.'];
+        }
+
+        if ($requiredTable !== null && !preg_match('/^[A-Za-z_][A-Za-z0-9_]*$/', $requiredTable)) {
+            return ['success' => false, 'sandbox_offline' => false, 'error' => 'Invalid required table identifier in rubric configuration.'];
         }
 
         if (!$this->isAvailable()) {
             return [
                 'success' => false,
                 'sandbox_offline' => true,
-                'error' => 'MariaDB evaluation sandbox is unreachable. Untrusted SQL will not be executed.',
+                'error' => 'SQL evaluation sandbox is unreachable. Untrusted SQL will not be executed.',
             ];
         }
 
@@ -153,7 +164,7 @@ class DatabaseSandboxService
                             $queryHeadings[] = strtolower($colMeta['name'] ?? "col_{$i}");
                         }
                         $queryRows = [];
-                        while ($row = $res->fetch(PDO::FETCH_NUM)) {
+                        while (count($queryRows) < self::MAX_RESULT_ROWS && ($row = $res->fetch(PDO::FETCH_NUM)) !== false) {
                             $queryRows[] = array_map(fn ($val) => $val === null ? 'NULL' : (string) $val, $row);
                         }
                     }
@@ -191,18 +202,24 @@ class DatabaseSandboxService
 
                     $schemaByName = [];
                     foreach ($schemaCols as $col) {
+                        $colNameVal = (string) ($col['COLUMN_NAME'] ?? $col['column_name'] ?? '');
+                        $dataTypeVal = (string) ($col['DATA_TYPE'] ?? $col['data_type'] ?? '');
+                        $maxLenVal = (string) ($col['max_len'] ?? $col['MAX_LEN'] ?? 'NULL');
+                        $isNullVal = (string) ($col['IS_NULLABLE'] ?? $col['is_nullable'] ?? '');
+                        $colKeyVal = (string) ($col['col_key'] ?? $col['COL_KEY'] ?? '');
+
                         $actualSchema[] = [
-                            $col['COLUMN_NAME'],
-                            $col['DATA_TYPE'],
-                            $col['max_len'],
-                            $col['IS_NULLABLE'],
-                            $col['col_key'],
+                            $colNameVal,
+                            $dataTypeVal,
+                            $maxLenVal,
+                            $isNullVal,
+                            $colKeyVal,
                         ];
-                        $schemaByName[strtolower($col['COLUMN_NAME'])] = [
-                            strtolower($col['DATA_TYPE']),
-                            strtoupper($col['max_len']),
-                            strtoupper($col['IS_NULLABLE']),
-                            strtoupper($col['col_key']),
+                        $schemaByName[strtolower($colNameVal)] = [
+                            strtolower($dataTypeVal),
+                            strtoupper($maxLenVal),
+                            strtoupper($isNullVal),
+                            strtoupper($colKeyVal),
                         ];
                     }
 
@@ -233,11 +250,11 @@ class DatabaseSandboxService
                         }
                     }
 
-                    // Query actual inserted rows
+                    // Query actual inserted rows (bounded)
                     try {
-                        $rowsStmt = $studentPdo->query("SELECT * FROM `{$requiredTable}` ORDER BY 1 ASC");
+                        $rowsStmt = $studentPdo->query("SELECT * FROM `{$requiredTable}` ORDER BY 1 ASC LIMIT " . self::MAX_RESULT_ROWS);
                         if ($rowsStmt) {
-                            while ($r = $rowsStmt->fetch(PDO::FETCH_NUM)) {
+                            while (count($actualRows) < self::MAX_RESULT_ROWS && ($r = $rowsStmt->fetch(PDO::FETCH_NUM)) !== false) {
                                 $actualRows[] = array_map(fn ($val) => $val === null ? 'NULL' : (string) $val, $r);
                             }
                         }
@@ -248,7 +265,12 @@ class DatabaseSandboxService
             }
 
             // 5. Check query ordering and projection
-            $hasExplicitOrder = (bool) preg_match('/\bORDER\s+BY\s+student_id\s+ASC\b/i', $studentSql);
+            $hasExplicitOrder = true;
+            if ($expectedOrderBy !== null && trim($expectedOrderBy) !== '') {
+                $orderTokens = preg_split('/\s+/', trim($expectedOrderBy)) ?: [];
+                $orderPattern = implode('\s+', array_map(fn ($t) => preg_quote($t, '/'), $orderTokens));
+                $hasExplicitOrder = (bool) preg_match('/\bORDER\s+BY\s+' . $orderPattern . '\b/i', $studentSql);
+            }
             $projectionOk = !empty($expectedColumns) ? ($queryHeadings === $expectedColumns) : true;
             $dataOk = !empty($expectedRows) ? ($actualRows === $expectedRows) : true;
             $queryOk = $projectionOk && ($queryRows === $expectedQuery) && $hasExplicitOrder;
