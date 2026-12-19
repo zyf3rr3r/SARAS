@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Events\GradingStatusUpdated;
 use App\Models\AiAssessment;
+use App\Models\AiEvaluationAttempt;
 use App\Models\AuditLog;
 use App\Models\DeterministicCheck;
 use App\Models\FinalScore;
@@ -13,6 +14,7 @@ use App\Models\Submission;
 use App\Support\AssessmentScope;
 use App\Support\StudentResultVisibility;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 
@@ -41,7 +43,7 @@ class EvaluationOrchestratorService
     /**
      * Run the full evaluation pipeline (deterministic checks followed by AI-assisted evaluation).
      */
-    public function evaluateSubmission(Submission $submission, ?int $actorId = null): array
+    public function evaluateSubmission(Submission $submission, ?int $actorId = null, string $triggerSource = 'orchestrator'): array
     {
         $startTotal = microtime(true);
         $this->lastTelemetry = [
@@ -56,7 +58,7 @@ class EvaluationOrchestratorService
         ];
 
         $checks = $this->runDeterministicChecks($submission, $actorId);
-        $aiAssessment = $this->runAiAssessment($submission->fresh(['files', 'deterministicChecks', 'exam']), $actorId);
+        $aiAssessment = $this->runAiAssessment($submission->fresh(['files', 'deterministicChecks', 'exam']), $actorId, $triggerSource);
         $finalScore = FinalScore::where('submission_id', $submission->id)->first();
 
         $this->lastTelemetry['ai_inference_ms'] = (float) ($aiAssessment->duration_ms ?? 0.0);
@@ -156,7 +158,7 @@ class EvaluationOrchestratorService
      *
      * Never invents fallback heuristic scores and never overwrites deterministic criterion scores.
      */
-    public function runAiAssessment(Submission $submission, ?int $actorId = null): AiAssessment
+    public function runAiAssessment(Submission $submission, ?int $actorId = null, string $triggerSource = 'orchestrator'): AiAssessment
     {
         abort_unless(AssessmentScope::allows($submission->skill_area), 422, 'This competency is read-only.');
         $submission->loadMissing(['files', 'deterministicChecks', 'exam', 'finalScore']);
@@ -203,8 +205,16 @@ class EvaluationOrchestratorService
             $model
         );
 
+        $injectionDetected = (bool) ($aiResult['injection_signals_detected'] ?? false);
+        $injectionSignals = is_array($aiResult['injection_signals'] ?? null) ? array_values($aiResult['injection_signals']) : [];
+
         if ($aiResult['success']) {
-            $this->applyAiProposalsToQualitativeChecks($checks, $aiResult['criterion_proposals'] ?? []);
+            $this->applyAiProposalsToQualitativeChecks(
+                $checks,
+                $aiResult['criterion_proposals'] ?? [],
+                $injectionDetected,
+                $injectionSignals
+            );
         }
 
         $authoritativeTotals = $this->recalculateAuthoritativeTotals($submission);
@@ -218,24 +228,129 @@ class EvaluationOrchestratorService
             }
         }
 
-        $assessment = AiAssessment::updateOrCreate(
-            ['submission_id' => $submission->id],
-            [
-                'model_used'       => $aiResult['model'] ?? $model,
-                'status'           => $aiResult['status'] ?? ($aiResult['success'] ? 'completed' : 'unavailable'),
-                'score'            => $aiResult['success'] && $authoritativeTotals['unresolved_points'] == 0.0
-                    ? $authoritativeTotals['awarded_points']
-                    : null,
-                'confidence'       => null,
-                'justification'    => $aiResult['justification'] ?? null,
-                'feedback'         => $aiResult['feedback'] ?? null,
-                'rubric_breakdown' => !empty($breakdown) ? $breakdown : null,
-                'prompt_version'   => $aiResult['prompt_version'] ?? $this->ollama->getPromptVersion(),
-                'duration_ms'      => $aiResult['duration_ms'] ?? null,
-                'error_message'    => $aiResult['error'] ?? null,
-                'assessed_at'      => now(),
-            ]
-        );
+        $submissionFileHashes = $submission->files
+            ->sortBy('id')
+            ->values()
+            ->map(fn ($file) => [
+                'file_id'   => $file->id,
+                'file_type' => $file->file_type,
+                'sha256'    => $file->file_hash_sha256,
+            ])
+            ->all();
+
+        $rawProvenance = is_array($aiResult['provenance'] ?? null) ? $aiResult['provenance'] : [];
+        $assessedAt = now();
+        $resolvedStatus = $aiResult['status'] ?? ($aiResult['success'] ? 'completed' : 'unavailable');
+        $resolvedModel = $aiResult['model'] ?? $model;
+        $resolvedPromptVersion = $aiResult['prompt_version'] ?? $this->ollama->getPromptVersion();
+        $resolvedDigest = is_string($rawProvenance['model_digest'] ?? null) ? $rawProvenance['model_digest'] : null;
+
+        [$assessment, $attempt] = DB::transaction(function () use (
+            $submission,
+            $actorId,
+            $triggerSource,
+            $aiResult,
+            $authoritativeTotals,
+            $breakdown,
+            $submissionFileHashes,
+            $rawProvenance,
+            $assessedAt,
+            $resolvedStatus,
+            $resolvedModel,
+            $resolvedPromptVersion,
+            $resolvedDigest,
+            $injectionDetected,
+            $injectionSignals
+        ) {
+            $attemptNumber = ((int) AiEvaluationAttempt::where('submission_id', $submission->id)
+                ->lockForUpdate()
+                ->max('attempt_number')) + 1;
+
+            $provenanceSnapshot = [
+                'attempt_number'             => $attemptNumber,
+                'trigger_source'             => $triggerSource,
+                'model_requested'            => $rawProvenance['model_requested'] ?? $resolvedModel,
+                'model_reported'             => $rawProvenance['model_reported'] ?? null,
+                'model_digest'               => $resolvedDigest,
+                'quantization'               => $rawProvenance['quantization'] ?? $this->ollama->getQuantization(),
+                'prompt_version'             => $rawProvenance['prompt_version'] ?? $resolvedPromptVersion,
+                'schema_version'             => $rawProvenance['schema_version'] ?? $this->ollama->getSchemaVersion(),
+                'parser_version'             => self::PARSER_VERSION,
+                'rubric_id'                  => $submission->rubric_id,
+                'rubric_version'             => $submission->rubric_version,
+                'inference_enabled'          => (bool) ($rawProvenance['inference_enabled'] ?? $this->ollama->isInferenceEnabled()),
+                'think_enabled'              => (bool) ($rawProvenance['think_enabled'] ?? false),
+                'generation_settings'        => $rawProvenance['generation_settings'] ?? $this->ollama->getGenerationSettings(),
+                'input_sha256'               => $rawProvenance['input_sha256'] ?? null,
+                'system_prompt_sha256'       => $rawProvenance['system_prompt_sha256'] ?? null,
+                'response_sha256'            => $rawProvenance['response_sha256'] ?? null,
+                'submission_file_hashes'     => $submissionFileHashes,
+                'injection_signals_detected' => $injectionDetected,
+                'injection_signals'          => $injectionSignals,
+                'rejected_proposals'         => is_array($rawProvenance['rejected_proposals'] ?? null) ? array_values($rawProvenance['rejected_proposals']) : [],
+                'prompt_eval_count'          => $rawProvenance['prompt_eval_count'] ?? null,
+                'eval_count'                 => $rawProvenance['eval_count'] ?? null,
+                'duration_ms'                => $aiResult['duration_ms'] ?? null,
+                'attempted_at'               => $assessedAt->toIso8601String(),
+            ];
+
+            $assessment = AiAssessment::updateOrCreate(
+                ['submission_id' => $submission->id],
+                [
+                    'model_used'       => $resolvedModel,
+                    'model_digest'     => $resolvedDigest,
+                    'status'           => $resolvedStatus,
+                    'attempt_count'    => $attemptNumber,
+                    'score'            => $aiResult['success'] && $authoritativeTotals['unresolved_points'] == 0.0
+                        ? $authoritativeTotals['awarded_points']
+                        : null,
+                    'confidence'       => null,
+                    'justification'    => $aiResult['justification'] ?? null,
+                    'feedback'         => $aiResult['feedback'] ?? null,
+                    'rubric_breakdown' => !empty($breakdown) ? $breakdown : null,
+                    'prompt_version'   => $resolvedPromptVersion,
+                    'provenance'       => $provenanceSnapshot,
+                    'duration_ms'      => $aiResult['duration_ms'] ?? null,
+                    'error_message'    => $aiResult['error'] ?? null,
+                    'assessed_at'      => $assessedAt,
+                ]
+            );
+
+            $attempt = AiEvaluationAttempt::create([
+                'submission_id'              => $submission->id,
+                'ai_assessment_id'           => $assessment->id,
+                'attempt_number'             => $attemptNumber,
+                'actor_id'                   => $actorId,
+                'trigger_source'             => $triggerSource,
+                'model_requested'            => $provenanceSnapshot['model_requested'],
+                'model_reported'             => $provenanceSnapshot['model_reported'],
+                'model_digest'               => $resolvedDigest,
+                'quantization'               => $provenanceSnapshot['quantization'],
+                'prompt_version'             => $provenanceSnapshot['prompt_version'],
+                'schema_version'             => $provenanceSnapshot['schema_version'],
+                'parser_version'             => self::PARSER_VERSION,
+                'rubric_id'                  => $submission->rubric_id,
+                'rubric_version'             => $submission->rubric_version,
+                'status'                     => $resolvedStatus,
+                'inference_enabled'          => $provenanceSnapshot['inference_enabled'],
+                'think_enabled'              => $provenanceSnapshot['think_enabled'],
+                'generation_settings'        => $provenanceSnapshot['generation_settings'],
+                'input_sha256'               => $provenanceSnapshot['input_sha256'],
+                'system_prompt_sha256'       => $provenanceSnapshot['system_prompt_sha256'],
+                'response_sha256'            => $provenanceSnapshot['response_sha256'],
+                'submission_file_hashes'     => $submissionFileHashes,
+                'injection_signals_detected' => $injectionDetected,
+                'injection_signals'          => $injectionSignals,
+                'rejected_proposals'         => $provenanceSnapshot['rejected_proposals'],
+                'prompt_eval_count'          => $provenanceSnapshot['prompt_eval_count'],
+                'eval_count'                 => $provenanceSnapshot['eval_count'],
+                'duration_ms'                => $aiResult['duration_ms'] ?? null,
+                'error_message'              => $aiResult['error'] ?? null,
+                'attempted_at'               => $assessedAt,
+            ]);
+
+            return [$assessment, $attempt];
+        });
 
         $nextStatus = $authoritativeTotals['unresolved_points'] > 0.0 ? 'flagged' : 'provisional';
         $submission->update(['status' => $nextStatus]);
@@ -247,10 +362,19 @@ class EvaluationOrchestratorService
             'resource_type' => 'Submission',
             'resource_id'   => $submission->id,
             'new_values'    => [
-                'ai_status'         => $assessment->status,
-                'awarded_points'    => $authoritativeTotals['awarded_points'],
-                'max_points'        => $authoritativeTotals['max_points'],
-                'unresolved_points' => $authoritativeTotals['unresolved_points'],
+                'ai_status'                  => $assessment->status,
+                'ai_attempt_id'              => $attempt->id,
+                'ai_attempt_number'          => $attempt->attempt_number,
+                'model_used'                 => $assessment->model_used,
+                'model_digest'               => $assessment->model_digest,
+                'prompt_version'             => $assessment->prompt_version,
+                'schema_version'             => $attempt->schema_version,
+                'injection_signals_detected' => $injectionDetected,
+                'injection_signals'          => $injectionSignals,
+                'rejected_proposals_count'   => count($attempt->rejected_proposals ?? []),
+                'awarded_points'             => $authoritativeTotals['awarded_points'],
+                'max_points'                 => $authoritativeTotals['max_points'],
+                'unresolved_points'          => $authoritativeTotals['unresolved_points'],
             ],
         ]);
 
@@ -1703,9 +1827,14 @@ class EvaluationOrchestratorService
         return null;
     }
 
-    protected function applyAiProposalsToQualitativeChecks(Collection $checks, array $proposals): void
+    protected function applyAiProposalsToQualitativeChecks(
+        Collection $checks,
+        array $proposals,
+        bool $holdForInjectionReview = false,
+        array $injectionSignals = []
+    ): void
     {
-        if (empty($proposals)) {
+        if (empty($proposals) && !$holdForInjectionReview) {
             return;
         }
 
@@ -1718,17 +1847,39 @@ class EvaluationOrchestratorService
             }
 
             $code = (string) ($check->criterion_code ?: $check->check_type);
-            if (!isset($proposals[$code]) || !is_array($proposals[$code])) {
-                continue;
-            }
-
-            $proposed = $proposals[$code]['proposed_score'] ?? null;
-            if (!is_numeric($proposed) || !is_finite((float) $proposed)) {
-                continue;
-            }
-
             $details = is_array($check->details) ? $check->details : (json_decode((string) $check->details, true) ?? []);
             $maxScore = (float) ($check->max_score ?? 0.0);
+            $hasProposal = isset($proposals[$code]) && is_array($proposals[$code]);
+            $proposed = $hasProposal ? ($proposals[$code]['proposed_score'] ?? null) : null;
+            $validNumber = is_numeric($proposed) && is_finite((float) $proposed);
+
+            if ($holdForInjectionReview) {
+                $details['injection_review_required'] = true;
+                $details['injection_signals'] = $injectionSignals;
+                $recommended = null;
+                if ($validNumber) {
+                    $limit = $evalType === 'hybrid' ? (float) ($details['ai_max_points'] ?? 0.0) : $maxScore;
+                    if ((float) $proposed >= 0.0 && (float) $proposed <= $limit) {
+                        $recommended = round((float) $proposed, 2);
+                        $details['ai_recommended_score'] = $recommended;
+                        $details['ai_rationale'] = $proposals[$code]['rationale'] ?? '';
+                    }
+                }
+                $details['message'] = ($details['criterion'] ?? $code) . ': held for proctor adjudication because untrusted submission content contained instruction-like signals';
+
+                $check->update([
+                    'ai_recommended_score' => $recommended,
+                    'score'                => null,
+                    'evaluation_status'    => 'NEEDS_REVIEW',
+                    'status'               => 'warning',
+                    'details'              => json_encode($details),
+                ]);
+                continue;
+            }
+
+            if (!$hasProposal || !$validNumber) {
+                continue;
+            }
 
             if ($evalType === 'ai') {
                 if ((float) $proposed < 0.0 || (float) $proposed > $maxScore) {

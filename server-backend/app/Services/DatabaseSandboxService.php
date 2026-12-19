@@ -49,12 +49,16 @@ class DatabaseSandboxService
      */
     public function isAvailable(): bool
     {
+        if (!app()->environment('testing') || config('saras.allow_synthetic_sandbox_execution') !== true) {
+            return false;
+        }
+
         try {
             $pdo = $this->createAdminPdo();
             $version = $pdo->query('SELECT VERSION()')->fetchColumn();
             return !empty($version);
         } catch (Throwable $e) {
-            Log::warning('DatabaseSandboxService: MariaDB evaluation instance unavailable: ' . $e->getMessage());
+            Log::warning('DatabaseSandboxService: SQL evaluation instance unavailable', ['exception' => $e::class]);
             return false;
         }
     }
@@ -110,11 +114,17 @@ class DatabaseSandboxService
             // 2. Connect as restricted student user to the ephemeral database
             $studentPdo = $this->createRestrictedPdo($tempDb, $tempUser, $tempPass);
 
-            // Set execution timeout per statement (MariaDB max_statement_time in seconds)
+            // Set per-statement timeout for MariaDB (seconds) and MySQL 8 (milliseconds)
             try {
                 $studentPdo->exec("SET SESSION max_statement_time = {$this->timeoutSeconds};");
             } catch (Throwable) {
-                // Ignore if max_statement_time is unsupported
+                // Unsupported on MySQL 8
+            }
+            try {
+                $timeoutMs = $this->timeoutSeconds * 1000;
+                $studentPdo->exec("SET SESSION max_execution_time = {$timeoutMs};");
+            } catch (Throwable) {
+                // Unsupported on MariaDB
             }
 
             // 3. Execute student SQL script statements safely

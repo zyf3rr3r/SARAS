@@ -326,7 +326,10 @@ class AssessmentSessionController extends Controller
             return response()->json(['message' => 'No active assessment session to complete.']);
         }
 
-        if (!$session->matchesToken($token)) {
+        if (
+            !$session->matchesToken($token)
+            || ($request->filled('exam_id') && (int) $session->exam_id !== (int) $request->input('exam_id'))
+        ) {
             return response()->json([
                 'error'   => 'Invalid Assessment Session Token',
                 'message' => 'A valid active assessment session token is required to complete this session.',

@@ -41,7 +41,7 @@ class ProcessGradingJob implements ShouldQueue
                 if (!$submission || $submission->status !== 'queued' || !AssessmentState::mayReprocess($submission)) {
                     return;
                 }
-                $result = $orchestrator->evaluateSubmission($submission, $submission->student_id);
+                $result = $orchestrator->evaluateSubmission($submission, $submission->student_id, 'job');
                 $this->logCompletion($submission, $result, $orchestrator);
             });
         } finally {

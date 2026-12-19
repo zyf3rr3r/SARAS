@@ -98,6 +98,7 @@ class StudentResultVisibility
 
         // Never expose unrestricted internal AI or deterministic checker records to students
         $payload['ai_assessment'] = null;
+        $payload['ai_evaluation_attempts'] = [];
         $payload['deterministic_checks'] = [];
         $payload['is_officially_released'] = $isReleased;
 

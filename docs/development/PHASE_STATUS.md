@@ -11,7 +11,8 @@ Phase 3.2A preserves the Phase 3.2 implementation and restores its standing deve
 | 3.0 | `fb91a49` | Docker build exclusions and removal of unsafe host execution fallbacks. |
 | 3.1 | `2575310` | Authentication and confidentiality, granular permissions, assessment governance and frontend workflow alignment. |
 | 3.2 | `3452f1152a334a356a7f95cc88f404c3bb6464cc` | Session enforcement, bounded uploads, four-competency scope, immutable approved rubric versions, stale revision rejection and release protections. Partial verification. |
-| 3.2A | Documentation restoration | Original requirements and security identifiers restored. Open verification obligations retained. |
+| 3.2A | `f17c7f1` | Original requirements and security identifiers restored. Open verification obligations retained. |
+| 3.3 (in progress) | Uncommitted after `d66a0d3` | `OllamaService` prompt-injection safeguards, strict JSON Schema validation, gated live identity checks, append-only `ai_evaluation_attempts` provenance, `Judge0Service` limits/allowlist, and exploratory live `qwen3:8b` (`Q4_K_M`) CPU verification. Docker-dependent MySQL 8, Redis, and Judge0 runs remain open. |
 
 ## Current authorization
 

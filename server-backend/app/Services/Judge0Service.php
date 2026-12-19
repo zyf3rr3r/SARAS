@@ -21,8 +21,31 @@ use Illuminate\Support\Facades\Log;
  */
 class Judge0Service
 {
+    protected const ALLOWED_LIVE_HOSTS = [
+        'localhost',
+        '127.0.0.1',
+        '::1',
+        'judge0',
+        'host.docker.internal',
+    ];
+
     protected string $baseUrl;
     protected ?string $apiKey;
+    protected int $timeout;
+    protected float $cpuTimeLimit;
+    protected float $wallTimeLimit;
+    protected int $memoryLimit;
+    protected int $maxProcesses;
+    protected int $maxFileSize;
+    protected array $allowedLanguages;
+
+    protected array $canonicalLanguageAliases = [
+        'python'  => 'python',
+        'python3' => 'python',
+        'py'      => 'python',
+        'java'    => 'java',
+        'c'       => 'c',
+    ];
 
     protected array $languageMap = [
         'c'          => 50,
@@ -30,21 +53,53 @@ class Judge0Service
         'python'     => 71,
         'python3'    => 71,
         'py'         => 71,
-        'cpp'        => 54,
-        'c++'        => 54,
-        'csharp'     => 51,
-        'c#'         => 51,
-        'cs'         => 51,
-        'javascript' => 63,
-        'js'         => 63,
-        'typescript' => 74,
-        'ts'         => 74,
     ];
 
     public function __construct()
     {
-        $this->baseUrl = (string) config('services.judge0.url', 'http://localhost:2358');
+        $this->baseUrl = rtrim((string) config('services.judge0.url', 'http://localhost:2358'), '/');
         $this->apiKey  = config('services.judge0.api_key');
+        $this->timeout = max(1, min(60, (int) config('services.judge0.timeout', 20)));
+        $this->cpuTimeLimit = max(0.5, min(15.0, (float) config('services.judge0.cpu_time_limit', 5.0)));
+        $this->wallTimeLimit = max(1.0, min(30.0, (float) config('services.judge0.wall_time_limit', 10.0)));
+        $this->memoryLimit = max(16384, min(524288, (int) config('services.judge0.memory_limit', 262144)));
+        $this->maxProcesses = max(1, min(64, (int) config('services.judge0.max_processes_and_or_threads', 32)));
+        $this->maxFileSize = max(64, min(8192, (int) config('services.judge0.max_file_size', 1024)));
+        $configuredAllowed = config('services.judge0.allowed_languages', ['python', 'java', 'c']);
+        $this->allowedLanguages = array_values(array_unique(array_map(
+            fn ($lang) => strtolower(trim((string) $lang)),
+            is_array($configuredAllowed) ? $configuredAllowed : ['python', 'java', 'c']
+        )));
+    }
+
+    public function isExecutionEnabled(): bool
+    {
+        return app()->environment('testing') && config('saras.allow_synthetic_sandbox_execution') === true;
+    }
+
+    protected function isLiveHttpEnabled(): bool
+    {
+        if (!$this->isExecutionEnabled() || config('saras.allow_live_synthetic_sandbox_http') !== true) {
+            return false;
+        }
+
+        $parts = parse_url($this->baseUrl);
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        $host = strtolower(trim((string) ($parts['host'] ?? ''), '[]'));
+
+        return in_array($scheme, ['http', 'https'], true)
+            && in_array($host, self::ALLOWED_LIVE_HOSTS, true);
+    }
+
+    protected function resolveAllowedLanguageId(string $language): ?int
+    {
+        $normalized = strtolower(trim($language));
+        $canonical = $this->canonicalLanguageAliases[$normalized] ?? null;
+        if ($canonical === null || !in_array($canonical, $this->allowedLanguages, true)) {
+            return null;
+        }
+
+        return $this->languageMap[$canonical] ?? null;
     }
 
     /**
@@ -52,28 +107,40 @@ class Judge0Service
      */
     public function execute(string $sourceCode, string $language, string $stdin = ''): array
     {
-        if (!app()->environment('testing') || config('saras.allow_synthetic_sandbox_execution') !== true) {
+        if (!$this->isExecutionEnabled()) {
             return ['success' => false, 'error' => 'Judge0 execution is disabled.'];
         }
 
-        $languageId = $this->languageMap[strtolower($language)] ?? 71;
+        $languageId = $this->resolveAllowedLanguageId($language);
+        if ($languageId === null) {
+            return ['success' => false, 'error' => 'Unsupported programming language.'];
+        }
 
         try {
             $headers = ['Content-Type' => 'application/json'];
             if ($this->apiKey) {
-                $headers['X-RapidAPI-Key']  = $this->apiKey;
-                $headers['X-RapidAPI-Host'] = 'judge0-ce.p.rapidapi.com';
+                $headers['X-Auth-Token'] = $this->apiKey;
             }
 
-            $submitResponse = Http::withHeaders($headers)
-                ->timeout(20)
-                ->post("{$this->baseUrl}/submissions?base64_encoded=false&wait=true", [
-                    'source_code' => $sourceCode,
-                    'language_id' => $languageId,
-                    'stdin'       => $stdin,
-                ]);
+            $client = Http::withHeaders($headers)->timeout($this->timeout);
+            if (!$this->isLiveHttpEnabled()) {
+                $client->preventStrayRequests();
+            }
+
+            $submitResponse = $client->post("{$this->baseUrl}/submissions?base64_encoded=false&wait=true", [
+                'source_code'                  => $sourceCode,
+                'language_id'                  => $languageId,
+                'stdin'                        => $stdin,
+                'cpu_time_limit'               => $this->cpuTimeLimit,
+                'wall_time_limit'              => $this->wallTimeLimit,
+                'memory_limit'                 => $this->memoryLimit,
+                'max_processes_and_or_threads' => $this->maxProcesses,
+                'max_file_size'                => $this->maxFileSize,
+                'enable_network'               => false,
+            ]);
 
             if (!$submitResponse->successful()) {
+                Log::warning('Judge0 submission HTTP error', ['status' => $submitResponse->status()]);
                 return [
                     'success' => false,
                     'error'   => 'Judge0 submission failed: HTTP ' . $submitResponse->status(),
@@ -81,6 +148,9 @@ class Judge0Service
             }
 
             $result = $submitResponse->json();
+            if (!is_array($result)) {
+                return ['success' => false, 'error' => 'Judge0 returned a malformed response.'];
+            }
 
             return [
                 'success'        => true,
@@ -93,9 +163,9 @@ class Judge0Service
                 'memory'         => $result['memory'] ?? null,
                 'exit_code'      => $result['exit_code'] ?? null,
             ];
-        } catch (\Exception $e) {
-            Log::warning('Judge0 execution failed: ' . $e->getMessage());
-            return ['success' => false, 'error' => 'Judge0 unavailable: ' . $e->getMessage()];
+        } catch (\Throwable $e) {
+            Log::warning('Judge0 execution failed', ['exception' => $e::class]);
+            return ['success' => false, 'error' => 'Judge0 request could not be completed.'];
         }
     }
 
@@ -238,10 +308,18 @@ class Judge0Service
      */
     public function isAvailable(): bool
     {
+        if (!$this->isExecutionEnabled()) {
+            return false;
+        }
+
         try {
-            $response = Http::timeout(3)->get("{$this->baseUrl}/languages");
+            $client = Http::timeout(3);
+            if (!$this->isLiveHttpEnabled()) {
+                $client->preventStrayRequests();
+            }
+            $response = $client->get("{$this->baseUrl}/languages");
             return $response->successful();
-        } catch (\Exception $e) {
+        } catch (\Throwable) {
             return false;
         }
     }

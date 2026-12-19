@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Events\GradingStatusUpdated;
 use App\Jobs\ProcessGradingJob;
 use App\Models\AiAssessment;
+use App\Models\AiEvaluationAttempt;
 use App\Models\AuditLog;
 use App\Models\DeterministicCheck;
 use App\Models\Submission;
@@ -66,7 +67,7 @@ class GradingController extends Controller
         );
         $this->assertMutableForAutomatedPipeline($submission);
 
-        $assessment = $this->withLockedPipeline($submission, $user, fn ($locked) => $this->orchestrator->runAiAssessment($locked, $user->id));
+        $assessment = $this->withLockedPipeline($submission, $user, fn ($locked) => $this->orchestrator->runAiAssessment($locked, $user->id, 'api'));
 
         return response()->json($assessment);
     }
@@ -79,6 +80,21 @@ class GradingController extends Controller
         $submission = Submission::findOrFail($id);
         ProctorAccess::requireSubmission($user, $submission);
         return response()->json(AiAssessment::where('submission_id', $id)->firstOrFail());
+    }
+
+    public function getAiAttempts($id)
+    {
+        $user = auth('api')->user();
+        abort_if(!$user || ProctorAccess::isStudent($user), 403, 'Internal AI evaluation provenance is restricted to authorized evaluators.');
+
+        $submission = Submission::findOrFail($id);
+        ProctorAccess::requireSubmission($user, $submission);
+
+        return response()->json(
+            AiEvaluationAttempt::where('submission_id', $submission->id)
+                ->orderBy('attempt_number')
+                ->get()
+        );
     }
 
     public function startGrading(Request $request, $id)

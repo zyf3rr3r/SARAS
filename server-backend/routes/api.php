@@ -168,6 +168,7 @@ Route::middleware(['auth:api', 'single.session'])->group(function () {
     // ── Grading Pipeline ─────────────────────────────────────────────────
     Route::get('submissions/{id}/checks',               [GradingController::class, 'getChecks']);
     Route::get('submissions/{id}/ai-assessment',        [GradingController::class, 'getAiAssessment']);
+    Route::get('submissions/{id}/ai-attempts',          [GradingController::class, 'getAiAttempts']);
     Route::get('submissions/{id}/grading-status',       [GradingController::class, 'gradingStatus']);
 
     Route::middleware('role:proctor,admin,dean,program_chair')->group(function () {

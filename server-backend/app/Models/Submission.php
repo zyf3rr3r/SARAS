@@ -24,5 +24,6 @@ class Submission extends Model
     public function files() { return $this->hasMany(SubmissionFile::class); }
     public function deterministicChecks() { return $this->hasMany(DeterministicCheck::class); }
     public function aiAssessment() { return $this->hasOne(AiAssessment::class); }
+    public function aiEvaluationAttempts() { return $this->hasMany(AiEvaluationAttempt::class)->orderBy('attempt_number'); }
     public function finalScore() { return $this->hasOne(FinalScore::class); }
 }

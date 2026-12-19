@@ -2,7 +2,7 @@
 
 ## Phase 3.3 acceptance checklist
 
-Targeted PHPUnit verification on PHP 8.4.19 and SQLite passed 35 tests with 234 assertions. The filter covered DOCX/XLSX parsers, official results, Phase 3.2 workflow, AI reliability, and Ollama configuration. A separate Ollama configuration run after the HTTP guard change passed 3 tests with 8 assertions. These suites overlap. Neither run used live model inference.
+On December 19, 2026, the full Laravel PHPUnit regression on PHP 8.4.19, PHPUnit 11.5.56, and in-memory SQLite (`php vendor/bin/phpunit --colors=never --do-not-cache-result`) finished with 160 passed, 0 failed, and 18 skipped (1,403 assertions). The 18 skips are the Docker-dependent sandbox suites. Frontend Vitest (`node node_modules/vitest/vitest.mjs run`) passed 23 tests across 5 files, TypeScript (`node node_modules/typescript/bin/tsc --noEmit`) exited 0, Python parser tests (`py -B -m unittest discover -s server-backend/scripts/parsers -p test_parse_xlsx.py -v`) passed 3 tests, and static `docker compose config --quiet` exited 0 (with an obsolete `version` attribute warning). An exploratory live synthetic smoke check against local Ollama `0.40.11` (`qwen3:8b`, `Q4_K_M`) also passed on CPU (`size_vram: 0`).
 
 ### Phase 3.2A closeout
 
@@ -11,7 +11,7 @@ Targeted PHPUnit verification on PHP 8.4.19 and SQLite passed 35 tests with 234 
 
 ### Infrastructure
 
-- [ ] Verify Docker environment and harden Docker services. Docker Compose is installed, but the Docker Desktop Linux engine pipe is missing. On Windows, open Docker Desktop and wait for the Linux engine, then run `docker info`.
+- [ ] Verify Docker environment and harden Docker services. Static `docker compose config --quiet` exits 0 (obsolete `version` warning), but the Docker Desktop Linux engine pipe (`//./pipe/dockerDesktopLinuxEngine`) was still missing on December 19, 2026. On Windows, open Docker Desktop and wait for the Linux engine, then run `docker info`.
 - [ ] Verify MySQL 8 compatibility on a disposable instance.
 - [ ] Verify Redis workers, duplicate delivery, and recovery.
 - [ ] Verify database-level audit protection with restricted application credentials.
@@ -19,15 +19,15 @@ Targeted PHPUnit verification on PHP 8.4.19 and SQLite passed 35 tests with 234 
 ### Deterministic evaluation
 
 - [x] Verify DOCX extraction and XLSX formula, cache, and literal evidence on synthetic parser fixtures.
-- [ ] Verify isolated MySQL 8 SQL execution and limits.
-- [ ] Verify live Judge0 execution and resource limits separately for Python, Java, and C.
+- [ ] Verify isolated MySQL 8 SQL execution and limits. `DatabaseSandboxService` now also sets MySQL 8 `max_execution_time` alongside MariaDB `max_statement_time` and gates `isAvailable()` behind `allow_synthetic_sandbox_execution`, but live container verification awaits Docker Desktop.
+- [ ] Verify live Judge0 execution and resource limits separately for Python, Java, and C. `Judge0Service` now enforces the Python/Java/C allowlist, `enable_network: false`, bounded CPU/wall/memory/process/file-size limits, `X-Auth-Token`, stray-request protection, and redacted failure logs (verified via mocked HTTP tests in `Phase33SecurityAndConfigTest`); live execution awaits Docker Desktop.
 
 ### Artificial intelligence
 
-- [ ] Verify live Qwen3 8B Q4_K_M identity, digest, and generation. The last local Ollama startup returned access denied.
-- [ ] Implement and verify prompt-injection safeguards and strict structured rubric responses. Prior mocked response tests cover only the existing contract.
-- [ ] Preserve per-attempt evaluation provenance.
-- [ ] Verify controlled execution activation end to end. The Phase 3.2 default remains closed. Mocked Ollama calls also reject unregistered HTTP requests.
+- [x] Verify live Qwen3 8B Q4_K_M identity, digest, and generation. Verified on December 19, 2026 against local Ollama `0.40.11` (`http://127.0.0.1:11434`): `qwen3:8b`, SHA-256 digest `500a1f067a9f782620b40bee6f7b0c89e17ae61f686b92c24933e4ca4b2b8b41`, `Q4_K_M`, `8.2B`, `gguf`, `context_length: 8192`, `think: false`, `temperature: 0`, `top_p: 0.9`, `top_k: 20`, `seed: 42`, `num_predict: 2048`. Exploratory CPU run (`size_vram: 0`, `llamacpp` runner, `6,679,691,263` bytes): normal deterministic synthetic case completed in `47,741 ms` (`500` prompt / `117` eval counts, valid schema, 0 injection signals); adversarial prompt-injection case completed in `39,039 ms` (`606` prompt / `180` eval counts). Formal latency benchmarking still requires documented NVIDIA CUDA hardware per J-6.
+- [x] Implement and verify prompt-injection safeguards and strict structured rubric responses. `OllamaService` (`saras-eval-v2.0`, `saras-evidence-schema-v2.0`) separates trusted policy into Ollama `system` and `<trusted_rubric_state>` from sanitized `<untrusted_submission_data>` using a per-request 16-hex boundary, neutralizes boundary/chat-template tags and control characters, redacts sensitive keys and hidden test case I/O, sends a strict JSON Schema (`additionalProperties: false`) in `format`, rejects markdown fences/prose/array proposals/unexpected keys/non-numeric-JSON scores/oversized text, detects six injection signal categories, and causes `EvaluationOrchestratorService` to hold qualitative criteria in `NEEDS_REVIEW` (`score = null`, submission `flagged`) when signals appear. Verified in mocked tests (`Phase33SecurityAndConfigTest`, `Phase33ProvenanceAndGuardsTest`) and the live `qwen3:8b` adversarial run (all 6 signal categories detected, model proposed `0/5`, no prompt disclosure).
+- [x] Preserve per-attempt evaluation provenance. Added append-only `ai_evaluation_attempts` (`2026_12_19_000001_create_ai_evaluation_attempts_and_provenance.php`, `AiEvaluationAttempt`, `ImmutableAiEvaluationAttemptBuilder`), snapshot fields on `ai_assessments` (`model_digest`, `attempt_count`, `provenance`), monotonic `attempt_number`, `trigger_source`, SHA-256 input/system/response hashes, `submission_file_hashes`, `rubric_id`/`rubric_version`, `parser_version`, `generation_settings`, `injection_signals`, `rejected_proposals`, `AuditLog` linkage, `GET /api/submissions/{id}/ai-attempts` (403 for students), and `StudentResultVisibility` redaction. Database-level write restrictions remain under the MySQL 8 infrastructure item.
+- [ ] Verify controlled execution activation end to end. Fail-closed defaults remain active (`allow_synthetic_ai_inference = false`, `allow_live_synthetic_ai_http = false`, `allow_synthetic_sandbox_execution = false`, `allow_live_synthetic_sandbox_http = false`). Mocked calls reject unregistered HTTP requests, and live synthetic HTTP is gated to `testing` plus loopback/Docker hosts. Controlled live Ollama activation (including optional digest/quantization verification) is verified; live Judge0 and MySQL 8 activation remain open pending Docker Desktop.
 
 ### Final verification
 
@@ -61,8 +61,8 @@ The Edge test reached the four role surfaces and the assigned Proctor roster. Th
 | --- | --- | --- |
 | MySQL 8 schema and state-transition compatibility | SQLite and MariaDB 10.4.32 passed the reported cases. | Record the version of a dedicated MySQL 8 instance and run migrations and release, authorization, audit and state-transition regressions there. |
 | Redis password-reset contention | Two workers shared a database-backed SQLite cache. | Run simultaneous requests with one shared Redis cache and lock backend. Record both outcomes and replay. |
-| Concurrent assessment session creation | The upload/completion API tests cover missing, wrong and matching tokens. | Exercise simultaneous starts on separate workers, verify the resulting active-session cardinality, and exercise the cross-exam denial path. |
-| Multiple-evaluator academic score modification | One evaluator identity made concurrent edits through two workers. | Use two independently authorized evaluators against the same revision. Record both responses and the stored adjustment. |
+| Concurrent assessment session creation | Upload/completion API tests cover missing, wrong, and matching tokens. On December 19, 2026, `Phase33ProvenanceAndGuardsTest` also verified cross-exam session start (409), upload (403), and completion with mismatched `exam_id` (403) denial, and `AssessmentSessionController::complete` now checks an explicit `exam_id`. | Exercise simultaneous starts on separate workers against MySQL 8 and verify the resulting active-session cardinality. |
+| Multiple-evaluator academic score modification | One evaluator identity made concurrent edits through two workers in Phase 3.2. On December 19, 2026, `Phase33ProvenanceAndGuardsTest` verified sequential competition between an assigned Proctor and an authorized Dean sharing the same `review_revision` (second edit returned 409) plus post-release block (409) and post-revocation block (403) on SQLite. | Overlap two independently authorized evaluators concurrently across separate workers on MySQL 8. |
 | Score modification versus academic confirmation | Individual editing and confirmation paths have API coverage. | Overlap the write actions on distinct workers and verify the final revision, score, confirmation and audit. |
 | Score modification versus official release | Release idempotence and stale edit have separate regressions. | Overlap the actions and verify the released record remains consistent with its authorized score revision. |
 | Background grading versus academic confirmation | Fail-closed execution and protected recovery have synthetic regression coverage. | Overlap confirmation with an actual grading worker and verify the terminal state and audit. |

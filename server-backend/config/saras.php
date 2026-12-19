@@ -14,7 +14,9 @@ return [
     'enable_attendance' => false,
     'require_assessment_session' => true,
     'allow_synthetic_ai_inference' => false,
+    'allow_live_synthetic_ai_http' => false,
     'allow_synthetic_sandbox_execution' => false,
+    'allow_live_synthetic_sandbox_http' => false,
     'parser_python' => env('SARAS_PARSER_PYTHON'),
     /*
     |--------------------------------------------------------------------------
