@@ -55,6 +55,22 @@ Run `npm run demo:concurrency` while the demo is running to check administrative
 
 See the [Priority 2 verification report](../reports/PRIORITY_2_WORKFLOW.md) for the checked scores, release restrictions and limits of these tests.
 
+## Check grading accuracy
+
+Run this command from the repository root with Docker Desktop running and the local images listed below. You can leave an existing practice session open. This test starts its own temporary copy and needs no Ollama process.
+
+```powershell
+npm run demo:accuracy
+```
+
+Ten synthetic students upload four files each. The runner checks the 180 rubric marks against an answer key written before grading. It also runs the SQL queries with two extra students and the programs with five extra inputs. Those extra runs leave the rubric marks unchanged.
+
+The command prints a directory under `.tmp_verify/accuracy/` containing the files, `key.json` and `results.json`. An exit code of 1 with a saved results file indicates grading differences or a cleanup error. Check the terminal output. A run that stops before saving results is incomplete.
+
+To reuse the original submissions, run `npm run demo:accuracy -- --replay <run-id>`. Replace `<run-id>` with the 16-character directory name from a completed run. The replay checks the saved file hashes, applies the current answer key and writes to a new directory. Keep the original files and results together.
+
+The [Priority 3 baseline](../reports/PRIORITY_3_GRADING.md) explains the original key. The [Priority 3.1 retest](../reports/PRIORITY_3_1_RETEST.md) covers the grading changes and the updated programming case.
+
 ## Stop or start over
 
 In a second terminal at the repository root, run the following command. You can also press Ctrl+C in the launcher terminal.

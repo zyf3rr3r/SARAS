@@ -32,7 +32,8 @@ def inspect_body_fonts(doc, xml_style_fonts: dict, default_normal_font: str | No
         if not para.text.strip():
             continue
         style_name = (para.style.name if (para.style and para.style.name) else "Normal").strip().casefold()
-        if style_name != "normal" and not style_name.startswith("list"):
+        if (style_name != "normal" and not style_name.startswith("list")
+                and not re.fullmatch(r"body\s*text(?:\s*\d+)?", style_name)):
             continue
 
         para_style_font = None

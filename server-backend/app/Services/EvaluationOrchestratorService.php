@@ -511,6 +511,8 @@ class EvaluationOrchestratorService
      */
     protected function evaluateCriterionLevelRules(Submission $submission, Collection $criteria): array
     {
+        $this->dbEvaluationCache = [];
+        $this->progEvaluationCache = [];
         $primaryFilePath = $submission->files->isNotEmpty()
             ? $this->resolveFilePath($submission->files->first()->file_path)
             : null;
@@ -964,13 +966,9 @@ class EvaluationOrchestratorService
                 ->map(fn ($t) => mb_strtolower(trim((string) $t)))
                 ->all();
 
-            if (!empty($ruleConfig['require_heading_style'])) {
-                $present = in_array($target, $headings, true);
-            } else {
-                $present = in_array($target, $standalone, true)
-                    || in_array($target, $paragraphs, true)
-                    || in_array($target, $headings, true);
-            }
+            $present = $this->hasSectionHeading($headings, $target)
+                || (empty($ruleConfig['require_heading_style'])
+                    && (in_array($target, $standalone, true) || in_array($target, $paragraphs, true)));
 
             return [
                 'evaluation_status' => $present ? 'MET' : 'NOT_MET',
@@ -1072,7 +1070,7 @@ class EvaluationOrchestratorService
                 foreach ($ruleConfig['required_headings'] as $reqHeading) {
                     $needle = mb_strtolower(trim((string) $reqHeading));
                     $found = in_array($needle, $standalone, true)
-                        || collect($headings)->contains(fn ($h) => str_contains($h, $needle));
+                        || $this->hasSectionHeading($headings, $needle);
                     if (!$found) {
                         $missing[] = $reqHeading;
                     }
@@ -1105,6 +1103,16 @@ class EvaluationOrchestratorService
         }
 
         return null;
+    }
+
+    private function hasSectionHeading(array $headings, string $target): bool
+    {
+        foreach ($headings as $heading) {
+            if ($heading === $target || preg_replace('/^\d+(?:\.\d+)*[.)]?\s+/u', '', $heading) === $target) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -1509,6 +1517,7 @@ class EvaluationOrchestratorService
             if (preg_match('/^([A-Z]+\d+)\*([A-Z]+\d+)$/', $normExpected, $m)) {
                 $lhs = $m[1];
                 $rhs = $m[2];
+                $product = preg_replace('/(?<![A-Z0-9_])\(([A-Z]+\d+)\)/', '$1', $normActual);
                 $equivalents = [
                     "{$lhs}*{$rhs}",
                     "{$rhs}*{$lhs}",
@@ -1518,26 +1527,21 @@ class EvaluationOrchestratorService
                     "SUM({$lhs}*{$rhs})",
                     "SUM({$rhs}*{$lhs})",
                 ];
-                if (in_array($normActual, $equivalents, true)) {
+                if (in_array($product, $equivalents, true)) {
                     return true;
                 }
             }
 
-            // Contiguous column SUM range: e.g., SUM(D2:D6) <=> D2+D3+D4+D5+D6 <=> SUM(D2,D3,D4,D5,D6)
+            // Count each required cell exactly once, regardless of the order of the terms.
             if (preg_match('/^SUM\(([A-Z]+)(\d+):([A-Z]+)(\d+)\)$/', $normExpected, $m) && $m[1] === $m[3]) {
                 $col = $m[1];
                 $start = (int) $m[2];
                 $end = (int) $m[4];
                 if ($end >= $start && ($end - $start) <= 50) {
-                    $cells = [];
-                    for ($r = $start; $r <= $end; $r++) {
-                        $cells[] = "{$col}{$r}";
-                    }
-                    $plusExpr = implode('+', $cells);
-                    $commaExpr = 'SUM(' . implode(',', $cells) . ')';
                     $subtotal9 = "SUBTOTAL(9,{$col}{$start}:{$col}{$end})";
                     $subtotal109 = "SUBTOTAL(109,{$col}{$start}:{$col}{$end})";
-                    if (in_array($normActual, [$plusExpr, $commaExpr, $subtotal9, $subtotal109], true)) {
+                    if (in_array($normActual, [$subtotal9, $subtotal109], true)
+                        || $this->sumsColumnRange($normActual, $col, $start, $end)) {
                         return true;
                     }
                 }
@@ -1545,6 +1549,31 @@ class EvaluationOrchestratorService
         }
 
         return false;
+    }
+
+    private function sumsColumnRange(string $formula, string $column, int $start, int $end): bool
+    {
+        $remaining = array_fill_keys(range($start, $end), true);
+        foreach (explode('+', $formula) as $term) {
+            $sum = preg_match('/^SUM\(([^()]*)\)$/', $term, $args);
+            foreach ($sum ? explode(',', $args[1]) : [$term] as $part) {
+                if (!preg_match("/^{$column}([1-9][0-9]{0,6})(?::{$column}([1-9][0-9]{0,6}))?$/", $part, $cells)) {
+                    return false;
+                }
+                $first = (int) $cells[1];
+                $last = (int) ($cells[2] ?? $cells[1]);
+                if ((!$sum && isset($cells[2])) || $first < $start || $last > $end || $last < $first) {
+                    return false;
+                }
+                for ($row = $first; $row <= $last; ++$row) {
+                    if (!isset($remaining[$row])) {
+                        return false;
+                    }
+                    unset($remaining[$row]);
+                }
+            }
+        }
+        return !$remaining;
     }
 
     /**
@@ -1587,8 +1616,10 @@ class EvaluationOrchestratorService
             return null;
         }
 
-        // Run isolated sandbox evaluation once per submission and cache results
-        $cacheKey = (string) $submissionId;
+        $overrides = array_intersect_key($ruleConfig, array_flip([
+            'expected_schema', 'expected_rows', 'expected_query', 'expected_columns', 'required_table', 'expected_order_by',
+        ]));
+        $cacheKey = json_encode($overrides, JSON_THROW_ON_ERROR);
         if (!isset($this->dbEvaluationCache[$cacheKey])) {
             $studentSql = $filePath && file_exists($filePath) ? file_get_contents($filePath) : ($parsedData['content'] ?? '');
             
@@ -1622,7 +1653,8 @@ class EvaluationOrchestratorService
                     $expectedQuery,
                     $expectedCols,
                     $requiredTable,
-                    $expectedOrderBy
+                    $expectedOrderBy,
+                    checkAdditionalStudents: !$overrides
                 );
             } else {
                 $this->dbEvaluationCache[$cacheKey] = [
@@ -1709,13 +1741,19 @@ class EvaluationOrchestratorService
             $queryOk = (bool) ($res['query_ok'] ?? false);
             $queryRows = $res['query_rows'] ?? [];
             $hasOrder = (bool) ($res['has_explicit_order'] ?? false);
+            $additionalRows = $res['additional_rows_ok'] ?? null;
             return [
                 'evaluation_status' => $queryOk ? 'MET' : 'NOT_MET',
                 'score'             => $queryOk ? $maxPoints : 0.0,
                 'details'           => [
                     'criterion' => $criterion->criteria,
                     'evidence'  => "Actual rows: " . json_encode($queryRows) . "; explicit ascending ORDER BY: " . ($hasOrder ? 'true' : 'false'),
-                    'message'   => $queryOk ? "{$criterion->criteria}: filtering and ascending sorting verified" : "{$criterion->criteria}: query requirements not met",
+                    'additional_rows_ok' => $additionalRows,
+                    'message'   => match (true) {
+                        $queryOk => "{$criterion->criteria}: filtering and sorting verified",
+                        $additionalRows === false => "{$criterion->criteria}: query failed with additional student records",
+                        default => "{$criterion->criteria}: query requirements not met",
+                    },
                 ],
             ];
         }
@@ -1746,7 +1784,7 @@ class EvaluationOrchestratorService
         if (in_array($criterionCode, ['PROG-01', 'P-01'], true) || in_array($checkKind, ['syntax', 'syntax_valid'], true) || str_contains($criteriaName, 'syntax')) {
             $syn = [];
             if ($this->progSandbox && $this->progSandbox->isAvailable()) {
-                $syn = $this->progSandbox->validateSyntax($language, $sourceCode);
+                $syn = $this->progEvaluationCache['syntax'] ??= $this->progSandbox->validateSyntax($language, $sourceCode);
             } else {
                 $syn = $this->judge0->validateSyntax($sourceCode, $language);
             }
@@ -1787,17 +1825,19 @@ class EvaluationOrchestratorService
             } elseif ($useLegacySandbox) {
                 // Default canonical 6 test cases for legacy ProgrammingSandboxService
                 $testCases = [
-                    ["name" => "positive even integers", "values" => [2, 4, 6, 8], "expected" => 4],
+                    ["name" => "positive even integers", "values" => [2, 4, 6, 8, 10, 12], "expected" => 6],
                     ["name" => "no even integers", "values" => [1, 3, 5], "expected" => 0],
                     ["name" => "empty list", "values" => [], "expected" => 0],
                     ["name" => "zero and mixed negatives", "values" => [0, 1, -2, -3], "expected" => 2],
                     ["name" => "negative even integers", "values" => [-4, -6, 7, 9], "expected" => 2],
-                    ["name" => "repeated even integers", "values" => [2, 2, 3, 4], "expected" => 3],
+                    ["name" => "repeated even integers", "values" => [2, 2, 3, 4, 5, 6, 7], "expected" => 4],
                 ];
             }
 
             if ($useLegacySandbox) {
-                $suite = $this->progSandbox->runTestSuite($language, $sourceCode, $testCases);
+                $suite = $this->progSandbox->runTestSuite($language, $sourceCode, $testCases, [
+                    'entry_points' => $this->progEvaluationCache['syntax']['entry_points'] ?? null,
+                ]);
             } else {
                 $judge0Cases = array_values(array_filter(
                     $testCases,
@@ -1806,13 +1846,14 @@ class EvaluationOrchestratorService
                 $suite = $this->judge0->runTestCases($sourceCode, $language, $judge0Cases);
             }
 
-            if (!empty($suite['sandbox_offline'])) {
+            if (!empty($suite['sandbox_offline']) || ($useLegacySandbox &&
+                (empty($suite['success']) || ($suite['total_tests'] ?? 0) !== count($testCases)))) {
                 return [
                     'evaluation_status' => 'ERROR',
                     'score'             => null,
                     'details'           => [
                         'criterion' => $criterion->criteria,
-                        'message'   => "{$criterion->criteria}: programming execution sandbox offline; runtime test cases could not be executed",
+                        'message'   => "{$criterion->criteria}: the programming runner did not return a complete result",
                     ],
                 ];
             }
@@ -1837,19 +1878,22 @@ class EvaluationOrchestratorService
         // 3. Function Signature / Modularity check
         if (in_array($criterionCode, ['PROG-02', 'P-02'], true) || in_array($checkKind, ['signature', 'function_signature'], true) || str_contains($criteriaName, 'signature') || (preg_match('/\b(function|method|modularity)\b/i', $criteriaName) && !str_contains($criteriaName, 'test'))) {
             $configuredFn = trim((string) ($ruleConfig['function_name'] ?? ''));
-            $requiredFn = strtolower($configuredFn !== '' ? $configuredFn : 'count_even');
-            $fnFound = collect($parsedData['functions_found'] ?? [])->map(fn ($f) => strtolower(trim((string) $f)))->all();
-            $escapedFn = preg_quote($requiredFn, '/');
-
-            $hasFn = in_array($requiredFn, $fnFound, true)
-                || preg_match('/\b(?:def|function|public\s+(?:static\s+)?[a-zA-Z0-9_<>\[\]]+|int|void|float|double|char|long|bool|static\s+[a-zA-Z0-9_]+)\s+' . $escapedFn . '\s*\(/i', $sourceCode) === 1;
-
-            if (!$hasFn && $configuredFn === '') {
-                $hasFn = in_array('counteven', $fnFound, true)
-                    || preg_match('/\b(?:def|int|public\s+(?:static\s+)?int)\s+(?:count_even|countEven)\s*\(/i', $sourceCode) === 1;
+            $requiredFn = $configuredFn !== '' ? $configuredFn : 'count_even or countEven';
+            if (in_array($configuredFn, ['', 'count_even', 'countEven'], true)) {
+                $syntax = $this->progEvaluationCache['syntax'] ??= $this->progSandbox->validateSyntax($language, $sourceCode);
+                if (!isset($syntax['entry_points'])) {
+                    return [
+                        'evaluation_status' => 'NEEDS_REVIEW', 'score' => null,
+                        'details' => ['criterion' => $criterion->criteria, 'message' => 'Signature inspection was unavailable.'],
+                    ];
+                }
+                $accepted = $configuredFn === '' ? ['count_even', 'countEven'] : [$configuredFn];
+                $signaturePassed = (bool) array_intersect($accepted, $syntax['entry_points']);
+            } else {
+                $escapedFn = preg_quote($configuredFn, '/');
+                $signaturePassed = in_array($configuredFn, $parsedData['functions_found'] ?? [], true)
+                    || preg_match('/\b(?:def|function|public\s+(?:static\s+)?[a-zA-Z0-9_<>\[\]]+|int|void|float|double|char|long|bool|static\s+[a-zA-Z0-9_]+)\s+' . $escapedFn . '\s*\(/', $sourceCode) === 1;
             }
-
-            $signaturePassed = (bool) $hasFn;
             return [
                 'evaluation_status' => $signaturePassed ? 'MET' : 'NOT_MET',
                 'score'             => $signaturePassed ? $maxPoints : 0.0,

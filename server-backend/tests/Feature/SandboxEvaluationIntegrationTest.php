@@ -470,6 +470,11 @@ class SandboxEvaluationIntegrationTest extends TestCase
 
         $checks = $this->orchestrator->runDeterministicChecks($submission);
         $this->assertCount(3, $checks);
+        $this->assertSame(
+            ['PROG-01' => 4.0, 'PROG-02' => 4.0, 'PROG-03' => 8.0],
+            array_column($checks, 'score', 'criterion_code'),
+            json_encode(array_column($checks, 'details', 'criterion_code'), JSON_THROW_ON_ERROR)
+        );
 
         $totals = $this->orchestrator->computeTotalsFromChecks(collect($checks));
         $this->assertEquals(16.0, $totals['awarded_points']);
@@ -667,6 +672,66 @@ PY;
         $res = $progSandbox->runTestSuite('python', $maliciousPy, $testCases);
         $this->assertEquals(1, $res['passed_tests']);
         $this->assertEquals(0, $res['tests'][0]['actual']);
+    }
+
+    public function test_allowed_function_names_execute_in_all_three_languages(): void
+    {
+        $runner = app(ProgrammingSandboxService::class);
+        $cases = [
+            ['name' => 'late matches', 'values' => [1, 3, 5, 7, 0, -2], 'expected' => 2],
+            ['name' => 'repeats', 'values' => [0, 0, 2, 1, 2], 'expected' => 4],
+        ];
+        foreach ([
+            'python' => ['countEven', "def countEven(values: list):\n    return sum(x % 2 == 0 for x in values)"],
+            'java' => ['count_even', 'public class Solution { public int count_even(int[] a) {
+                int n = 0; for (int x : a) if (x % 2 == 0) n++; return n; } }'],
+            'c' => ['countEven', 'int countEven(const int *a, int size) {
+                int n = 0; for (int i = 0; i < size; i++) n += a[i] % 2 == 0; return n; }'],
+        ] as $lang => [$name, $source]) {
+            $syntax = $runner->validateSyntax($lang, $source);
+            $this->assertTrue($syntax['passed'], $lang . ' ' . ($syntax['output'] ?? ''));
+            $this->assertSame([$name], $syntax['entry_points'], $lang);
+            $suite = $runner->runTestSuite($lang, $source, $cases, ['entry_points' => $syntax['entry_points']]);
+            $this->assertSame(2, $suite['passed_tests'], $lang);
+        }
+    }
+
+    public function test_signature_requires_callable_arguments_and_not_just_a_matching_name(): void
+    {
+        $runner = app(ProgrammingSandboxService::class);
+        foreach ([
+            ['python', "def count_even():\n    return 3"],
+            ['python', "def countEven(values, *, required):\n    return required"],
+            ['python', "# def count_even(numbers):\ndef unrelated(numbers):\n    return 0"],
+            ['c', 'int count_even(int n) { return n; }'],
+            ['java', 'public class Solution { public int countEven(int n) { return n; } }'],
+        ] as [$lang, $source]) {
+            $syntax = $runner->validateSyntax($lang, $source);
+            $this->assertTrue($syntax['passed'], $lang . ' ' . ($syntax['output'] ?? ''));
+            $this->assertSame([], $syntax['entry_points'], $source);
+        }
+    }
+
+    public function test_query_uses_final_order_and_additional_records_without_changing_data_credit(): void
+    {
+        $sandbox = app(DatabaseSandboxService::class);
+        $source = file_get_contents(base_path('tests/Fixtures/Evaluation/SARAS_SQL_Test01_Correct.sql'));
+        $rows = [['101', 'Ana Cruz', '1'], ['102', 'Ben Santos', '2'], ['103', 'Cara Reyes', '2'], ['104', 'Dan Lim', '3']];
+        foreach ([
+            ['ORDER BY student_id', true, true],
+            ['ORDER BY students.student_id ASC', true, true],
+            ['ORDER BY 1 ASC', true, true],
+            ['ORDER BY 1 ASC LIMIT 2', false, false],
+            ['ORDER BY student_id ASC; SELECT student_id, full_name FROM students WHERE year_level = 2', false, null],
+        ] as [$order, $expected, $probe]) {
+            $result = $sandbox->evaluateSubmission(
+                42, str_replace('ORDER BY student_id ASC', $order, $source), expectedRows: $rows,
+                expectedQuery: [['102', 'Ben Santos'], ['103', 'Cara Reyes']], checkAdditionalStudents: true
+            );
+            $this->assertTrue($result['data_ok'], $order);
+            $this->assertSame($expected, $result['query_ok'], $order);
+            $this->assertSame($probe, $result['additional_rows_ok'], $order);
+        }
     }
 
     public function test_database_sandbox_disposable_user_and_isolation(): void

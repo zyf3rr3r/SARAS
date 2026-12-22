@@ -41,6 +41,39 @@ class FileParserServiceDocxTest extends TestCase
         $this->assertSame('Custom Caption', $result['paragraphs'][4]['style']);
     }
 
+    public function test_both_parsers_include_body_text_and_exclude_captions_from_body_fonts(): void
+    {
+        $path = $this->buildFixtureDocx();
+        $zip = new ZipArchive();
+        $this->assertTrue($zip->open($path));
+        $zip->addFromString('word/_rels/document.xml.rels', <<<'XML'
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>
+XML);
+        $zip->addFromString('word/styles.xml', str_replace('</w:styles>', <<<'XML'
+  <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
+  <w:style w:type="paragraph" w:styleId="BodyText"><w:name w:val="Body Text"/></w:style>
+</w:styles>
+XML, $zip->getFromName('word/styles.xml')));
+        $zip->addFromString('word/document.xml', <<<'XML'
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+  <w:p><w:r><w:rPr><w:rFonts w:ascii="Arial"/></w:rPr><w:t>First draft.</w:t></w:r></w:p>
+  <w:p><w:pPr><w:pStyle w:val="BodyText"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Georgia"/></w:rPr><w:t>Pasted paragraph.</w:t></w:r></w:p>
+  <w:p><w:pPr><w:pStyle w:val="CustomCaption"/></w:pPr><w:r><w:rPr><w:rFonts w:ascii="Tahoma"/></w:rPr><w:t>Figure.</w:t></w:r></w:p>
+  <w:sectPr/>
+</w:body></w:document>
+XML);
+        $zip->close();
+        $service = $this->service();
+        $fallback = new \ReflectionMethod($service, 'fallbackDocxParse');
+        foreach ([$service->parseDocx($path), $fallback->invoke($service, $path)] as $parsed) {
+            $fonts = $parsed['body_font_analysis'];
+            $this->assertFalse($fonts['consistent_body_font']);
+            $this->assertEqualsCanonicalizing(['arial', 'georgia'], $fonts['body_fonts_observed']);
+        }
+    }
+
     public function test_php_fallback_matches_python_output_shape(): void
     {
         $method = new \ReflectionMethod(FileParserService::class, 'fallbackDocxParse');

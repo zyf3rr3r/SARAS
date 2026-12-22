@@ -75,11 +75,13 @@ config([
 
 if ($http) {
     $app->handleRequest($request);
-} elseif (($argv[1] ?? '') === 'seed' && getenv('SARAS_DEMO_PASSWORD')) {
+} elseif (in_array($argv[1] ?? '', ['seed', 'seed-accuracy'], true) && getenv('SARAS_DEMO_PASSWORD')) {
     if (DB::select('SHOW TABLES') || Artisan::call('migrate', ['--force' => true]) !== 0) {
         throw new RuntimeException('Expected a new, empty demo database. ' . Artisan::output());
     }
     require __DIR__ . '/seed.php';
+} elseif (($argv[1] ?? '') === 'accuracy') {
+    require __DIR__ . '/accuracy.php';
 } elseif (($argv[1] ?? '') === 'verify') {
     require __DIR__ . '/verify.php';
 } elseif (($argv[1] ?? '') === 'worker') {

@@ -98,6 +98,14 @@ class ProgrammingSandboxService
             ];
         }
 
+        $candidates = $normalizedLang === 'java' ? ['countEven', 'count_even'] : ['count_even', 'countEven'];
+        $available = $options['entry_points'] ?? null;
+        if ($available === null && str_contains($sourceCode, $candidates[1])) {
+            $available = $this->validateSyntax($language, $sourceCode)['entry_points'] ?? [];
+        }
+        $options['function'] = in_array($candidates[1], $available ?? [], true)
+            && !in_array($candidates[0], $available, true) ? $candidates[1] : $candidates[0];
+
         return match ($normalizedLang) {
             'python' => $this->runPythonSuite($sourceCode, $testCases, $options),
             'java'   => $this->runJavaSuite($sourceCode, $testCases, $options),
@@ -139,11 +147,10 @@ class ProgrammingSandboxService
         }
 
         $encoded = base64_encode($sourceCode);
-        $script = match ($normalizedLang) {
-            'python' => 'import base64, py_compile; c = base64.b64decode("' . $encoded . '").decode("utf-8"); open("/tmp/code.py", "w").write(c); py_compile.compile("/tmp/code.py", doraise=True); print("SYNTAX_OK")',
-            'java'   => 'import base64, os; c = base64.b64decode("' . $encoded . '").decode("utf-8"); open("/tmp/Solution.java", "w").write(c); r = os.system("javac /tmp/Solution.java"); sys.exit(0 if r == 0 else 1)',
-            'c'      => 'import base64, os; c = base64.b64decode("' . $encoded . '").decode("utf-8"); open("/tmp/code.c", "w").write(c); r = os.system("gcc -fsyntax-only /tmp/code.c"); sys.exit(0 if r == 0 else 1)',
-        };
+        $script = file_get_contents(base_path('scripts/sandbox/check_syntax.py'));
+        if (!$script) {
+            return ['passed' => null, 'status' => 'Error', 'message' => 'Syntax inspector unavailable'];
+        }
 
         $dockerArgs = [
             '--network', 'none',
@@ -155,21 +162,29 @@ class ProgrammingSandboxService
             '--pids-limit', '32',
             '--user', 'sarasbox',
             $this->image,
-            'python3', '-c', 'import sys; ' . $script,
+            'python3', '-c', $script, $normalizedLang, $encoded,
         ];
 
         try {
-            $process = $this->runContainer($dockerArgs, 10);
+            $process = $this->runContainer($dockerArgs, $normalizedLang === 'java' ? 15 : 10);
+            if (!in_array($process->getExitCode(), [0, 1], true)) {
+                return ['passed' => null, 'status' => 'Error', 'message' => 'Syntax inspector stopped unexpectedly'];
+            }
             $passed = $process->isSuccessful();
+            $names = $passed ? json_decode(trim($process->getOutput()), true) : [];
+            if (!is_array($names)) {
+                return ['passed' => null, 'status' => 'Error', 'message' => 'Invalid syntax check result'];
+            }
             return [
                 'passed'  => $passed,
+                'entry_points' => $names,
                 'status'  => $passed ? 'Syntax Valid' : 'Syntax Error',
                 'message' => $passed ? "{$normalizedLang} syntax verified in container sandbox" : "{$normalizedLang} syntax check failed",
                 'output'  => trim($process->getOutput() . ' ' . $process->getErrorOutput()),
             ];
         } catch (Throwable $e) {
             return [
-                'passed'  => false,
+                'passed'  => null,
                 'status'  => 'Error',
                 'message' => 'Syntax check error: ' . $e->getMessage(),
             ];
@@ -198,13 +213,13 @@ try:
     with contextlib.redirect_stdout(io.StringIO()):
         exec(compile(source, "student_submission.py", "exec"), namespace)
     
-    fn = namespace.get("count_even")
+    fn = namespace.get(sys.argv[3])
     if not callable(fn):
         for case in cases:
             row = dict(case)
             row["actual"] = None
             row["passed"] = False
-            row["error"] = "Required function count_even is not defined or not callable"
+            row["error"] = "Expected a callable count_even or countEven"
             rows.append(row)
         print(json.dumps({"tests": rows}, ensure_ascii=False))
         sys.exit(0)
@@ -251,7 +266,7 @@ PYHARNESS;
             '--pids-limit', '32',
             '--user', 'sarasbox',
             $this->image,
-            'python3', '-c', $harnessScript, $encodedSource, $encodedCases,
+            'python3', '-c', $harnessScript, $encodedSource, $encodedCases, $options['function'],
         ];
 
         return $this->executeContainerProcess($dockerArgs, $testCases, (int) ($options['timeout'] ?? $this->defaultTimeout));
@@ -262,31 +277,6 @@ PYHARNESS;
      */
     protected function runJavaSuite(string $sourceCode, array $testCases, array $options): array
     {
-        // Wrap in a runner script that writes to /tmp, compiles with javac, and executes with java
-        $runnerScript = <<<'BASH'
-set -e
-cat << 'EOF' > /tmp/Solution.java
-%STUDENT_CODE%
-EOF
-
-cat << 'EOF' > /tmp/Harness.java
-import java.io.*;
-import java.util.*;
-
-public class Harness {
-    public static void main(String[] args) {
-        String testJson = "%TEST_JSON%";
-        // Test runner evaluates countEven
-        System.out.println("JAVA_READY");
-    }
-}
-EOF
-
-cd /tmp
-javac Solution.java 2>&1 || exit 11
-BASH;
-
-        // Compile and test runner for Java
         $encodedSource = base64_encode($sourceCode);
         $encodedCases = base64_encode(json_encode($testCases));
 
@@ -304,17 +294,6 @@ os.chdir('/tmp')
 with open('/tmp/Solution.java', 'w', encoding='utf-8') as f:
     f.write(source)
 
-# Compile
-comp = subprocess.run(['javac', '/tmp/Solution.java'], capture_output=True, text=True, timeout=15)
-if comp.returncode != 0:
-    for c in cases:
-        c['actual'] = None
-        c['passed'] = False
-        c['error'] = 'Compilation Error: ' + comp.stderr[:300]
-    print(json.dumps({'tests': cases, 'compile_error': comp.stderr}))
-    sys.exit(0)
-
-# Build dynamic runner
 harness_java = """
 import java.util.*;
 
@@ -332,9 +311,14 @@ public class Runner {
 with open('/tmp/Runner.java', 'w', encoding='utf-8') as f:
     f.write(harness_java)
 
-comp2 = subprocess.run(['javac', '/tmp/Runner.java'], capture_output=True, text=True, timeout=10)
-if comp2.returncode != 0:
-    print(json.dumps({'error': 'Runner compilation failed: ' + comp2.stderr, 'tests': []}))
+comp = subprocess.run(['javac', '-J-XX:+UseSerialGC', '-J-XX:ActiveProcessorCount=1',
+                       '/tmp/Solution.java', '/tmp/Runner.java'], capture_output=True, text=True, timeout=15)
+if comp.returncode != 0:
+    for c in cases:
+        c['actual'] = None
+        c['passed'] = False
+        c['error'] = 'Compilation Error: ' + comp.stderr[:300]
+    print(json.dumps({'tests': cases, 'compile_error': comp.stderr}))
     sys.exit(0)
 
 results = []
@@ -343,7 +327,8 @@ for case in cases:
     vals = case.get('values', [])
     str_vals = [str(v) for v in vals]
     try:
-        p = subprocess.run(['java', '-cp', '/tmp', 'Runner'] + str_vals, capture_output=True, text=True, timeout=5)
+        p = subprocess.run(['java', '-XX:+UseSerialGC', '-XX:ActiveProcessorCount=1',
+                            '-cp', '/tmp', 'Runner'] + str_vals, capture_output=True, text=True, timeout=5)
         if p.returncode == 0:
             out = p.stdout.strip()
             row['actual'] = int(out) if out.isdigit() or (out.startswith('-') and out[1:].isdigit()) else out
@@ -371,7 +356,7 @@ PY;
             '--pids-limit', '64',
             '--user', 'sarasbox',
             $this->image,
-            'python3', '-c', $javaHarnessPython, $encodedSource, $encodedCases,
+            'python3', '-c', str_replace('sol.countEven(', 'sol.' . $options['function'] . '(', $javaHarnessPython), $encodedSource, $encodedCases,
         ];
 
         return $this->executeContainerProcess($dockerArgs, $testCases, (int) ($options['timeout'] ?? 20));
@@ -465,7 +450,7 @@ PY;
             '--pids-limit', '32',
             '--user', 'sarasbox',
             $this->image,
-            'python3', '-c', $cHarnessPython, $encodedSource, $encodedCases,
+            'python3', '-c', str_replace('count_even(', $options['function'] . '(', $cHarnessPython), $encodedSource, $encodedCases,
         ];
 
         return $this->executeContainerProcess($dockerArgs, $testCases, (int) ($options['timeout'] ?? 15));

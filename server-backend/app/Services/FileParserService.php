@@ -742,6 +742,7 @@ class FileParserService
             }
 
             $isBodyPara = strcasecmp(trim($styleName), 'Normal') === 0
+                || preg_match('/^body\s*text(?:\s*\d+)?$/i', trim($styleName))
                 || stripos(trim($styleName), 'list') === 0;
             $paraStyleFont = $styleFonts[$styleId] ?? ($styleFonts[$styleName] ?? null);
 

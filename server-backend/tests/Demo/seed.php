@@ -76,7 +76,10 @@ $rules = [
 $cycle = RevalidaCycle::create(['school_year_label' => 'Demo 2026-2027', 'status' => 'active', 'is_active' => true]);
 $admin = $staff['admin'];
 $exams = [];
-foreach (['A' => ['proctor', [1, 2, 5]], 'B' => ['faculty', [3, 4]]] as $lab => [$role, $students]) {
+$rosters = ($argv[1] ?? '') === 'seed-accuracy'
+    ? ['A' => ['proctor', range(1, 5)], 'B' => ['faculty', range(6, 10)]]
+    : ['A' => ['proctor', [1, 2, 5]], 'B' => ['faculty', [3, 4]]];
+foreach ($rosters as $lab => [$role, $students]) {
     $proctor = $staff[$role];
     $exam = Exam::create($scope + [
         'revalida_cycle_id' => $cycle->id, 'name' => "IT Practice Exam $lab", 'code' => "DEMO-$lab",
@@ -108,7 +111,7 @@ foreach (['A' => ['proctor', [1, 2, 5]], 'B' => ['faculty', [3, 4]]] as $lab => 
     foreach ($students as $number) {
         $student = User::create($scope + [
             'name' => $number === 5 ? 'Grading Sample' : "Practice Student $number",
-            'email' => "student$number@saras.example.test", 'student_id' => "2026-0000$number",
+            'email' => "student$number@saras.example.test", 'student_id' => sprintf('2026-%05d', $number),
             'role' => 'student', 'password' => $password,
         ]);
         RoomAssignment::create([

@@ -89,7 +89,8 @@ class DatabaseSandboxService
         array $expectedQuery = [],
         array $expectedColumns = ['student_id', 'full_name'],
         ?string $requiredTable = 'students',
-        ?string $expectedOrderBy = 'student_id ASC'
+        ?string $expectedOrderBy = 'student_id ASC',
+        bool $checkAdditionalStudents = false
     ): array {
         if (!app()->environment('testing') || config('saras.allow_synthetic_sandbox_execution') !== true) {
             return ['success' => false, 'sandbox_offline' => true, 'error' => 'SQL execution is disabled.'];
@@ -143,6 +144,7 @@ class DatabaseSandboxService
             $executedStatements = 0;
             $queryHeadings = [];
             $queryRows = [];
+            $resultQuery = '';
 
             // Split statements carefully by semicolon outside quotes
             $statements = $this->splitSqlStatements($studentSql);
@@ -157,16 +159,13 @@ class DatabaseSandboxService
                 try {
                     $res = $studentPdo->query($trimmed);
                     if ($res !== false && $res->columnCount() > 0) {
-                        // This was a SELECT or query statement
+                        $resultQuery = $trimmed;
                         $queryHeadings = [];
                         for ($i = 0; $i < $res->columnCount(); $i++) {
                             $colMeta = $res->getColumnMeta($i);
                             $queryHeadings[] = strtolower($colMeta['name'] ?? "col_{$i}");
                         }
-                        $queryRows = [];
-                        while (count($queryRows) < self::MAX_RESULT_ROWS && ($row = $res->fetch(PDO::FETCH_NUM)) !== false) {
-                            $queryRows[] = array_map(fn ($val) => $val === null ? 'NULL' : (string) $val, $row);
-                        }
+                        $queryRows = $this->readQueryRows($res);
                     }
                 } catch (Throwable $e) {
                     $executionError = $e->getMessage();
@@ -265,15 +264,23 @@ class DatabaseSandboxService
             }
 
             // 5. Check query ordering and projection
-            $hasExplicitOrder = true;
-            if ($expectedOrderBy !== null && trim($expectedOrderBy) !== '') {
-                $orderTokens = preg_split('/\s+/', trim($expectedOrderBy)) ?: [];
-                $orderPattern = implode('\s+', array_map(fn ($t) => preg_quote($t, '/'), $orderTokens));
-                $hasExplicitOrder = (bool) preg_match('/\bORDER\s+BY\s+' . $orderPattern . '\b/i', $studentSql);
-            }
+            $hasExplicitOrder = $this->matchesOrder($resultQuery, $queryHeadings, $expectedOrderBy);
             $projectionOk = !empty($expectedColumns) ? ($queryHeadings === $expectedColumns) : true;
             $dataOk = !empty($expectedRows) ? ($actualRows === $expectedRows) : true;
-            $queryOk = $projectionOk && ($queryRows === $expectedQuery) && $hasExplicitOrder;
+            $queryOk = $executionError === null && $projectionOk && ($queryRows === $expectedQuery) && $hasExplicitOrder;
+            $additionalRowsOk = null;
+            if ($queryOk && $checkAdditionalStudents) {
+                // These records affect only the query criterion. The submission's own rows were read above.
+                try {
+                    $studentPdo->exec("INSERT INTO students (student_id, full_name, year_level)
+                        VALUES (207, 'Ava Ruiz', 2), (106, 'Leo Ang', 4), (98, 'Jo Dee', 2)");
+                    $expanded = $this->readQueryRows($studentPdo->query($resultQuery));
+                    $additionalRowsOk = $expanded === [['98', 'Jo Dee'], ...$expectedQuery, ['207', 'Ava Ruiz']];
+                } catch (PDOException) {
+                    $additionalRowsOk = false;
+                }
+                $queryOk = $additionalRowsOk;
+            }
 
             return [
                 'success'               => true,
@@ -294,6 +301,7 @@ class DatabaseSandboxService
                 'query_rows'            => $queryRows,
                 'projection_ok'         => $projectionOk,
                 'has_explicit_order'    => $hasExplicitOrder,
+                'additional_rows_ok'    => $additionalRowsOk,
                 'query_ok'              => $queryOk,
             ];
 
@@ -312,6 +320,55 @@ class DatabaseSandboxService
                 Log::error("DatabaseSandboxService cleanup failed dropping user '{$tempUser}': " . $e->getMessage());
             }
         }
+    }
+
+    private function readQueryRows(\PDOStatement $result): array
+    {
+        $rows = [];
+        while (count($rows) < self::MAX_RESULT_ROWS && ($row = $result->fetch(PDO::FETCH_NUM)) !== false) {
+            $rows[] = array_map(fn ($value) => $value === null ? 'NULL' : (string) $value, $row);
+        }
+        $result->closeCursor();
+        return $rows;
+    }
+
+    protected function matchesOrder(string $query, array $headings, ?string $expected): bool
+    {
+        $expected = trim((string) $expected);
+        if ($expected === '') {
+            return true;
+        }
+        // Ignore comments, strings and nested clauses when checking the outer result's order.
+        $pattern = <<<'SQL'
+~'([^'\\]|\\.|'')*'|"([^"\\]|\\.|"")*"|`[^`]*`|/\*.*?\*/|(?:--[ \t]|#)[^\r\n]*|[()]|[^'"`()/#-]+|.~s
+SQL;
+        preg_match_all($pattern, $query, $tokens);
+        $outer = '';
+        $depth = 0;
+        foreach ($tokens[0] as $token) {
+            if ($token === '(') {
+                ++$depth;
+                $outer .= ' ? ';
+            } elseif ($token === ')') {
+                --$depth;
+            } elseif ($depth === 0) {
+                $outer .= match ($token[0]) {
+                    '"', "'" => ' ? ',
+                    '`' => preg_match('/^`\w+`$/', $token) ? trim($token, '`') : ' ? ',
+                    '#', '/', '-' => strlen($token) > 1 ? ' ' : $token,
+                    default => $token,
+                };
+            }
+        }
+        if (!preg_match('/^(\w+)(?:\s+(asc|desc))?$/i', $expected, $want)) {
+            $parts = array_map(fn ($v) => preg_quote($v, '/'), preg_split('/\s+/', $expected));
+            return (bool) preg_match('/\bORDER\s+BY\s+' . implode('\s+', $parts) . '\b/i', $outer);
+        }
+        if (!preg_match('/\bORDER\s+BY\s+(?:\w+\s*\.\s*)?(\w+)(?:\s+(asc|desc))?(?=\s*(?:,|$|\bLIMIT\b))/i', $outer, $got)) {
+            return false;
+        }
+        $key = ctype_digit($got[1]) ? ($headings[(int) $got[1] - 1] ?? '') : $got[1];
+        return strcasecmp($key, $want[1]) === 0 && strcasecmp($got[2] ?? 'asc', $want[2] ?? 'asc') === 0;
     }
 
     /**
