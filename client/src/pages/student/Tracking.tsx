@@ -1,5 +1,6 @@
 import AppShell from "@/components/saras/AppShell";
-import { gradingApi, submissionsApi } from "@/api/services";
+import { getDomainStatusInfo, submissionRows, watchWhileVisible } from "./studentSubmissions";
+import { submissionsApi } from "@/api/services";
 import { maxPointsOf } from "@/lib/scoreFormat";
 import StatusChip from "@/components/saras/StatusChip";
 import SkillIcon from "@/components/saras/SkillIcon";
@@ -22,9 +23,8 @@ import {
   Sparkles,
   ExternalLink,
 } from "lucide-react";
-import { useState, useEffect, useRef, useMemo, useCallback } from "react";
-import { useLocation, useSearchParams, Link } from "wouter";
-import { toast } from "sonner";
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { useSearchParams, Link } from "wouter";
 import { getEcho } from "@/lib/echo";
 
 const ASSESSMENT_DOMAINS: Record<
@@ -130,8 +130,8 @@ export default function TrackingPage() {
   const [submissions, setSubmissions] = useState<any[]>([]);
   const [activeFilter, setActiveFilter] = useState<string>("all");
   const [liveConnected, setLiveConnected] = useState(false);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const unsubscribeRef = useRef<(() => void) | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const retry = () => setAttempt(n => n + 1);
 
   useEffect(() => {
     const qId = searchParams.get("id") || (typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("id") : null);
@@ -158,110 +158,68 @@ export default function TrackingPage() {
     setSearchParams({});
   }, [setSearchParams]);
 
-  const loadSubmissions = useCallback(async () => {
+  useEffect(() => {
+    let disposed = false;
+    let pending = false;
+    let released = false;
     setLoading(true);
-    setListError(null);
-    try {
-      const { data } = await submissionsApi.list();
-      const rows = Array.isArray(data) ? data : (data && Array.isArray((data as any).data) ? (data as any).data : []);
-      setSubmissions(rows);
-    } catch {
-      setSubmissions([]);
-      setListError("Could not load your submissions. Check your connection and try again.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  const fetchStatus = async (id: string) => {
+    setSubmission(null);
     setSubmissionError(null);
     setListError(null);
-    try {
-      const [statusRes, detailRes] = await Promise.all([
-        gradingApi.getStatus(Number(id)),
-        submissionsApi.get(Number(id)).catch(() => null),
-      ]);
-      const statusData = (statusRes.data ?? {}) as Record<string, any>;
-      const detailData = (detailRes?.data ?? {}) as Record<string, any>;
-      setSubmission({
-        ...detailData,
-        ...statusData,
-        skill_area: detailData.skill_area ?? statusData.skill_area,
-        files: detailData.files ?? statusData.files,
-        deterministic_checks: statusData.checks ?? statusData.deterministic_checks ?? [],
-        ai_assessment: statusData.ai ?? statusData.ai_assessment ?? null,
-        final_score: statusData.final_score ?? detailData.final_score ?? null,
-        is_officially_released: Boolean(
-          statusData.is_officially_released ??
-            statusData.is_released ??
-            detailData.is_officially_released ??
-            statusData.final_score?.is_released
-        ),
-      });
-    } catch {
-      setSubmission(null);
-      setSubmissionError("Could not load this submission's status. Check your connection and try again.");
-    } finally {
-      setLoading(false);
-    }
-  };
 
-  useEffect(() => {
-    if (submissionId) {
-      setLoading(true);
-      fetchStatus(submissionId);
-
-      pollRef.current = setInterval(() => fetchStatus(submissionId), 5000);
-
-      const echo = getEcho();
-      if (echo) {
-        const channel = echo.private(`submissions.${submissionId}`);
-        channel.listen(".grading.status", () => fetchStatus(submissionId));
-
-        const pusher = (
-          echo.connector as { pusher?: { connection: { state: string; bind: (event: string, cb: (update: { current: string }) => void) => void; unbind: (event: string, cb: (update: { current: string }) => void) => void } } }
-        ).pusher;
-        if (pusher) {
-          const onStateChange = ({ current }: { current: string }) => {
-            setLiveConnected(current === "connected");
-            if (current === "connected" && pollRef.current) {
-              clearInterval(pollRef.current);
-              pollRef.current = null;
-            }
-          };
-          pusher.connection.bind("state_change", onStateChange);
-          setLiveConnected(pusher.connection.state === "connected");
-          if (pusher.connection.state === "connected" && pollRef.current) {
-            clearInterval(pollRef.current);
-            pollRef.current = null;
-          }
-
-          unsubscribeRef.current = () => {
-            pusher.connection.unbind("state_change", onStateChange);
-            echo.leave(`submissions.${submissionId}`);
-          };
+    const refresh = async () => {
+      if (disposed || pending || released) return;
+      pending = true;
+      try {
+        if (submissionId) {
+          const { data } = await submissionsApi.get(Number(submissionId));
+          if (disposed) return;
+          released = isSubmissionOfficiallyReleased(data);
+          setSubmission(data);
+          setSubmissionError(null);
+        } else {
+          const { data } = await submissionsApi.list();
+          if (disposed) return;
+          setSubmissions(submissionRows(data).filter(row => row.files?.length));
+          setListError(null);
         }
+      } catch {
+        if (disposed) return;
+        if (submissionId) {
+          setSubmissionError("Could not load this submission's status. Check your connection and try again.");
+        } else {
+          setListError("Could not load your submissions. Check your connection and try again.");
+        }
+      } finally {
+        pending = false;
+        if (!disposed) setLoading(false);
       }
-    } else {
-      void loadSubmissions();
-    }
-    return () => {
-      if (pollRef.current) {
-        clearInterval(pollRef.current);
-        pollRef.current = null;
-      }
-      unsubscribeRef.current?.();
-      unsubscribeRef.current = null;
-      setLiveConnected(false);
     };
-  }, [submissionId, loadSubmissions]);
 
-  useEffect(() => {
-    if (submission?.status === "graded" && pollRef.current) {
-      clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
-  }, [submission?.status]);
+    void refresh();
+    const stop = watchWhileVisible(refresh, submissionId ? 5000 : 15000);
+    const echo = submissionId ? getEcho() : null;
+    const channel = `submissions.${submissionId}`;
+    echo?.private(channel).listen(".grading.status", refresh);
+    const connection = (echo?.connector as {
+      pusher?: { connection: {
+        state: string;
+        bind: (event: string, cb: (update: { current: string }) => void) => void;
+        unbind: (event: string, cb: (update: { current: string }) => void) => void;
+      } };
+    } | undefined)?.pusher?.connection;
+    const onStateChange = ({ current }: { current: string }) => {
+      setLiveConnected(current === "connected");
+    };
+    setLiveConnected(connection?.state === "connected");
+    connection?.bind("state_change", onStateChange);
+    return () => {
+      disposed = true;
+      stop();
+      connection?.unbind("state_change", onStateChange);
+      echo?.leave(channel);
+    };
+  }, [submissionId, attempt]);
 
   const filteredSubmissions = useMemo(() => {
     if (activeFilter === "all") return submissions;
@@ -290,7 +248,7 @@ export default function TrackingPage() {
       <div className="mx-auto max-w-2xl rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
         <p role="alert" className="text-sm text-red-800">{submissionError}</p>
         <div className="mt-4 flex justify-center gap-2">
-          <button onClick={() => { setLoading(true); void fetchStatus(submissionId); }} className="min-h-[44px] rounded-xl bg-[#2A4AA8] px-4 py-2 text-xs font-bold text-white cursor-pointer">Try again</button>
+          <button onClick={retry} className="min-h-[44px] rounded-xl bg-[#2A4AA8] px-4 py-2 text-xs font-bold text-white cursor-pointer">Try again</button>
           <button onClick={handleBackToAll} className="min-h-[44px] rounded-xl border border-[#E4E7EE] bg-white px-4 py-2 text-xs font-bold text-[#344054] cursor-pointer">All submissions</button>
         </div>
       </div>
@@ -302,7 +260,7 @@ export default function TrackingPage() {
       <AppShell role="student" title="Submission Tracking">
         <div className="mx-auto max-w-2xl rounded-2xl border border-red-200 bg-red-50 p-6 text-center">
           <p role="alert" className="text-sm text-red-800">{listError}</p>
-          <button onClick={() => void loadSubmissions()} className="mt-4 min-h-[44px] rounded-xl bg-[#2A4AA8] px-4 py-2 text-xs font-bold text-white cursor-pointer">Try again</button>
+          <button onClick={retry} className="mt-4 min-h-[44px] rounded-xl bg-[#2A4AA8] px-4 py-2 text-xs font-bold text-white cursor-pointer">Try again</button>
         </div>
       </AppShell>
     );
@@ -443,7 +401,7 @@ export default function TrackingPage() {
                           <h4 className="font-bold text-[#1D2433] text-sm">
                             {domain.name}
                           </h4>
-                          <StatusChip status={s.status} />
+                          <StatusChip {...getDomainStatusInfo(s, isReleased)} />
                         </div>
 
                         <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#667085] tabular-nums">
@@ -511,6 +469,8 @@ export default function TrackingPage() {
     );
   }
 
+  const reviewed = ["graded", "confirmed"].includes(submission?.status);
+  const interrupted = ["grading_failed", "flagged"].includes(submission?.status);
   const currentStep = stepIndex(submission?.status ?? "submitted");
   const domainInfo = submission?.skill_area ? ASSESSMENT_DOMAINS[submission.skill_area] : null;
   const releasedScore = getReleasedScore(submission);
@@ -544,12 +504,18 @@ export default function TrackingPage() {
               }`}
             >
               <span className={`h-1.5 w-1.5 rounded-full ${liveConnected ? "bg-[#0A6B0A]" : "bg-[#94A3B8]"}`} />
-              {liveConnected ? "Live updates" : "Polling updates"}
+              {isOfficiallyReleased ? "Released" : liveConnected ? "Live updates" : "Auto-refresh on"}
             </span>
           </div>
-          {PIPELINE_STEPS.map((step, i) => {
-            const done = i < currentStep;
-            const active = i === currentStep;
+          {interrupted ? (
+            <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              Your file is saved. {submission.status === "grading_failed"
+                ? "Grading stopped. Give your proctor the submission reference so they can check it."
+                : "Your proctor needs to review it."}
+            </p>
+          ) : PIPELINE_STEPS.map((step, i) => {
+            const done = reviewed || isOfficiallyReleased || i < currentStep;
+            const active = !done && i === currentStep;
             return (
               <div
                 key={step.key}
@@ -651,7 +617,7 @@ export default function TrackingPage() {
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-[#667085]">Status</span>
-                <StatusChip status={submission?.status} />
+                <StatusChip {...getDomainStatusInfo(submission, isOfficiallyReleased)} />
               </div>
               {releasedScore !== null ? (
                 <div className="flex justify-between items-center">

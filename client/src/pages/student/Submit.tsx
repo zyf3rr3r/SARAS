@@ -7,7 +7,8 @@ import AppShell from "@/components/saras/AppShell";
 import SkillIcon from "@/components/saras/SkillIcon";
 import { examsApi, sessionApi, submissionsApi } from "@/api/services";
 import { setAssessmentSessionToken } from "@/api/client";
-import type { Exam } from "@/api/services";
+import { submissionRows, uploadedFileFor } from "./studentSubmissions";
+import type { Exam, Submission } from "@/api/services";
 import { useAuth } from "@/contexts/AuthContext";
 import { getExamCurriculumSkills, SkillDomainMeta } from "@/lib/revalida-curriculum";
 import {
@@ -33,7 +34,7 @@ import {
 } from "lucide-react";
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { useLocation } from "wouter";
+import { Link, useLocation } from "wouter";
 import { toast } from "sonner";
 import { downloadBlob } from "@/lib/utils";
 
@@ -179,6 +180,7 @@ export default function SubmissionPortal() {
   const [uploadPhase, setUploadPhase] = useState<UploadPhase>("idle");
   const [uploadProgress, setUploadProgress] = useState(0);
   const [uploadedBytes, setUploadedBytes] = useState(0);
+  const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [exams, setExams] = useState<Exam[]>([]);
   const [selectedExam, setSelectedExam] = useState<Exam | null>(null);
   const [loadingExams, setLoadingExams] = useState(true);
@@ -206,6 +208,9 @@ export default function SubmissionPortal() {
     color: { bg: "bg-blue-50", text: "text-blue-700", border: "border-blue-200", accent: "#2A4AA8" },
   };
 
+  const existing = user && selectedExam
+    ? uploadedFileFor(submissions, user.id, selectedExam.id, tab.key)
+    : undefined;
   const isWebDev = tab.key === "web_development";
   // Provisional 20 MiB (20,971,520 bytes) per-file limit for official competencies
   const maxBytes = isWebDev ? 50_000_000 : 20_971_520;
@@ -316,14 +321,18 @@ export default function SubmissionPortal() {
     setLoadingExams(true);
     setExamLoadError("");
     try {
-      const { data } = await examsApi.list();
+      const [{ data }, records] = await Promise.all([examsApi.list(), submissionsApi.list()]);
+      setSubmissions(submissionRows(records.data));
       const activeList = (Array.isArray(data) ? data : []).filter((e: Exam) => e.status === "active");
       setExams(activeList);
-      setSelectedExam(activeList[0] ?? null);
+      const examId = new URLSearchParams(window.location.search).get("exam_id");
+      const exam = examId ? activeList.find(e => e.id === Number(examId)) : activeList[0];
+      setSelectedExam(exam ?? null);
+      if (examId && !exam) setExamLoadError("This exam is no longer open. Check your dashboard.");
     } catch {
       setExams([]);
       setSelectedExam(null);
-      setExamLoadError("Active examinations could not be loaded. Check your connection and try again.");
+      setExamLoadError("Could not load exams or submission records. Check your connection and try again.");
     } finally {
       setLoadingExams(false);
     }
@@ -428,7 +437,9 @@ export default function SubmissionPortal() {
 
   // Submit deliverables
   const handleSubmit = async () => {
-    if (submitting || files.length === 0 || !selectedExam) return;
+    if (submitting || existing || files.length === 0 || !selectedExam || !user) return;
+
+    let uploadStarted = false;
 
     setSubmitting(true);
     setUploadPhase("uploading");
@@ -458,6 +469,7 @@ export default function SubmissionPortal() {
       }
 
       const expectedBytes = files.reduce((total, file) => total + file.size, 0);
+      uploadStarted = true;
       const { data: submission } = await submissionsApi.create(formData, (loaded, total) => {
         const uploadTotal = total || expectedBytes;
         const nextProgress = uploadTotal > 0 ? Math.round((loaded / uploadTotal) * 100) : 0;
@@ -467,13 +479,30 @@ export default function SubmissionPortal() {
       setUploadedBytes(expectedBytes);
       setUploadProgress(100);
       setUploadPhase("complete");
-      toast.success(`Deliverables uploaded successfully for Proctor evaluation.`);
+      toast.success("File received. You can now track your submission.");
       await new Promise((resolve) => window.setTimeout(resolve, 650));
       navigate(`/student/tracking?id=${submission.id}`);
     } catch (err: any) {
-      const msg = err?.response?.data?.message || err?.message || "Upload failed.";
+      const status = err?.response?.status;
       setUploadPhase("error");
-      toast.error(msg);
+      if (uploadStarted && (!status || status >= 500 || status === 409 || status === 422)) {
+        try {
+          const records = submissionRows((await submissionsApi.list()).data);
+          const saved = uploadedFileFor(records, user.id, selectedExam.id, tab.key);
+          if (saved) {
+            setSubmissions(records);
+            setModal(false);
+            toast.info("A file is already on record. Check its name in tracking.");
+            navigate(`/student/tracking?id=${saved.id}`);
+            return;
+          }
+        } catch {
+          toast.error("Could not confirm receipt. Check submission tracking before trying again.");
+          return;
+        }
+      }
+      toast.error(err?.response?.data?.message ||
+        "The connection was interrupted. Your file is still selected. Try again.");
     } finally {
       setSubmitting(false);
     }
@@ -526,11 +555,14 @@ export default function SubmissionPortal() {
                   onChange={(e) => {
                     const ex = exams.find((x) => x.id === Number(e.target.value)) ?? null;
                     setSelectedExam(ex);
+                    setExamLoadError("");
+                    setAgreed(false);
                     setActive(0);
                     clearFiles();
                   }}
                   className="min-h-[44px] w-full md:w-auto max-w-full min-w-0 truncate rounded-xl border border-white/20 bg-white/10 hover:bg-white/15 px-3 py-2 text-xs font-bold text-white focus:border-[#F5D000] focus:ring-1 focus:ring-[#F5D000] focus:outline-none cursor-pointer backdrop-blur-xs"
                 >
+                  {!selectedExam && <option value="" disabled>Select an active exam</option>}
                   {exams.map((ex) => (
                     <option key={ex.id} value={ex.id} className="bg-[#1E3576] text-white text-xs py-1">
                       {ex.code} - {ex.name} (Year {ex.year_level ?? 1})
@@ -569,8 +601,22 @@ export default function SubmissionPortal() {
       {/* Main Content: Left Upload Box & Right Task Details */}
       <div className="grid gap-6 lg:grid-cols-3 w-full max-w-full min-w-0">
         {/* Left Column: Upload Dropzone & Controls */}
+        {existing ? (
+          <div className="min-w-0 self-start rounded-xl border border-[#E4E7EE] bg-white p-5 lg:col-span-2">
+            <h3 className="font-bold text-[#1D2433]">{tab.name} file received</h3>
+            <p className="mt-2 break-all text-sm text-[#475569]">{existing.files?.[0]?.original_name}</p>
+            <p className="mt-2 text-sm text-[#475569]">
+              Contact your proctor if you submitted the wrong file.
+            </p>
+            <Link
+              href={`/student/tracking?id=${existing.id}`}
+              className="mt-3 inline-flex min-h-11 items-center text-sm font-bold text-[#2A4AA8] underline"
+            >
+              Track submission
+            </Link>
+          </div>
+        ) : (
         <div className="lg:col-span-2 space-y-4 min-w-0 w-full max-w-full">
-          {/* Lockout Banner */}
           {isLocked && (
             <div className="flex items-center gap-3 rounded-2xl border border-[#D92D20]/30 bg-[#D92D20]/10 p-4 text-xs font-bold text-[#D92D20]">
               <Lock size={18} className="shrink-0" />
@@ -588,7 +634,7 @@ export default function SubmissionPortal() {
             role="button"
             tabIndex={isLocked ? -1 : 0}
             aria-label={`Upload ${tab.name} files`}
-            onDrop={handleDrop}
+            onDrop={isLocked ? e => e.preventDefault() : handleDrop}
             onDragOver={(e) => e.preventDefault()}
             onClick={() => !isLocked && fileInputRef.current?.click()}
             onKeyDown={(e) => {
@@ -880,6 +926,7 @@ export default function SubmissionPortal() {
             )}
           </button>
         </div>
+        )}
 
         {/* Right Column: Task Instructions & Starter Template Download */}
         <div className="space-y-4 min-w-0 w-full max-w-full">

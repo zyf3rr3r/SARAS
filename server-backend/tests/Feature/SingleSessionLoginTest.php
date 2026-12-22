@@ -43,6 +43,29 @@ class SingleSessionLoginTest extends TestCase
         $this->requestWithToken($refreshed, 'GET', '/api/auth/me')->assertUnauthorized();
     }
 
+    public function test_expired_student_login_cannot_submit_and_a_new_login_restores_access(): void
+    {
+        $user = User::create([
+            'name' => 'Practice student',
+            'student_id' => '2026-00001',
+            'email' => 'student@example.test',
+            'password' => 'password123',
+            'role' => 'student',
+        ]);
+        $login = fn () => $this->postJson('/api/auth/login', [
+            'identifier' => $user->student_id,
+            'password' => 'password123',
+        ])->assertOk();
+        $first = $login();
+        $this->travel($first->json('expires_in') + 60)->seconds();
+        $this->requestWithToken($first->json('access_token'), 'POST', '/api/submissions')
+            ->assertUnauthorized();
+        $this->assertDatabaseCount('submissions', 0);
+        $this->assertDatabaseCount('submission_files', 0);
+        $this->requestWithToken($login()->json('access_token'), 'GET', '/api/auth/me')
+            ->assertOk()->assertJsonPath('id', $user->id);
+    }
+
     private function user(): User
     {
         return User::create([

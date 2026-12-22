@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Submission } from "@/api/services";
 import { getDashboardCards } from "./Dashboard";
+import { submissionRows, uploadedFileFor } from "./studentSubmissions";
 
 const extensions = {
   word: "docx",
@@ -50,6 +51,48 @@ function submission(skill: keyof typeof extensions, status = "submitted"): Submi
 }
 
 describe("Student dashboard submission status", () => {
+  it("uses the assignment's accepted formats, including a language-specific exam", () => {
+    const config = skills.map(skill_type => ({
+      skill_type,
+      enabled: true,
+      allowed_extensions: [extensions[skill_type]],
+    }));
+    expect(getDashboardCards([], summary(), config).map(row => row.badge))
+      .toEqual([".DOCX", ".XLSX", ".SQL", ".PY"]);
+    config[3].allowed_extensions = ["py", "java", "c"];
+    expect(getDashboardCards([], summary(), config)[3].badge).toBe(".PY / .JAVA / .C");
+  });
+
+  it.each(skills)("opens the assigned exam, saved file and released result for %s", skill => {
+    const file = submission(skill);
+    const link = (rows: Submission[], released = false) =>
+      getDashboardCards(rows, summary("graded", released)).find(row => row.key === skill)?.href;
+    expect(link([])).toBe(`/student/submit?skill=${skill}&exam_id=12`);
+    for (const status of ["queued", "grading_failed", "provisional", "graded"]) {
+      expect(link([{ ...file, status }])).toBe(`/student/tracking?id=${file.id}`);
+    }
+    expect(link([file], true)).toBe(`/student/results?skill=${skill}`);
+  });
+
+  it("keeps unreadable submission lists distinct from a confirmed empty list", () => {
+    expect(submissionRows([])).toEqual([]);
+    expect(submissionRows({ data: [] })).toEqual([]);
+    expect(() => submissionRows({ data: null })).toThrow();
+    expect(() => submissionRows(undefined)).toThrow();
+  });
+
+  it("recovers only a receipt with a file for the selected student, exam and tab", () => {
+    const saved = submission("database");
+    const rows = [
+      submission("spreadsheet"),
+      { ...saved, exam_id: 15 },
+      { ...saved, student_id: 3 },
+      { ...saved, files: [] },
+    ];
+    expect(uploadedFileFor(rows, 7, 12, "database")).toBeUndefined();
+    expect(uploadedFileFor([...rows, saved], 7, 12, "database")).toBe(saved);
+  });
+
   it.each(["not_started", "pending", "submitted"])(
     "keeps all four empty rows pending when the summary says %s",
     status => {

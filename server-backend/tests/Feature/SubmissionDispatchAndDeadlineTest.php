@@ -87,6 +87,38 @@ class SubmissionDispatchAndDeadlineTest extends TestCase
         $this->assertCount(0, Storage::disk('local')->allFiles());
     }
 
+    public function test_worker_failure_keeps_the_original_file_and_recovers_once_without_exposing_a_score(): void
+    {
+        Storage::fake('local');
+        Bus::fake([ProcessGradingJob::class]);
+        $ctx = $this->createContext();
+        $fixture = base_path('tests/Fixtures/Evaluation/SARAS_Test05_Word_Processing_Sample.docx');
+        $response = $this->actingAs($ctx['student'], 'api')->post('/api/submissions', [
+            'session_token' => $this->fixtureSessionToken($ctx['student'], $ctx['exam']->id),
+            'exam_id' => $ctx['exam']->id,
+            'skill_area' => 'word',
+            'file' => new UploadedFile($fixture, 'answer.docx', null, null, true),
+        ])->assertCreated();
+        $id = $response->json('id');
+        $job = new ProcessGradingJob($id);
+        $job->failed(new \RuntimeException('Simulated worker interruption'));
+        $this->getJson("/api/submissions/{$id}")
+            ->assertOk()->assertJsonPath('status', 'grading_failed')
+            ->assertJsonPath('files.0.original_name', 'answer.docx')
+            ->assertJsonPath('final_score', null)
+            ->assertJsonPath('is_officially_released', false);
+        $this->assertDatabaseHas('audit_logs', ['action' => 'grading_failed', 'resource_id' => $id]);
+
+        $this->travel(15)->minutes();
+        Bus::fake([ProcessGradingJob::class]);
+        $this->artisan('saras:recover-stranded-submissions', ['--minutes' => 10])->assertSuccessful();
+        $this->artisan('saras:recover-stranded-submissions', ['--minutes' => 10])->assertSuccessful();
+        Bus::assertDispatchedTimes(ProcessGradingJob::class, 1);
+        $this->assertDatabaseHas('submissions', ['id' => $id, 'status' => 'queued']);
+        $this->assertDatabaseCount('submission_files', 1);
+        $this->assertSame(file_get_contents($fixture), Storage::disk('local')->get($response->json('files.0.file_path')));
+    }
+
     public function test_stranded_and_failed_submissions_are_recovered_by_artisan_command(): void
     {
         Storage::fake('local');

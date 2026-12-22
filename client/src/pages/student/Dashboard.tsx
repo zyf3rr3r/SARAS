@@ -5,6 +5,7 @@ import ActiveSessionBlockedDialog from "@/components/saras/ActiveSessionBlockedD
 import { useAuth } from "@/contexts/AuthContext";
 import { useSchoolYear } from "@/contexts/SchoolYearContext";
 import {
+  type ExamSkill,
   examsApi,
   submissionsApi,
   resultsApi,
@@ -25,7 +26,6 @@ import {
   Clock,
   ShieldCheck,
   FileCode,
-  RotateCcw,
   Info,
   Calendar,
   AlertTriangle,
@@ -43,107 +43,65 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
+import { getDomainStatusInfo, submissionRows, uploadedFileFor, watchWhileVisible } from "./studentSubmissions";
 import { toast } from "sonner";
 
 const CORE_DOMAINS = [
   {
     key: "word",
     name: "Word Processing",
-    badge: ".DOCX",
     desc: "Document layout, heading styles, citations, and formatting.",
-    accept: ".docx, .pdf",
   },
   {
     key: "spreadsheet",
     name: "Spreadsheet",
-    badge: ".XLSX",
     desc: "Workbook models, lookup formulas, and summary charts.",
-    accept: ".xlsx, .csv",
   },
   {
     key: "database",
     name: "Database",
-    badge: ".SQL",
     desc: "Normalized tables, keys, constraints, and SQL queries.",
-    accept: ".sql, .txt",
   },
   {
     key: "programming",
     name: "Programming",
-    badge: ".PY / .ZIP",
     desc: "Code implementation, logic, and automated test cases.",
-    accept: ".py, .java, .cpp, .zip",
   },
   {
     key: "web_development",
     name: "Web Development",
-    badge: "WEB FILES",
     desc: "HTML, CSS, JavaScript, PHP, and SQL project files.",
-    accept: ".html, .htm, .css, .js, .php, .sql",
   },
 ];
-
-function getDomainStatusInfo(sub: Submission | undefined, isReleased: boolean) {
-  if (!sub) {
-    return { status: "pending", label: "Pending" };
-  }
-
-  if (isReleased) {
-    return { status: "confirmed", label: "Released" };
-  }
-
-  switch (sub.status.toLowerCase()) {
-    case "queued":
-      return { status: "queued", label: "Queued" };
-    case "grading_failed":
-      return { status: "failed", label: "Grading issue" };
-    case "flagged":
-      return { status: "flagged", label: "Needs review" };
-    case "graded":
-    case "confirmed":
-      return { status: "graded", label: "Awaiting Release" };
-    case "faculty_review":
-    case "proctor_review":
-    case "reviewing":
-    case "ai_grading":
-    case "checking":
-    case "checked":
-    case "processing":
-    case "provisional":
-      return { status: "reviewing", label: "In Review" };
-    case "in_progress":
-      return { status: "active", label: "In Progress" };
-    default:
-      return { status: "submitted", label: "Submitted" };
-  }
-}
 
 export function getDashboardCards(
   submissions: Submission[],
   summary: Pick<
     StudentResultSummary,
     "exam_id" | "student_id" | "is_released" | "required_competencies" | "competencies"
-  > | null
+  > | null,
+  skills: Pick<ExamSkill, "skill_type" | "enabled" | "allowed_extensions">[] = []
 ) {
   if (!summary) return [];
   const required = new Set(summary.required_competencies);
   return CORE_DOMAINS.filter(domain => required.has(domain.key)).map(domain => {
     const result = summary.competencies.find(c => c.key === domain.key);
-    const sub = submissions.find(
-      s =>
-        Number(s.exam_id) === Number(summary.exam_id) &&
-        Number(s.student_id) === Number(summary.student_id) &&
-        s.skill_area === domain.key &&
-        s.files?.length
-    );
+    const formats = skills.find(s => s.enabled && s.skill_type === domain.key)?.allowed_extensions;
+    const sub = uploadedFileFor(submissions, summary.student_id, summary.exam_id, domain.key);
     const isReleased = Boolean(sub && summary.is_released && result?.is_released);
     return {
       ...domain,
+      badge: formats?.map(ext => `.${ext.toUpperCase()}`).join(" / ") || "Check with proctor",
       sub,
       isReleased,
       score: isReleased ? result?.score ?? null : null,
       maxScore: result?.max_score && result.max_score > 0 ? result.max_score : null,
       statusInfo: getDomainStatusInfo(sub, isReleased),
+      href: isReleased
+        ? `/student/results?skill=${domain.key}`
+        : sub
+          ? `/student/tracking?id=${sub.id}`
+          : `/student/submit?skill=${domain.key}&exam_id=${summary.exam_id}`,
     };
   });
 }
@@ -161,6 +119,7 @@ export default function StudentDashboard() {
     useState<StudentRoomAssignment | null>(null);
 
   const [loading, setLoading] = useState(true);
+  const [stale, setStale] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [isStartingSession, setIsStartingSession] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
@@ -179,6 +138,7 @@ export default function StudentDashboard() {
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
       setLoadError(null);
+      setStale(false);
 
       try {
         const studentId = user?.id;
@@ -190,9 +150,10 @@ export default function StudentDashboard() {
         ]);
         if (load !== currentLoad.current) return;
 
-        const rawSubs = subRes.status === "fulfilled" ? subRes.value.data : null;
-        const subList = Array.isArray(rawSubs) ? rawSubs : (rawSubs as { data?: Submission[] } | null)?.data;
-        if (!Array.isArray(subList)) {
+        let subList: Submission[];
+        try {
+          subList = submissionRows(subRes.status === "fulfilled" ? subRes.value.data : null);
+        } catch {
           setLoadError(
             "Your submission records are temporarily unavailable. Refresh the page or check with your proctor."
           );
@@ -289,6 +250,40 @@ export default function StudentDashboard() {
     };
   }, [loadDashboardData, loadingCycles]);
 
+  const examId = activeExam?.id;
+  const cycleId = selectedCycle?.id;
+  const studentId = user?.id;
+  const canRefresh = !loadingCycles && !loading && !refreshing && !loadError && summary && !summary.is_released;
+
+  useEffect(() => {
+    if (!canRefresh || !studentId || !cycleId || !examId) return;
+    const load = currentLoad.current;
+    let disposed = false;
+    let busy = false;
+    const stop = watchWhileVisible(async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const [files, result] = await Promise.all([
+          submissionsApi.list(),
+          resultsApi.getStudentSummary(studentId, cycleId, examId),
+        ]);
+        if (disposed || load !== currentLoad.current) return;
+        setSubmissions(submissionRows(files.data));
+        setSummary(result.data);
+        setStale(false);
+      } catch {
+        if (!disposed && load === currentLoad.current) setStale(true);
+      } finally {
+        busy = false;
+      }
+    }, 15000);
+    return () => {
+      disposed = true;
+      stop();
+    };
+  }, [canRefresh, studentId, cycleId, examId]);
+
   const handleStartOrContinueAssessment = async () => {
     setIsStartingSession(true);
     try {
@@ -296,7 +291,7 @@ export default function StudentDashboard() {
       if (res.data?.session?.session_token) {
         setAssessmentSessionToken(res.data.session.session_token);
       }
-      setLocation("/student/submit");
+      setLocation(`/student/submit?exam_id=${activeExam.id}`);
     } catch (err: any) {
       if (err.response?.status === 409) {
         setBlockedMessage(
@@ -353,8 +348,8 @@ export default function StudentDashboard() {
   };
 
   const domainCards = useMemo(
-    () => getDashboardCards(submissions, summary),
-    [submissions, summary]
+    () => getDashboardCards(submissions, summary, activeExam?.skills),
+    [submissions, summary, activeExam]
   );
 
   const submittedCount = domainCards.filter(d => d.sub != null).length;
@@ -443,6 +438,11 @@ export default function StudentDashboard() {
           </div>
         </section>
 
+        {stale && (
+          <p role="status" className="text-sm text-amber-900">
+            Showing the last known status. We’ll check again when your connection recovers.
+          </p>
+        )}
         {loadError && (
           <section
             role="alert"
@@ -686,9 +686,9 @@ export default function StudentDashboard() {
                 competency.
               </p>
             </div>
-            {activeExam && requiredCount > 0 && (
+            {activeExam && submittedCount < requiredCount && (
               <Link
-                href="/student/submit"
+                href={`/student/submit?exam_id=${activeExam.id}`}
                 className="inline-flex min-h-11 items-center gap-1.5 self-start text-sm font-semibold text-[#2A4AA8] underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8] sm:self-auto"
               >
                 Open submission portal
@@ -776,33 +776,21 @@ export default function StudentDashboard() {
                       </div>
 
                       <div className="flex items-center gap-2 md:justify-end">
-                        {sub && (
-                          <Link
-                            href={`/student/submit?skill=${domain.key}`}
-                            className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-[#D9DEE8] bg-white text-[#475569] transition-colors hover:bg-[#F6F7FB] hover:text-[#1D2433] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8]"
-                            aria-label={`Replace ${domain.name} submission`}
-                            title="Replace submitted file"
-                          >
-                            <RotateCcw size={15} aria-hidden="true" />
-                          </Link>
-                        )}
                         <Link
-                          href={
-                            sub && domain.isReleased
-                              ? `/student/results?skill=${domain.key}`
-                              : `/student/submit?skill=${domain.key}`
-                          }
+                          href={domain.href}
                           className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#2A4AA8] px-4 text-sm font-bold text-white transition-colors hover:bg-[#1E3576] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8] focus-visible:ring-offset-2"
                         >
-                          {sub && domain.isReleased ? (
+                          {domain.isReleased ? (
                             <Award size={15} aria-hidden="true" />
+                          ) : sub ? (
+                            <Clock size={15} aria-hidden="true" />
                           ) : (
                             <Upload size={15} aria-hidden="true" />
                           )}
                           {sub && domain.isReleased
                             ? "View result"
                             : sub
-                              ? "Open"
+                              ? "Track"
                               : "Upload"}
                         </Link>
                       </div>
@@ -873,7 +861,8 @@ export default function StudentDashboard() {
                 2. Required file formats
               </div>
               <ul className="space-y-1.5 pl-1 list-none text-[#475569]">
-                {CORE_DOMAINS.map(domain => (
+                {domainCards.length === 0 && <li>Check your exam assignment for file formats.</li>}
+                {domainCards.map(domain => (
                   <li key={domain.key} className="flex items-start gap-2">
                     <SkillIcon
                       skill={domain.key}
@@ -881,11 +870,9 @@ export default function StudentDashboard() {
                     />
                     <span>
                       <strong className="text-[#1D2433]">{domain.name}:</strong>{" "}
-                      Upload{" "}
                       <span className="font-mono text-xs font-bold text-[#2A4AA8]">
                         {domain.badge}
-                      </span>{" "}
-                      files ({domain.accept}).
+                      </span>
                     </span>
                   </li>
                 ))}
