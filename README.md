@@ -36,6 +36,12 @@ SARAS is a web platform built for Saint Michael College of Caraga (SMCC) to stan
 
 The [phase history](docs/development/PHASE_STATUS.md) lists checkpoints. The [requirements matrix](docs/requirements/TRACEABILITY_MATRIX.md) and [security register](docs/security/SECURITY_FINDINGS.md) track remaining work.
 
+## Try SARAS with sample accounts
+
+Start Docker Desktop and run `npm run demo` from the repository root. Open [SARAS Demo](http://127.0.0.1:43100) when the launcher prints the address. The [demo guide](docs/guides/ISOLATED_DEMO.md) lists the accounts, local prerequisites, upload files and grading checks.
+
+The demo uses two disposable MySQL containers and skips the project's `.env` files. Run `npm run demo:stop` to discard this session.
+
 ## Run SARAS locally
 
 Clone [SARAS](https://github.com/zyf3rr3r/SARAS-PROTOYPE) or open your existing checkout. For a frontend preview, use Node.js 22.12+ and pnpm 10.4.1. Run these commands from the repository root.

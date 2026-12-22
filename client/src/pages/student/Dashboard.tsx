@@ -35,7 +35,7 @@ import {
   RefreshCw,
   MapPin,
 } from "lucide-react";
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   Dialog,
   DialogContent,
@@ -155,7 +155,8 @@ function getDomainStatusInfo(
 
 export default function StudentDashboard() {
   const { user } = useAuth();
-  const { selectedCycle } = useSchoolYear();
+  const { selectedCycle, isLoading: loadingCycles } = useSchoolYear();
+  const currentLoad = useRef(0);
   const [, setLocation] = useLocation();
 
   const [submissions, setSubmissions] = useState<any[]>([]);
@@ -179,6 +180,7 @@ export default function StudentDashboard() {
 
   const loadDashboardData = useCallback(
     async (isRefresh = false) => {
+      const load = ++currentLoad.current;
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
       setLoadError(null);
@@ -191,6 +193,7 @@ export default function StudentDashboard() {
           submissionsApi.list(),
           examsApi.list(),
         ]);
+        if (load !== currentLoad.current) return;
 
         let subList: any[] = [];
         if (subRes.status === "fulfilled") {
@@ -252,8 +255,10 @@ export default function StudentDashboard() {
               cycleId,
               exactExam.id
             );
+            if (load !== currentLoad.current) return;
             setSummary(data);
           } catch {
+            if (load !== currentLoad.current) return;
             setSummary(null);
           }
         } else {
@@ -266,28 +271,35 @@ export default function StudentDashboard() {
               String(user.student_id),
               exactExam.id
             );
-            setRoomAssignment(data);
+            if (load === currentLoad.current) setRoomAssignment(data);
           } catch {
-            setRoomAssignment(null);
+            if (load === currentLoad.current) setRoomAssignment(null);
           }
         } else {
           setRoomAssignment(null);
         }
       } catch (err: any) {
+        if (load !== currentLoad.current) return;
         setLoadError(
           "Could not load your exam records. Please check your connection."
         );
       } finally {
-        setLoading(false);
-        setRefreshing(false);
+        if (load === currentLoad.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
       }
     },
     [user, selectedCycle]
   );
 
   useEffect(() => {
+    if (loadingCycles) return;
     loadDashboardData();
-  }, [loadDashboardData]);
+    return () => {
+      currentLoad.current++;
+    };
+  }, [loadDashboardData, loadingCycles]);
 
   const handleStartOrContinueAssessment = async () => {
     setIsStartingSession(true);

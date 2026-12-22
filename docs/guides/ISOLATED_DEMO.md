@@ -1,0 +1,59 @@
+# SARAS practice environment
+
+Use synthetic records and the supplied files. Open Docker Desktop with Linux containers, then run this from the repository root.
+
+```powershell
+npm run demo
+```
+
+Leave that terminal open. When it prints the address, open [SARAS Demo](http://127.0.0.1:43100) in a private browser window. The launcher writes the shared practice password to [accounts.txt](../../.tmp_verify/demo/accounts.txt) on your computer. It changes at every start. You can sign in while the worker grades the four startup samples.
+
+## Choose an account
+
+| Sign in with | What you can try |
+| --- | --- |
+| `2026-00001` or `2026-00002` | Take Exam A in Demo Lab A. |
+| `2026-00003` or `2026-00004` | Take Exam B in Demo Lab B. |
+| `2026-00005` | View the student side of the four startup submissions in Exam A. |
+| `proctor@saras.example.test` | Review Exam A, confirm provisional scores and release completed results. |
+| `faculty@saras.example.test` | Review Exam B using the faculty alias for a proctor. |
+| `program_chair@saras.example.test` | Inspect BSIT analytics and audit records. |
+| `dean@saras.example.test` | Inspect department analytics and audit records. |
+| `edp@saras.example.test` or `admin@saras.example.test` | Manage exams, users and room assignments. |
+
+The program chair and dean have read-only oversight. Sign out before switching roles or use separate browser profiles. Each account permits one active login.
+
+## Test the complete workflow
+
+1. Sign in as `2026-00001`, select **Start assessment** and use the files under [complete](../../.tmp_verify/demo/uploads/complete). Each exam has four enabled competencies, an approved version 1 rubric and a deadline 24 hours after launch.
+2. Submit one file per competency. Choose one programming language. To compare results, use `2026-00002` and the [practice](../../.tmp_verify/demo/uploads/practice) files, which contain omissions or mistakes.
+3. Check [startup grading results](http://127.0.0.1:43100/__demo). The launcher uses the student login, assessment session and upload API for `2026-00005`. It checks the saved scores, rubric evidence and local model responses. Leave several minutes for all four files on CPU. Refresh the page to see progress.
+4. Sign in as the proctor and review the submissions. Scores remain provisional until confirmed. Confirm each competency, release the student's results, then sign back in as the student to inspect the report and download the PDF.
+
+| Competency | Complete file | Checks | Points |
+| --- | --- | --- | --- |
+| Word processing | `SARAS_Test07_Complete.docx` | Title, Objectives heading, body font, footer page field and 300-word minimum | 20 |
+| Spreadsheet | `SARAS_Spreadsheet_Test01_Correct.xlsx` | Sales Report worksheet, headers, five rows, line totals and grand total | 20 |
+| Database | `SARAS_SQL_Test01_Correct.sql` | Table, schema, rows, selected columns, filtering and ordering | 20 |
+| Programming | `SARAS_Programming_01_Correct.py`, `.java` or `.c` | Syntax, function signature and six executable cases | 20 |
+
+The startup check uses Python for programming. All 80 points come from deterministic checks. Local Qwen3 8B supplies feedback. Only a human reviewer can confirm and release results.
+
+## Stop or start over
+
+In a second terminal at the repository root, run the following command. You can also press Ctrl+C in the launcher terminal.
+
+```powershell
+npm run demo:stop
+```
+
+Stopping discards the temporary databases, credentials, stored submissions and built client. The sample file copies and service log remain in `.tmp_verify/demo/`. Starting again creates new accounts, databases, passwords and exams. Use a new private window if your browser still has an expired session.
+
+## Local requirements and isolation
+
+- Use Node.js 22.12+ with the installed frontend dependencies, PHP 8.4 with Composer dependencies, PDO MySQL and ZIP, and Python with `python-docx`. Run from a checkout with the assessment fixtures in `server-backend/tests/Fixtures/Evaluation`.
+- Docker needs the local `mysql:8.4` and `saras-runner:latest` images. Use a local Docker context with `DOCKER_HOST` unset. Ollama needs the pinned `qwen3:8b` model with Q4_K_M quantization. The launcher checks the full digest in [environment.mjs](../../tests/demo/environment.mjs). It does not pull images or models.
+- The app listens only on `127.0.0.1:43100`. PHP, Ollama and both databases use separate loopback ports. The launcher generates new keys, bypasses the project's environment files and caches, and keeps Laravel uploads and logs in a new `server-backend/storage/framework/testing/demo-*` directory.
+- The application and database queue share a temporary MySQL server. Submitted SQL runs on a second server with a disposable schema and restricted user. The launcher checks both server hostnames before migrating the empty application database. It uses no existing database volumes.
+- The SARAS programming runner executes Python, Java or C in network-disabled containers. The demo uses a local queue worker and a dedicated Ollama process with cloud access disabled. It leaves the normal SARAS feature flags and configuration unchanged.
+- If startup fails, check the terminal, `.tmp_verify/demo/services.log` and the demo-specific Laravel log path printed by the launcher. If the port is occupied, check whether a demo is already running before starting another. Use the stop command for the current demo. Avoid stopping unrelated Docker services.
