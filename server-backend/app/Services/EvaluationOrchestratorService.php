@@ -57,8 +57,14 @@ class EvaluationOrchestratorService
             'total_duration_ms' => 0.0,
         ];
 
-        $checks = $this->runDeterministicChecks($submission, $actorId);
-        $aiAssessment = $this->runAiAssessment($submission->fresh(['files', 'deterministicChecks', 'exam']), $actorId, $triggerSource);
+        [$checks, $audit] = $this->performChecks($submission, $actorId);
+        if (DB::transactionLevel() === 0) {
+            $audit->save();
+            $audit = null;
+        }
+        $aiAssessment = $this->assessEvidence(
+            $submission->fresh(['files', 'deterministicChecks', 'exam']), $actorId, $triggerSource, $audit
+        );
         $finalScore = FinalScore::where('submission_id', $submission->id)->first();
 
         $this->lastTelemetry['ai_inference_ms'] = (float) ($aiAssessment->duration_ms ?? 0.0);
@@ -77,6 +83,13 @@ class EvaluationOrchestratorService
      * Execute deterministic checks for a submission and persist criterion-level results.
      */
     public function runDeterministicChecks(Submission $submission, ?int $actorId = null): array
+    {
+        [$results, $audit] = $this->performChecks($submission, $actorId);
+        $audit->save();
+        return $results;
+    }
+
+    private function performChecks(Submission $submission, ?int $actorId): array
     {
         abort_unless(AssessmentScope::allows($submission->skill_area), 422, 'This competency is read-only.');
         $startDetPhase = microtime(true);
@@ -139,7 +152,7 @@ class EvaluationOrchestratorService
         $submission->update(['status' => 'checked']);
         $this->broadcastStatus($submission);
 
-        AuditLog::create([
+        $audit = new AuditLog([
             'user_id'       => $actorId ?? $submission->student_id,
             'action'        => 'run_checks',
             'resource_type' => 'Submission',
@@ -150,7 +163,7 @@ class EvaluationOrchestratorService
 
         $this->lastTelemetry['deterministic_ms'] = round((microtime(true) - $startDetPhase) * 1000.0, 2);
 
-        return $results;
+        return [$results, $audit];
     }
 
     /**
@@ -159,6 +172,11 @@ class EvaluationOrchestratorService
      * Never invents fallback heuristic scores and never overwrites deterministic criterion scores.
      */
     public function runAiAssessment(Submission $submission, ?int $actorId = null, string $triggerSource = 'orchestrator'): AiAssessment
+    {
+        return $this->assessEvidence($submission, $actorId, $triggerSource, null);
+    }
+
+    private function assessEvidence(Submission $submission, ?int $actorId, string $triggerSource, ?AuditLog $checksAudit): AiAssessment
     {
         abort_unless(AssessmentScope::allows($submission->skill_area), 422, 'This competency is read-only.');
         $submission->loadMissing(['files', 'deterministicChecks', 'exam', 'finalScore']);
@@ -204,6 +222,10 @@ class EvaluationOrchestratorService
             $qualitativeContext,
             $model
         );
+
+        // The audit FK locks the student's login row until commit. Keep the audit
+        // in the grading transaction but take that lock only after inference.
+        $checksAudit?->save();
 
         $injectionDetected = (bool) ($aiResult['injection_signals_detected'] ?? false);
         $injectionSignals = is_array($aiResult['injection_signals'] ?? null) ? array_values($aiResult['injection_signals']) : [];

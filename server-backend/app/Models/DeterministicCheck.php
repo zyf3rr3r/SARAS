@@ -30,6 +30,27 @@ class DeterministicCheck extends Model
         'faculty_override_score' => 'float',
     ];
 
+    public static function overrideLabels(float $points, float $maximum): array
+    {
+        return match (true) {
+            $points <= 0 => ['evaluation_status' => 'NOT_MET', 'status' => 'failed'],
+            $points < $maximum => ['evaluation_status' => 'PARTIAL', 'status' => 'warning'],
+            default => ['evaluation_status' => 'MET', 'status' => 'passed'],
+        };
+    }
+
+    public function attributesToArray(): array
+    {
+        $attributes = parent::attributesToArray();
+        // Older confirmations wrote MET for every submitted row. Correct the displayed
+        // labels without rewriting the evidence or changing a released score.
+        if (($attributes['evaluation_status'] ?? null) === 'MET'
+            && isset($attributes['faculty_override_score'], $attributes['max_score'])) {
+            return self::overrideLabels($attributes['faculty_override_score'], $attributes['max_score']) + $attributes;
+        }
+        return $attributes;
+    }
+
     public function submission()
     {
         return $this->belongsTo(Submission::class);

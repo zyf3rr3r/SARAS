@@ -209,13 +209,13 @@ class CriterionScoringService
                         'evaluated_at'       => now(),
                     ]);
 
-                    if ($row->rubric_criterion_id) {
+                    if ($changed && $row->rubric_criterion_id) {
                         DeterministicCheck::where('submission_id', $submission->id)
                             ->where('rubric_criterion_id', $row->rubric_criterion_id)
                             ->update([
                                 'faculty_override_score' => $newPtsFloat,
                                 'score'                  => $newPtsFloat,
-                                'evaluation_status'      => 'MET',
+                                ...DeterministicCheck::overrideLabels($newPtsFloat, (float) $row->max_points),
                             ]);
                     }
                 }

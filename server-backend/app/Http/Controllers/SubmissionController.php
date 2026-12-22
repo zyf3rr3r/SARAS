@@ -111,9 +111,10 @@ class SubmissionController extends Controller
 
         try {
             $submission = DB::transaction(function () use ($request, $studentId, $sessionToken, $uploadFiles, $customName, $hashes, &$storedPaths) {
-                // The student row serializes first uploads even when no submission exists yet.
-                $student = User::whereKey($studentId)->lockForUpdate()->firstOrFail();
+                // Grading writes audit records that also hold a shared lock on the student.
+                $student = User::whereKey($studentId)->sharedLock()->firstOrFail();
                 abort_unless($student->role === 'student', 403);
+                // Serialize uploads before the first snapshot read, including first submissions.
                 $exam = Exam::whereKey($request->exam_id)->lockForUpdate()->firstOrFail();
                 ProctorAccess::requireExam($student, $exam);
                 AssessmentScope::requireMutableExam($exam);
@@ -132,7 +133,6 @@ class SubmissionController extends Controller
                 $existing = Submission::where('student_id', $studentId)
                     ->where('exam_id', $request->exam_id)
                     ->where('skill_area', $request->skill_area)
-                    ->lockForUpdate()
                     ->first();
 
                 if ($existing) {

@@ -36,6 +36,33 @@ class SystemBehaviorAlignmentTest extends TestCase
         config(['saras.allow_legacy_review_fixture' => true]);
     }
 
+    public function test_confirmation_preserves_partial_evidence_and_marks_zero_points_as_unmet(): void
+    {
+        $ctx = $this->createMultiCriterionContext('CBA', 'College of Business Administration', 'BSBA', 'BS Business Administration');
+        $submission = $ctx['submission'];
+        $this->actingAs($ctx['proctor'], 'api')
+            ->postJson("/api/submissions/{$submission->id}/confirm-score", [
+                'criteria_scores' => [
+                    ['criterion_id' => $ctx['criteria'][0]->id, 'awarded_points' => 35],
+                    ['criterion_id' => $ctx['criteria'][1]->id, 'awarded_points' => 0],
+                ],
+                'justification' => 'The second criterion has no supporting evidence.',
+            ])->assertOk()->assertJsonPath('final_score.final_score', 35);
+
+        $checks = $submission->deterministicChecks()->orderBy('id')->get();
+        $this->assertSame('PARTIAL', $checks[0]->evaluation_status);
+        $this->assertNull($checks[0]->faculty_override_score);
+        $this->assertSame('NOT_MET', $checks[1]->evaluation_status);
+        $this->assertSame('failed', $checks[1]->status);
+        foreach ([0 => 'NOT_MET', 25 => 'PARTIAL', 60 => 'MET'] as $score => $label) {
+            $legacy = new DeterministicCheck([
+                'evaluation_status' => 'MET', 'max_score' => 60, 'faculty_override_score' => $score,
+            ]);
+            $this->assertSame($label, $legacy->toArray()['evaluation_status']);
+            $this->assertSame('MET', $legacy->getAttributes()['evaluation_status']);
+        }
+    }
+
     public function test_itemized_scoring_derives_totals_from_criteria_and_exposes_all_required_fields_on_release(): void
     {
         $ctx = $this->createMultiCriterionContext('CBA', 'College of Business Administration', 'BSBA', 'BS Business Administration');
@@ -74,6 +101,17 @@ class SystemBehaviorAlignmentTest extends TestCase
             ->assertJsonPath('itemized_scoring.calculated_total', 90)
             ->assertJsonPath('itemized_scoring.max_points', 100);
 
+        $this->assertSame(['PARTIAL', 'PARTIAL'],
+            $submission->deterministicChecks()->orderBy('id')->pluck('evaluation_status')->all());
+        $query = http_build_query(['cycle_id' => $ctx['cycle']->id, 'exam_id' => $ctx['exam']->id]);
+        $this->actingAs($ctx['student'], 'api')
+            ->getJson("/api/results/student/{$ctx['student']->id}/summary?{$query}")
+            ->assertOk()
+            ->assertJsonPath('is_released', false)
+            ->assertJsonPath('competencies.0.criteria', [])
+            ->assertJsonPath('competencies.0.itemized_scoring', null)
+            ->assertJsonPath('competencies.0.score', null);
+
         // Release official result as assigned Proctor
         $this->actingAs($ctx['proctor'], 'api')
             ->postJson("/api/proctor/students/{$ctx['student']->id}/release", [
@@ -84,7 +122,6 @@ class SystemBehaviorAlignmentTest extends TestCase
             ->assertJsonPath('released_count', 1);
 
         // Student views released summary and sees assessment cycle, category, criterion, description, awarded_points, max_points, criterion_feedback, and calculated_total
-        $query = http_build_query(['cycle_id' => $ctx['cycle']->id, 'exam_id' => $ctx['exam']->id]);
         $summary = $this->actingAs($ctx['student'], 'api')
             ->getJson("/api/results/student/{$ctx['student']->id}/summary?{$query}")
             ->assertOk()

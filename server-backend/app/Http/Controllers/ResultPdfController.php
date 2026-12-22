@@ -33,15 +33,6 @@ class ResultPdfController extends Controller
 
         $competencies = $state['competencies']->map(function (array $competency) use ($canSeeReleasedContent, $state, $cycle) {
             $meta = $this->competencyMetadata($competency['key']);
-            $rawCriteria = $competency['criteria'] ?? [];
-            $criteria = collect($rawCriteria)->map(function (array $criterion) use ($canSeeReleasedContent) {
-                return [
-                    ...$criterion,
-                    'awarded_points' => $canSeeReleasedContent ? $criterion['awarded_points'] : null,
-                    'points' => $canSeeReleasedContent ? $criterion['points'] : null,
-                    'criterion_feedback' => $canSeeReleasedContent ? $criterion['criterion_feedback'] : null,
-                ];
-            })->values()->all();
 
             return [
                 'key' => $competency['key'],
@@ -53,7 +44,8 @@ class ResultPdfController extends Controller
                 'calculated_total' => $canSeeReleasedContent ? ($competency['calculated_total'] ?? $competency['score']) : null,
                 'max_score' => $competency['max_score'],
                 'percentage' => $canSeeReleasedContent ? $competency['percentage'] : null,
-                'criteria' => $criteria,
+                // Descriptions can contain grading evidence such as the number of tests passed.
+                'criteria' => $canSeeReleasedContent ? array_values($competency['criteria'] ?? []) : [],
                 'itemized_scoring' => $canSeeReleasedContent ? ($competency['itemized_scoring'] ?? null) : null,
                 'is_verified' => $competency['is_confirmed'],
                 'is_released' => $state['is_released'] && $competency['is_released'],
@@ -226,17 +218,16 @@ class ResultPdfController extends Controller
             'Only an assigned Proctor Evaluator or an institutionally authorized Dean/Program Chair with result-release authority can officially release results. EDP System Administrators cannot release academic scores.'
         );
 
+        // A grader can hold a submission lock during inference. Reject incomplete results
+        // without waiting for that lock, then recheck under lock before any release.
+        $this->requireReadyForRelease($this->officialResults->evaluate($student, $cycle, $exam));
         $outcome = DB::transaction(function () use ($request, $authUser, $student, $cycle, $exam) {
             $authUser = User::whereKey($authUser->id)->lockForUpdate()->firstOrFail();
             $authUser->accessScopes()->lockForUpdate()->get();
             $state = $this->officialResults->evaluate($student, $cycle, $exam, true);
             abort_unless(ProctorAccess::canReleaseResultsForExam($authUser, $student, $exam), 403);
 
-            if (!$state['ready_for_release']) {
-                throw ValidationException::withMessages([
-                    'result' => collect($state['blockers'])->pluck('message')->all(),
-                ]);
-            }
+            $this->requireReadyForRelease($state);
 
             if ($state['is_released']) {
                 return [
@@ -300,6 +291,15 @@ class ResultPdfController extends Controller
                 : 'The complete Individual Revalida Result has been officially released.',
             ...$outcome,
         ]);
+    }
+
+    private function requireReadyForRelease(array $state): void
+    {
+        if (!$state['ready_for_release']) {
+            throw ValidationException::withMessages([
+                'result' => collect($state['blockers'])->pluck('message')->all(),
+            ]);
+        }
     }
 
     private function resolveScope(Request $request, int|string $studentId): array

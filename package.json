@@ -6,6 +6,8 @@
   "scripts": {
     "demo": "node tests/demo/start.mjs",
     "demo:stop": "node tests/demo/start.mjs --stop",
+    "demo:workflow": "node tests/demo/workflow-submit.mjs && node tests/demo/workflow-roles.mjs && node tests/demo/workflow-release.mjs && node tests/demo/workflow-reports.mjs",
+    "demo:concurrency": "node tests/demo/workflow-concurrency.mjs",
     "dev": "vite --host",
     "build": "vite build && esbuild server/index.ts --platform=node --packages=external --bundle --format=esm --outdir=dist",
     "start": "NODE_ENV=production node dist/index.js",

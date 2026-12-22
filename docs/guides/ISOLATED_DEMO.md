@@ -39,6 +39,22 @@ The program chair and dean have read-only oversight. Sign out before switching r
 
 The startup check uses Python for programming. All 80 points come from deterministic checks. Local Qwen3 8B supplies feedback. Only a human reviewer can confirm and release results.
 
+## Repeat the Priority 2 workflow
+
+Use a fresh session. Wait for [all four startup checks](http://127.0.0.1:43100/__demo) to pass, then run this in a second terminal.
+
+```powershell
+npm run demo:workflow
+```
+
+The test signs in as every role, which replaces any other sign-in for those accounts. It uses the complete files for `2026-00002` and the practice files for `2026-00004`. It checks all eight grades against the answer key before confirming and releasing results in the demo. The test expects both accounts to be unused. It leaves `2026-00001` and `2026-00003` available for manual practice.
+
+The reports, assessment sheets, room signs, grade rosters and `scores.json` are in `.tmp_verify/demo/results/`. These local copies remain after shutdown and a later run can replace them. With PyMuPDF installed, run `python -B tests/demo/verify_pdfs.py` to compare the downloaded documents with the released records.
+
+Run `npm run demo:concurrency` while the demo is running to check administrative changes and overlapping requests during AI grading. It reuses the demo's Ollama process and starts its own worker and two temporary databases. It discards that copy when the check finishes.
+
+See the [Priority 2 verification report](../reports/PRIORITY_2_WORKFLOW.md) for the checked scores, release restrictions and limits of these tests.
+
 ## Stop or start over
 
 In a second terminal at the repository root, run the following command. You can also press Ctrl+C in the launcher terminal.
