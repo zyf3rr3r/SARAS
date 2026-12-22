@@ -11,7 +11,7 @@ import {
   sessionApi,
   adminApi,
   StudentResultSummary,
-  StudentCompetencyResult,
+  Submission,
   StudentRoomAssignment,
 } from "@/api/services";
 import { setAssessmentSessionToken } from "@/api/client";
@@ -44,22 +44,6 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
-
-interface DomainCardInfo {
-  key: string;
-  name: string;
-  badge: string;
-  desc: string;
-  accept: string;
-  statusInfo: {
-    status: string;
-    label: string;
-  };
-  sub: any | null;
-  score: number | null;
-  maxScore: number | null;
-  isReleased: boolean;
-}
 
 const CORE_DOMAINS = [
   {
@@ -99,58 +83,69 @@ const CORE_DOMAINS = [
   },
 ];
 
-function getDomainStatusInfo(
-  sub: any,
-  compResult?: StudentCompetencyResult,
-  isReleased: boolean = false
+function getDomainStatusInfo(sub: Submission | undefined, isReleased: boolean) {
+  if (!sub) {
+    return { status: "pending", label: "Pending" };
+  }
+
+  if (isReleased) {
+    return { status: "confirmed", label: "Released" };
+  }
+
+  switch (sub.status.toLowerCase()) {
+    case "queued":
+      return { status: "queued", label: "Queued" };
+    case "grading_failed":
+      return { status: "failed", label: "Grading issue" };
+    case "flagged":
+      return { status: "flagged", label: "Needs review" };
+    case "graded":
+    case "confirmed":
+      return { status: "graded", label: "Awaiting Release" };
+    case "faculty_review":
+    case "proctor_review":
+    case "reviewing":
+    case "ai_grading":
+    case "checking":
+    case "checked":
+    case "processing":
+    case "provisional":
+      return { status: "reviewing", label: "In Review" };
+    case "in_progress":
+      return { status: "active", label: "In Progress" };
+    default:
+      return { status: "submitted", label: "Submitted" };
+  }
+}
+
+export function getDashboardCards(
+  submissions: Submission[],
+  summary: Pick<
+    StudentResultSummary,
+    "exam_id" | "student_id" | "is_released" | "required_competencies" | "competencies"
+  > | null
 ) {
-  if (!sub && (!compResult || compResult.status === "pending")) {
+  if (!summary) return [];
+  const required = new Set(summary.required_competencies);
+  return CORE_DOMAINS.filter(domain => required.has(domain.key)).map(domain => {
+    const result = summary.competencies.find(c => c.key === domain.key);
+    const sub = submissions.find(
+      s =>
+        Number(s.exam_id) === Number(summary.exam_id) &&
+        Number(s.student_id) === Number(summary.student_id) &&
+        s.skill_area === domain.key &&
+        s.files?.length
+    );
+    const isReleased = Boolean(sub && summary.is_released && result?.is_released);
     return {
-      status: "pending",
-      label: "Pending",
+      ...domain,
+      sub,
+      isReleased,
+      score: isReleased ? result?.score ?? null : null,
+      maxScore: result?.max_score && result.max_score > 0 ? result.max_score : null,
+      statusInfo: getDomainStatusInfo(sub, isReleased),
     };
-  }
-
-  if (isReleased && compResult && compResult.score !== null) {
-    return {
-      status: "confirmed",
-      label: "Released",
-    };
-  }
-
-  const s = (sub?.status || compResult?.status || "submitted").toLowerCase();
-  if (s === "graded" || s === "confirmed") {
-    return {
-      status: "graded",
-      label: isReleased ? "Evaluated" : "Awaiting Release",
-    };
-  }
-  if (
-    [
-      "faculty_review",
-      "reviewing",
-      "ai_grading",
-      "checking",
-      "processing",
-      "provisional",
-    ].includes(s)
-  ) {
-    return {
-      status: "reviewing",
-      label: "In Review",
-    };
-  }
-  if (s === "in_progress") {
-    return {
-      status: "active",
-      label: "In Progress",
-    };
-  }
-
-  return {
-    status: "submitted",
-    label: "Submitted",
-  };
+  });
 }
 
 export default function StudentDashboard() {
@@ -159,7 +154,7 @@ export default function StudentDashboard() {
   const currentLoad = useRef(0);
   const [, setLocation] = useLocation();
 
-  const [submissions, setSubmissions] = useState<any[]>([]);
+  const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [activeExam, setActiveExam] = useState<any>(null);
   const [summary, setSummary] = useState<StudentResultSummary | null>(null);
   const [roomAssignment, setRoomAssignment] =
@@ -195,18 +190,15 @@ export default function StudentDashboard() {
         ]);
         if (load !== currentLoad.current) return;
 
-        let subList: any[] = [];
-        if (subRes.status === "fulfilled") {
-          const rawSubs = subRes.value?.data;
-          subList = Array.isArray(rawSubs)
-            ? rawSubs
-            : rawSubs && Array.isArray((rawSubs as any).data)
-              ? (rawSubs as any).data
-              : [];
-        } else {
+        const rawSubs = subRes.status === "fulfilled" ? subRes.value.data : null;
+        const subList = Array.isArray(rawSubs) ? rawSubs : (rawSubs as { data?: Submission[] } | null)?.data;
+        if (!Array.isArray(subList)) {
           setLoadError(
             "Your submission records are temporarily unavailable. Refresh the page or check with your proctor."
           );
+          setActiveExam(null);
+          setSummary(null);
+          return;
         }
 
         let exactExam: any = null;
@@ -239,14 +231,6 @@ export default function StudentDashboard() {
           );
         }
         setActiveExam(exactExam);
-        setSubmissions(
-          exactExam
-            ? subList.filter(
-                submission =>
-                  Number(submission.exam_id) === Number(exactExam.id)
-              )
-            : []
-        );
 
         if (studentId && cycleId && exactExam) {
           try {
@@ -256,10 +240,14 @@ export default function StudentDashboard() {
               exactExam.id
             );
             if (load !== currentLoad.current) return;
+            setSubmissions(subList);
             setSummary(data);
           } catch {
             if (load !== currentLoad.current) return;
+            setLoadError("Your competency statuses could not be loaded. Try refreshing the dashboard.");
+            setActiveExam(null);
             setSummary(null);
+            return;
           }
         } else {
           setSummary(null);
@@ -364,36 +352,10 @@ export default function StudentDashboard() {
     }
   };
 
-  const domainCards: DomainCardInfo[] = useMemo(() => {
-    const isReleased = Boolean(summary?.is_released);
-    const comps = summary?.competencies || [];
-    const required = new Set(summary?.required_competencies || []);
-
-    return CORE_DOMAINS.filter(domain => required.has(domain.key)).map(
-      domain => {
-        const sub = submissions.find(s => s?.skill_area === domain.key);
-        const compResult = comps.find(c => c.key === domain.key);
-
-        const score =
-          isReleased && compResult && compResult.score !== null
-            ? compResult.score
-            : null;
-        const statusInfo = getDomainStatusInfo(sub, compResult, isReleased);
-
-        return {
-          ...domain,
-          sub,
-          score,
-          maxScore:
-            compResult?.max_score && compResult.max_score > 0
-              ? compResult.max_score
-              : null,
-          statusInfo,
-          isReleased,
-        };
-      }
-    );
-  }, [submissions, summary]);
+  const domainCards = useMemo(
+    () => getDashboardCards(submissions, summary),
+    [submissions, summary]
+  );
 
   const submittedCount = domainCards.filter(d => d.sub != null).length;
   const isResultsReleased = Boolean(summary?.is_released);
@@ -409,10 +371,12 @@ export default function StudentDashboard() {
       };
     }
     if (requiredCount > 0 && submittedCount === requiredCount) {
-      return {
-        status: "faculty_review",
-        label: "In Proctor Review",
-      };
+      if (summary?.is_complete) {
+        return { status: "graded", label: "Awaiting Release" };
+      }
+      return domainCards.every(d => d.statusInfo.status === "reviewing")
+        ? { status: "faculty_review", label: "In Proctor Review" }
+        : { status: "submitted", label: "All files submitted" };
     }
     if (submittedCount > 0) {
       return {
@@ -424,7 +388,7 @@ export default function StudentDashboard() {
       status: "pending",
       label: "Not Started",
     };
-  }, [isResultsReleased, requiredCount, submittedCount]);
+  }, [isResultsReleased, summary, domainCards, requiredCount, submittedCount]);
 
   if (loading) {
     return (
@@ -535,7 +499,9 @@ export default function StudentDashboard() {
                   {isResultsReleased
                     ? "Your assessment results are ready"
                     : requiredCount > 0 && submittedCount === requiredCount
-                      ? "Your outputs are with the proctor"
+                      ? summary?.is_complete
+                        ? "Your scores are awaiting release"
+                        : "You’ve submitted all required files"
                       : submittedCount > 0
                         ? "Continue your practical assessment"
                         : "Start your practical assessment"}
@@ -544,7 +510,7 @@ export default function StudentDashboard() {
                   {isResultsReleased
                     ? "Review the verified competency breakdown or download your official result report."
                     : requiredCount > 0 && submittedCount === requiredCount
-                      ? "All required files are submitted. You can still review each submission while evaluation is in progress."
+                      ? "You can track each submission while you wait for your results."
                       : `Complete the required outputs for ${activeExam.name || "your assigned exam"}, then upload each file for evaluation.`}
                 </p>
 
@@ -731,7 +697,7 @@ export default function StudentDashboard() {
             )}
           </div>
 
-          {domainCards.length > 0 ? (
+          {loadError ? null : domainCards.length > 0 ? (
             <div className="mt-4 overflow-hidden rounded-xl border border-[#D9DEE8] bg-white">
               <div className="hidden grid-cols-[minmax(230px,1.15fr)_minmax(180px,1fr)_minmax(125px,0.55fr)_auto] gap-4 border-b border-[#D9DEE8] bg-[#F8FAFC] px-5 py-3 text-xs font-bold text-[#475569] md:grid">
                 <span>Competency</span>
