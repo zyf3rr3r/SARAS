@@ -9,7 +9,6 @@
         .wrapper { max-width: 560px; margin: 40px auto; background: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 2px 12px rgba(0,0,0,0.08); }
         .header { background: #1E3576; padding: 32px 40px; text-align: center; }
         .header h1 { color: #ffffff; font-size: 28px; font-weight: 800; margin: 0; letter-spacing: -0.5px; }
-        .header h1 span { color: #F5D000; }
         .header p { color: rgba(255,255,255,0.7); font-size: 13px; margin: 6px 0 0; }
         .body { padding: 36px 40px; }
         .body p { color: #444; font-size: 15px; line-height: 1.6; margin: 0 0 16px; }
@@ -23,7 +22,7 @@
 <body>
     <div class="wrapper">
         <div class="header">
-            <h1>SARAS<span>.</span></h1>
+            @include('emails.partials.saras-logo')
             <p>Saint Michael College of Caraga · CCIS</p>
         </div>
         <div class="body">

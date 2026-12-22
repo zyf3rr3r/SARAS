@@ -127,21 +127,22 @@ export default function SchoolYearSelector({ className = "", variant = "header" 
   // Header compact variant
   return (
     <>
-      <div className={`relative inline-block ${className}`}>
+      <div className={`relative inline-block min-w-0 ${className}`}>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
               disabled={isLoading}
               aria-label="Select Revalida School Year"
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-[#E4E7EE] bg-white px-3 py-1.5 text-xs font-bold text-[#1D2433] shadow-2xs hover:bg-[#F8FAFC] hover:border-[#2A4AA8]/40 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8] cursor-pointer"
+              title={selectedCycle?.school_year_label}
+              className="inline-flex min-h-[44px] max-w-full items-center gap-1.5 rounded-xl border border-[#E4E7EE] bg-white px-2 py-1.5 text-xs font-bold text-[#1D2433] shadow-2xs hover:bg-[#F8FAFC] hover:border-[#2A4AA8]/40 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8] cursor-pointer sm:gap-2 sm:px-3"
             >
               <Calendar size={14} className="text-[#2A4AA8] shrink-0" />
-              <span className="truncate max-w-[120px] sm:max-w-none">
+              <span className="max-w-[110px] truncate max-[370px]:sr-only xl:max-w-none">
                 {selectedCycle?.school_year_label ?? "SY 2026-2027"}
               </span>
               {selectedCycle?.is_active && (
-                <span className="hidden sm:inline-block rounded bg-[#BFF5D9] px-1.5 py-0.5 text-[10px] font-bold text-[#0A6B0A]">
+                <span className="hidden lg:inline-block rounded bg-[#BFF5D9] px-1.5 py-0.5 text-[10px] font-bold text-[#0A6B0A]">
                   Active
                 </span>
               )}

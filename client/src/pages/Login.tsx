@@ -1,4 +1,5 @@
-import { SARAS_MARK } from "@/lib/constants";
+import SarasLogo from "@/components/saras/SarasLogo";
+import { SARAS_TITLE } from "@/lib/constants";
 import SkillIcon from "@/components/saras/SkillIcon";
 import { useState } from "react";
 import { useLocation } from "wouter";
@@ -25,19 +26,12 @@ export default function Login() {
       <div className="relative hidden flex-1 flex-col justify-between overflow-hidden bg-[#1E3576] p-12 text-white lg:flex">
         <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full bg-[#2A4AA8]/40" />
         <div className="absolute -bottom-32 -left-16 h-80 w-80 rounded-full bg-[#F5D000]/10" />
-        <div className="relative flex items-center gap-4">
-          <img src={SARAS_MARK} alt="SARAS Brand Mark" className="h-14 w-14 object-contain" />
-          <div>
-            <div className="text-base font-bold text-white tracking-wide">SARAS</div>
-            <div className="text-xs text-white/70">Skill-Based Automated Revalida Assessment System for Practical IT Competency Evaluation</div>
-          </div>
-        </div>
-        <div className="relative">
+        <div className="relative my-auto">
           <h1 className="text-5xl font-extrabold tracking-tight">
-            SARAS<span className="text-[#F5D000]">.</span>
+            <SarasLogo variant="wordmark" theme="light" size={88} />
           </h1>
           <p className="mt-3 max-w-md text-lg font-medium text-white/85">
-            Skill-Based Automated Revalida Assessment System for Practical IT Competency Evaluation
+            {SARAS_TITLE}
           </p>
           <p className="mt-2 max-w-md text-sm leading-relaxed text-white/60">
             Practical IT competency evaluation where faculty confirm every score.
@@ -62,7 +56,7 @@ export default function Login() {
       <div className="flex flex-1 items-center justify-center bg-white px-6">
         <div className="w-full max-w-md">
           <div className="mb-8 lg:hidden">
-            <img src={SARAS_MARK} alt="SARAS Brand Mark" className="mx-auto h-16 w-16 object-contain" />
+            <SarasLogo size={64} alt="" className="mx-auto flex w-fit" />
           </div>
           <div className="mb-1 h-1 w-12 rounded-full bg-[#F5D000]" />
           <h2 className="text-3xl font-semibold text-[#1E3576]">Sign in to SARAS</h2>

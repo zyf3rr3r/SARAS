@@ -1,5 +1,6 @@
 /** 2-step student registration: Step 1 = Student ID lookup, Step 2 = set password */
-import { SARAS_MARK } from "@/lib/constants";
+import SarasLogo from "@/components/saras/SarasLogo";
+import { SARAS_TITLE } from "@/lib/constants";
 import { authApi } from "@/api/services";
 import { useState } from "react";
 import { Link, useLocation } from "wouter";
@@ -67,16 +68,9 @@ export default function Register() {
     <div className="flex min-h-screen bg-[#F6F7FB]">
       {/* Left panel */}
       <div className="hidden lg:flex lg:w-1/2 flex-col justify-between bg-[#1E3576] p-12 text-white">
-        <div className="flex items-center gap-3">
-          <img src={SARAS_MARK} alt="SARAS" className="h-12 w-12 object-contain" />
-          <div>
-            <div className="text-sm font-semibold">SARAS Assessment Portal</div>
-            <div className="text-xs text-white/60">Skill-Based Automated Revalida System</div>
-          </div>
-        </div>
-        <div>
-          <h1 className="text-5xl font-black tracking-tight">SARAS<span className="text-[#F5D000]">.</span></h1>
-          <p className="mt-2 text-lg font-medium text-white/80">Skill-Based Automated Revalida Assessment System for Practical IT Competency Evaluation</p>
+        <div className="my-auto">
+          <h1><SarasLogo variant="wordmark" theme="light" size={88} /></h1>
+          <p className="mt-2 text-lg font-medium text-white/80">{SARAS_TITLE}</p>
           <p className="mt-4 text-sm leading-relaxed text-white/60">Create your account using your official Student ID. Your room assignment and schedule will be pre-filled automatically.</p>
         </div>
         <div className="text-xs text-white/40">Lux Mundi · Sal Terrae · For GOD, For MAN & COUNTRY · Est. 1948</div>
@@ -85,6 +79,7 @@ export default function Register() {
       {/* Right panel */}
       <div className="flex flex-1 flex-col items-center justify-center p-8">
         <div className="w-full max-w-md">
+          <SarasLogo variant="wordmark" size={48} className="mb-8 lg:hidden" />
           {/* Step indicator */}
           <div className="mb-8 flex items-center gap-3">
             <div className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-bold ${step >= 1 ? "bg-[#2A4AA8] text-white" : "bg-[#E4E7EE] text-[#667085]"}`}>

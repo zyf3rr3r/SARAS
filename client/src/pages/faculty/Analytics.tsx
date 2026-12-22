@@ -8,6 +8,7 @@ import SkillIcon from "@/components/saras/SkillIcon";
 import { analyticsApi, examsApi } from "@/api/services";
 import type { Exam, ExamRankingEntry, ApprovedTrendEntry } from "@/api/services";
 import { useAuth } from "@/contexts/AuthContext";
+import { useIsMobile } from "@/hooks/useMobile";
 import { useEffect, useState, useMemo, useRef } from "react";
 import {
   Loader2,
@@ -104,6 +105,7 @@ const SKILL_LABELS: Record<string, string> = {
 };
 
 export default function Analytics() {
+  const isMobile = useIsMobile();
   const { user } = useAuth();
   const isProctor = user?.role === "proctor";
 
@@ -795,16 +797,16 @@ export default function Analytics() {
         )}
 
         {/* Charts Grid */}
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-6 max-sm:overflow-x-clip lg:grid-cols-2">
           {/* Skill Performance Radar */}
           <div className="rounded-2xl border border-[#E4E7EE] bg-white p-6 shadow-xs space-y-4">
             <h3 className="text-sm font-bold text-[#1D2433]">Skill Competency Radar</h3>
-            <div className="h-64 w-full">
+            <div className="h-64 max-sm:-mx-3">
               <ResponsiveContainer width="100%" height="100%">
-                <RadarChart data={skillRadarData}>
+                <RadarChart data={skillRadarData} margin={{ top: 5, right: 84, bottom: 5, left: 84 }}>
                   <PolarGrid stroke="#E4E7EE" />
                   <PolarAngleAxis dataKey="skill" tick={{ fill: "#64748B", fontSize: 12, fontWeight: "600" }} />
-                  <PolarRadiusAxis domain={[0, 100]} tick={{ fill: "#64748B", fontSize: 12 }} />
+                  <PolarRadiusAxis domain={[0, 100]} tickCount={isMobile ? 3 : 5} tick={{ fill: "#64748B", fontSize: 12 }} />
                   <Radar name="Mean Score" dataKey="score" stroke="#2A4AA8" fill="#2A4AA8" fillOpacity={0.25} />
                   <Tooltip />
                 </RadarChart>

@@ -208,6 +208,7 @@
     <!-- Header -->
     <table class="header-table">
         <tr>
+            @include('pdf.partials.saras-logo', ['symbol' => true])
             <td style="text-align: center;">
                 <div class="school-name">Saint Michael College of Caraga</div>
                 <div class="dept-name">{{ $departmentName ?? $exam?->department?->name ?? 'Academic Assessment Department' }}</div>

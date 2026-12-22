@@ -1,4 +1,5 @@
-import { SMCC_LOGO } from "@/lib/constants";
+import SarasLogo from "@/components/saras/SarasLogo";
+import { SARAS_TITLE, SMCC_LOGO } from "@/lib/constants";
 import type { ReactNode } from "react";
 
 interface AuthLayoutProps {
@@ -43,11 +44,11 @@ export default function AuthLayout({
 
         <div className="mt-7 max-w-xl lg:my-auto lg:py-16">
           <div className="mb-5 h-1 w-12 bg-[#F5D000]" aria-hidden="true" />
-          <h1 className="text-[3.25rem] font-extrabold leading-none tracking-[-0.035em] sm:text-[4rem] lg:text-[clamp(4.5rem,7vw,7rem)]">
-            SARAS
+          <h1 className="text-[3.25rem] leading-none sm:text-[4rem] lg:text-[clamp(4.5rem,7vw,7rem)]">
+            <SarasLogo variant="wordmark" theme="light" size={112} className="-ml-[0.16em] flex w-[4em]" />
           </h1>
           <p className="mt-2 max-w-[29rem] text-sm font-medium leading-relaxed text-white/90 sm:text-base lg:mt-5 lg:text-xl lg:leading-snug">
-            Skill-Based Automated Revalida Assessment System
+            {SARAS_TITLE}
           </p>
           {brandTitle && (
             <p

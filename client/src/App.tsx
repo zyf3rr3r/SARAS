@@ -2,6 +2,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
 import MobileTables from "@/components/saras/MobileTables";
+import SarasLogo from "@/components/saras/SarasLogo";
 import { Route, Switch, Redirect, useLocation } from "wouter";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useEffect } from "react";
@@ -40,7 +41,7 @@ const ProtectedRoute: React.FC<{
     return (
       <div role="status" aria-live="polite" className="flex items-center justify-center min-h-screen">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-2 border-blue-600 border-t-transparent mx-auto mb-4" />
+          <SarasLogo size={48} alt="" className="mb-4 motion-safe:animate-pulse" />
           <p className="text-gray-600">Loading SARAS...</p>
         </div>
       </div>

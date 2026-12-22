@@ -181,6 +181,7 @@
     <!-- Header -->
     <table class="header-table">
         <tr>
+            @include('pdf.partials.saras-logo')
             <td class="header-text">
                 <div class="school-name">Saint Michael College of Caraga</div>
                 <div class="dept-name">College of Computing and Information Sciences</div>

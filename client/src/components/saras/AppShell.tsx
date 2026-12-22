@@ -9,7 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { SARAS_LOGO, SARAS_MARK } from "@/lib/constants";
+import SarasLogo from "./SarasLogo";
 import { useAuth } from "@/contexts/AuthContext";
 import { systemApi, type SystemHealthResponse } from "@/api/services";
 import { cn } from "@/lib/utils";
@@ -174,19 +174,10 @@ function SidebarContent({
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
-        <div className="flex items-center gap-3 min-w-0">
-          <img
-            src={SARAS_MARK}
-            alt="SARAS Brand Mark"
-            className="h-10 w-10 shrink-0 object-contain"
-          />
-          <div className="min-w-0">
-            <div className="text-lg font-black tracking-wide text-white leading-none">
-              SARAS<span className="text-[#F5D000]">.</span>
-            </div>
-            <div className="mt-1 text-xs font-medium leading-tight text-white/75">
-              Practical Revalida System
-            </div>
+        <div className="min-w-0">
+          <SarasLogo theme="light" variant="wordmark" size={40} className="-ml-1.5 flex" />
+          <div className="mt-1 text-xs font-medium leading-tight text-white/75">
+            Practical Revalida System
           </div>
         </div>
         {onCollapse && (
@@ -474,6 +465,7 @@ export default function AppShell({
       </a>
       {/* Desktop sidebar */}
       <aside
+        inert={sidebarCollapsed}
         className={cn(
           "fixed inset-y-0 left-0 z-30 hidden w-[260px] flex-col bg-[#1E3576] text-white lg:flex transition-transform duration-200 ease-out",
           sidebarCollapsed ? "-translate-x-full" : "translate-x-0"
@@ -497,13 +489,13 @@ export default function AppShell({
         <SheetContent
           id="mobile-navigation"
           side="left"
-          className="w-[280px] max-w-[85vw] border-r-0 bg-[#1E3576] p-0 text-white [&>button]:hidden"
+          className="w-[280px] max-w-[85vw] border-r-0 bg-[#1E3576] p-0 text-white [&>button:last-child]:hidden"
         >
           <SheetTitle className="sr-only">SARAS Navigation</SheetTitle>
           <button
             onClick={() => setDrawerOpen(false)}
             aria-label="Close navigation menu"
-            className="absolute right-3 top-4 z-10 flex h-11 w-11 items-center justify-center rounded-lg text-white/70 transition-colors hover:bg-white/10 hover:text-white active:scale-95 cursor-pointer"
+            className="absolute right-3 top-6 z-10 flex h-11 w-11 items-center justify-center rounded-lg text-white/70 transition-colors hover:bg-white/10 hover:text-white active:scale-95 cursor-pointer"
           >
             <X size={20} />
           </button>
@@ -554,23 +546,19 @@ export default function AppShell({
                 !sidebarCollapsed && "lg:hidden"
               )}
             >
-              <img
-                src={SARAS_MARK}
-                alt="SARAS"
-                className="h-8 w-8 shrink-0 object-contain"
-              />
-              <span className="font-bold text-[#1E3576] tracking-tight">
-                SARAS
-              </span>
+              <SarasLogo size={32} className="sm:hidden lg:inline-flex" />
+              <SarasLogo variant="wordmark" size={32} className="hidden sm:inline-flex lg:hidden" />
             </div>
           </div>
 
           {title && (
-            <div className="ml-1 hidden truncate text-base font-bold text-[#1D2433] sm:block">
-              {title}
+            <div className="@container ml-1 hidden min-w-0 flex-1 sm:block">
+              <span className="hidden truncate text-base font-bold text-[#1D2433] @[10rem]:block">
+                {title}
+              </span>
             </div>
           )}
-          <div className="ml-auto flex items-center gap-2 sm:gap-3 shrink-0">
+          <div className="ml-auto flex min-w-0 items-center gap-2 sm:gap-3 sm:shrink-0">
             {role !== "student" && systemHealth && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -651,7 +639,7 @@ export default function AppShell({
                     aria-label="Open user profile menu"
                     className="flex min-h-[44px] items-center gap-2.5 rounded-lg p-1 transition-colors hover:bg-[#F8FAFC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8]"
                   >
-                    <div className="hidden text-right sm:block">
+                    <div className="hidden text-right lg:block">
                       <div className="truncate text-xs font-bold text-[#1D2433] max-w-[130px]">
                         {userName}
                       </div>
@@ -679,6 +667,9 @@ export default function AppShell({
                     </div>
                     <div className="truncate text-xs font-normal text-[#667085]">
                       {programSub}
+                    </div>
+                    <div className="text-xs font-medium text-[#667085] lg:hidden">
+                      {ROLE_LABELS[role] ?? "User"}
                     </div>
                   </DropdownMenuLabel>
                   <DropdownMenuSeparator className="bg-[#E4E7EE]" />

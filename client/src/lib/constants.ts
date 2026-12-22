@@ -8,11 +8,17 @@
 /** Path to the SMCC institutional seal, served from /public/images/ */
 export const SMCC_LOGO = "/images/smcc-logo-transparent.png";
 
-/** Official SARAS Full Brandmark & Typography Logo, served from /public/images/ */
-export const SARAS_LOGO = "/images/saras-logo.png";
+export const SARAS_TITLE = "Skill-Based Automated Revalida Assessment System";
 
-/** Official SARAS Emblem Mark (S-ribbon & Assessment Check), served from /public/images/ */
-export const SARAS_MARK = "/images/saras-mark.png";
+const brand = "/images/code-and-cap";
+export const SARAS_ARTWORK = {
+  mark: { light: `${brand}/saras-symbol-light.svg`, dark: `${brand}/saras-symbol-dark.svg`, width: 228, height: 228 },
+  wordmark: { light: `${brand}/saras-wordmark-light.svg`, dark: `${brand}/saras-wordmark-dark.svg`, width: 783, height: 196 },
+  full: { light: `${brand}/saras-full-light.svg`, dark: `${brand}/saras-full-dark.svg`, width: 861, height: 259 },
+  stacked: { light: `${brand}/saras-stacked-light.svg`, dark: `${brand}/saras-stacked-dark.svg`, width: 571, height: 564 },
+} as const;
+export const SARAS_LOGO = SARAS_ARTWORK.full.light;
+export const SARAS_MARK = SARAS_ARTWORK.mark.light;
 
 /** Official SARAS Skill Domain Vector SVGs, served from /public/images/skills/ */
 export const SKILL_ICONS = {

@@ -3,9 +3,7 @@
  * Design spec: ideas.md (SMCC palette, institutional tone, no lorem ipsum).
  */
 
-export const SARAS_LOGO = "/images/saras-logo.png";
-export const SARAS_MARK = "/images/saras-mark.png";
-export const SMCC_LOGO = "/images/saras-mark.png";
+export { SARAS_LOGO, SARAS_MARK, SMCC_LOGO } from "./constants";
 
 export type SkillArea = "Word Processing" | "Spreadsheet" | "Programming" | "Database";
 export type SubmissionStatus =

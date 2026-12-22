@@ -1,5 +1,5 @@
 import { useAuth } from "@/contexts/AuthContext";
-import { SARAS_MARK } from "@/lib/constants";
+import SarasLogo from "@/components/saras/SarasLogo";
 import { ArrowLeft, Home } from "lucide-react";
 import { Link } from "wouter";
 
@@ -16,7 +16,7 @@ export default function NotFound() {
   return (
     <main className="flex min-h-dvh items-center justify-center bg-[#F6F7FB] px-4 py-10 text-[#1D2433]">
       <div className="w-full max-w-xl rounded-2xl border border-[#E4E7EE] bg-white px-6 py-10 shadow-sm sm:px-10">
-        <img src={SARAS_MARK} alt="" className="mb-8 h-12 w-12 object-contain" />
+        <SarasLogo size={48} className="mb-8" />
         <p className="font-mono text-sm font-bold text-[#2A4AA8]">404</p>
         <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Page not found</h1>
         <p className="mt-4 max-w-prose text-sm leading-6 text-[#475467]">
