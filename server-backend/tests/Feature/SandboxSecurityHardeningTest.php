@@ -13,7 +13,7 @@ use App\Services\EvaluationOrchestratorService;
 use App\Services\ProgrammingSandboxService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Process;
-use PDO;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class SandboxSecurityHardeningTest extends TestCase
@@ -144,23 +144,25 @@ PY;
     public function test_database_sandbox_port_binding_localhost_only(): void
     {
         if (!$this->dbSandbox->isAvailable()) {
-            $this->markTestSkipped('MariaDB evaluation container not available');
+            $this->markTestSkipped('MySQL evaluation container not available');
         }
 
-        // Inspect docker container port binding
-        $output = shell_exec('docker inspect saras_eval_mariadb --format "{{json .HostConfig.PortBindings}}"');
-        $bindings = json_decode($output, true);
-
-        $this->assertIsArray($bindings);
-        $this->assertArrayHasKey('3306/tcp', $bindings);
-        $this->assertEquals('127.0.0.1', $bindings['3306/tcp'][0]['HostIp'] ?? '');
-        $this->assertEquals('3307', $bindings['3306/tcp'][0]['HostPort'] ?? '');
+        $inspection = Process::run([
+            'docker', 'container', 'inspect', '--format', '{{json .NetworkSettings.Ports}}',
+            '--', env('SARAS_TEST_MYSQL_CONTAINER', 'saras-mysql-eval'),
+        ]);
+        $this->assertTrue($inspection->successful(), $inspection->errorOutput());
+        $bindings = json_decode($inspection->output(), true, flags: JSON_THROW_ON_ERROR);
+        $this->assertSame('127.0.0.1', config('database.connections.eval_mysql.host'));
+        $this->assertCount(1, $bindings['3306/tcp']);
+        $this->assertSame('127.0.0.1', $bindings['3306/tcp'][0]['HostIp']);
+        $this->assertSame((string) config('database.connections.eval_mysql.port'), $bindings['3306/tcp'][0]['HostPort']);
     }
 
     public function test_database_sandbox_cannot_access_application_database(): void
     {
         if (!$this->dbSandbox->isAvailable()) {
-            $this->markTestSkipped('MariaDB evaluation container not available');
+            $this->markTestSkipped('MySQL evaluation container not available');
         }
 
         // Malicious student SQL attempting to inspect other databases or access users
@@ -192,7 +194,7 @@ SQL;
     public function test_database_sandbox_no_secret_leakage(): void
     {
         if (!$this->dbSandbox->isAvailable()) {
-            $this->markTestSkipped('MariaDB evaluation container not available');
+            $this->markTestSkipped('MySQL evaluation container not available');
         }
 
         $student = User::factory()->create(['role' => 'student']);
@@ -230,14 +232,14 @@ SQL;
         ]);
 
         $syntaxErrSql = "INVALID SQL STATEMENT TRIGGERING ERROR;";
-        $tempSqlFile = tempnam(sys_get_temp_dir(), 'saras_sec_') . '.sql';
-        file_put_contents($tempSqlFile, $syntaxErrSql);
+        $disk = Storage::fake('local');
+        $disk->put('malformed.sql', $syntaxErrSql);
 
         SubmissionFile::create([
             'submission_id' => $submission->id,
             'file_type'     => 'sql',
             'original_name' => 'malformed.sql',
-            'file_path'     => $tempSqlFile,
+            'file_path'     => $disk->path('malformed.sql'),
             'file_size'     => strlen($syntaxErrSql),
             'mime_type'     => 'text/plain',
         ]);
@@ -245,14 +247,15 @@ SQL;
         $orchestrator = app(EvaluationOrchestratorService::class);
         $checks = $orchestrator->runDeterministicChecks($submission);
 
-        @unlink($tempSqlFile);
-
         $this->assertNotEmpty($checks);
-        $detailsJson = json_encode($checks);
+        $detailsJson = json_encode($checks, JSON_THROW_ON_ERROR);
 
-        // Assert that root password, eval password, or sensitive connection parameters are NEVER in student output
+        $password = config('database.connections.eval_mysql.password');
+        $this->assertNotEmpty($password);
+        $this->assertFalse(str_contains($detailsJson, $password), 'Evaluation password exposed in check details.');
         $this->assertStringNotContainsString('saras_eval_root_secret', $detailsJson);
         $this->assertStringNotContainsString('DB_PASSWORD', $detailsJson);
+        $this->assertStringNotContainsString('eval_mysql', $detailsJson);
         $this->assertStringNotContainsString('eval_mariadb', $detailsJson);
     }
 }

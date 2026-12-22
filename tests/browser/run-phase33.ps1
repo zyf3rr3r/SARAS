@@ -1,6 +1,7 @@
 $sarasRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $sarasBackend = Join-Path $sarasRoot 'server-backend'
-$sarasDatabase = Join-Path $sarasBackend ('storage/framework/phase33-browser-' + [guid]::NewGuid().ToString('N') + '.sqlite')
+$sarasStorage = Join-Path $sarasBackend 'storage/framework/testing/phase33-browser'
+$sarasDatabase = Join-Path $sarasStorage ('phase33-browser-' + [guid]::NewGuid().ToString('N') + '.sqlite')
 $sarasProcesses = @()
 
 foreach ($sarasPort in 43380, 43381, 43382, 43383) {
@@ -10,7 +11,13 @@ foreach ($sarasPort in 43380, 43381, 43382, 43383) {
 }
 
 try {
-    New-Item -ItemType File -Path $sarasDatabase | Out-Null
+    foreach ($directory in 'logs', 'framework/views', 'framework/cache/data', 'framework/sessions', 'app/private') {
+        New-Item -ItemType Directory -Path (Join-Path $sarasStorage $directory) -Force -ErrorAction Stop | Out-Null
+    }
+    New-Item -ItemType File -Path $sarasDatabase -ErrorAction Stop | Out-Null
+    $env:LARAVEL_STORAGE_PATH = $sarasStorage
+    $env:APP_KEY = php -r "echo 'base64:'.base64_encode(random_bytes(32));"
+    $env:BROADCAST_CONNECTION = 'log'
     $env:APP_ENV = 'testing'
     $env:APP_DEBUG = 'false'
     $env:DB_CONNECTION = 'sqlite'
@@ -35,9 +42,9 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     foreach ($sarasPort in 43381, 43383) {
-        $sarasProcesses += Start-Process -FilePath (Get-Command php).Source -ArgumentList "-S 127.0.0.1:$sarasPort -t public public/index.php" -WorkingDirectory $sarasBackend -RedirectStandardError (Join-Path $sarasBackend "storage/logs/phase33-browser-php-$sarasPort.log") -PassThru -WindowStyle Hidden
+        $sarasProcesses += Start-Process -FilePath (Get-Command php).Source -ArgumentList "-d variables_order=EGPCS -S 127.0.0.1:$sarasPort -t public public/index.php" -WorkingDirectory $sarasBackend -RedirectStandardError (Join-Path $sarasStorage "logs/php-$sarasPort.log") -PassThru -WindowStyle Hidden
     }
-    $sarasProcesses += Start-Process -FilePath (Get-Command node).Source -ArgumentList 'node_modules/vite/bin/vite.js --host 127.0.0.1 --port 43380 --strictPort' -WorkingDirectory $sarasRoot -RedirectStandardOutput (Join-Path $sarasBackend 'storage/logs/phase33-browser-vite.log') -PassThru -WindowStyle Hidden
+    $sarasProcesses += Start-Process -FilePath (Get-Command node).Source -ArgumentList 'node_modules/vite/bin/vite.js --host 127.0.0.1 --port 43380 --strictPort' -WorkingDirectory $sarasRoot -RedirectStandardOutput (Join-Path $sarasStorage 'logs/vite.log') -PassThru -WindowStyle Hidden
     Start-Sleep -Seconds 4
     & node --test (Join-Path $PSScriptRoot 'phase33-e2e.mjs')
     exit $LASTEXITCODE

@@ -21,6 +21,7 @@ nginx/ssl/*.crt
 .docx_qa
 .manus-logs
 .pnpm-store
+.tmp_verify
 anti-slop
 
 # Dependencies & build outputs
@@ -39,6 +40,7 @@ server-backend/storage/logs/*
 server-backend/storage/app/private/*
 server-backend/storage/framework/cache/*
 server-backend/storage/framework/sessions/*
+server-backend/storage/framework/testing/*
 server-backend/storage/framework/views/*
 *.sqlite
 *.sqlite3

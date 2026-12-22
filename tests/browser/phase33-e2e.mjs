@@ -233,9 +233,14 @@ test("two independently authorized evaluators competing on same review revision 
   const proctorToken = await apiLogin(primary, "proctor@phase33.example.test");
   const deanToken = await apiLogin(secondary, "dean@phase33.example.test");
 
-  const review = await (await fetch(new URL(`/api/proctor/submissions/${fixture.race_submission}/review`, primary), {
-    headers: { Accept: "application/json", Authorization: `Bearer ${proctorToken}` },
-  })).json();
+  const readReview = async () => {
+    const res = await fetch(new URL(`/api/proctor/submissions/${fixture.race_submission}/review`, primary), {
+      headers: { Accept: "application/json", Authorization: `Bearer ${proctorToken}` },
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  const review = await readReview();
   const rev = review.review_revision;
   const critId = review.criterion_scores[0].criterion_id;
 
@@ -254,4 +259,10 @@ test("two independently authorized evaluators competing on same review revision 
     confirm(secondary, deanToken, 6, "Dean concurrent confirmation"),
   ]);
   assert.deepEqual([r1.status, r2.status].sort((a, b) => a - b), [200, 409]);
+  const accepted = await (r1.ok ? r1 : r2).json();
+  const saved = await readReview();
+  assert.notEqual(saved.review_revision, rev);
+  assert.equal(saved.review_revision, accepted.review_revision);
+  assert.equal(Number(saved.final_score.final_score), r1.ok ? 8 : 6);
+  assert.equal(saved.final_score.reviewed_by, accepted.final_score.reviewed_by);
 });

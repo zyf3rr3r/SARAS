@@ -4,11 +4,13 @@ SARAS is a web platform built for Saint Michael College of Caraga (SMCC) to stan
 
 ## Architecture
 
-- Frontend: React 18, Vite, TypeScript, Tailwind CSS, and shadcn/ui (`client/`)
-- Backend: Laravel 11 (PHP 8.3/8.4), MySQL 8 (in-memory SQLite for isolated tests), and Redis (`server-backend/`)
-- Authentication and Authorization: JWT sessions with server-verified token checks and role-scoped access control (Student, Proctor/Faculty, Program Chair, Dean, EDP, Admin)
-- Deterministic Evaluation: Python file parsers (`python-docx`, `openpyxl`) for DOCX and XLSX submissions, isolated SQL checks, and Judge0 sandbox execution for Python, Java, and C
-- AI Engine: Local Ollama inference targeting Qwen3 8B (`Q4_K_M`), kept fail-closed by default unless explicitly enabled for isolated synthetic testing
+| Component | Implementation |
+| --- | --- |
+| Frontend (`client/`) | React 19, Vite, TypeScript, Tailwind CSS and shadcn/ui |
+| Backend (`server-backend/`) | Laravel 11 on PHP 8.3/8.4, MySQL 8 and Redis. Local regression tests use in-memory SQLite. |
+| Access control | Laravel verifies JWT sessions and limits actions by role and assignment. |
+| Deterministic evaluation | Python parses DOCX with `python-docx` and XLSX with ZIP and XML. SQL runs in a separate MySQL service. Judge0 handles Python, Java and C. |
+| AI evaluation | Local Ollama uses Qwen3 8B (`Q4_K_M`). Live inference and sandbox execution default to off. |
 
 ## Core Capabilities
 
@@ -22,7 +24,7 @@ SARAS is a web platform built for Saint Michael College of Caraga (SMCC) to stan
 
 ## Development Status
 
-SARAS is in active development under **Phase 3.3 (Isolated Development Integration)**.
+**Phase 3.3 closed on December 19, 2026** at commit `50bd31a`. The team verified all four competencies with synthetic submissions through faculty confirmation and PDF release. [Institutional approval and research requirements](docs/requirements/INSTITUTIONAL_DECISIONS.md) still apply before operational use.
 
 | Phase | Status | Summary |
 | --- | --- | --- |
@@ -30,51 +32,35 @@ SARAS is in active development under **Phase 3.3 (Isolated Development Integrati
 | Phase 2 | Completed | Scope controls, Qwen3 8B configuration, oversight audit scoping, and synchronized architecture diagrams |
 | Phase 3.0 - 3.1 | Completed | Docker build exclusions, removal of unsafe host execution fallbacks, authentication and confidentiality hardening, and granular permissions |
 | Phase 3.2 & 3.2A | Accepted (partial verification) | Active session enforcement, bounded uploads, four-competency scope, immutable approved rubric versions, stale revision rejection, release protections, and restored traceability/security registers |
-| Phase 3.3 | In progress | Isolated integration and verification for Docker services, MySQL 8, Redis workers, Judge0, deterministic parsers, and local Qwen3 8B |
+| Phase 3.3 | Completed for isolated development | Verified MySQL 8, Redis workers, Judge0, document parsers, local Qwen3 8B on CPU, and browser workflows |
 
-For detailed verification runs, open obligations, and security tracking, see:
-- [Development phase status](docs/development/PHASE_STATUS.md)
-- [Verification matrix](docs/development/VERIFICATION_MATRIX.md)
-- [Requirements traceability](docs/requirements/TRACEABILITY_MATRIX.md)
-- [Security findings register](docs/security/SECURITY_FINDINGS.md)
+The [phase history](docs/development/PHASE_STATUS.md) lists checkpoints. The [requirements matrix](docs/requirements/TRACEABILITY_MATRIX.md) and [security register](docs/security/SECURITY_FINDINGS.md) track remaining work.
 
-## Local Setup (Docker)
+## Run SARAS locally
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/zyf3rr3r/SARAS-PROTOYPE.git
-   cd SARAS-PROTOYPE
-   ```
+Clone [SARAS](https://github.com/zyf3rr3r/SARAS-PROTOYPE) or open your existing checkout. For a frontend preview, use Node.js 22.12+ and pnpm 10.4.1. Run these commands from the repository root.
 
-2. Create local environment files from the examples:
-   ```bash
-   cp server-backend/.env.example server-backend/.env
-   cp client/.env.example client/.env
-   ```
+```sh
+pnpm install --frozen-lockfile
+pnpm exec vite --host 127.0.0.1
+```
 
-3. Start the container stack:
-   ```bash
-   docker-compose up -d
-   ```
+Open the URL Vite prints, normally [http://127.0.0.1:3000](http://127.0.0.1:3000). Sign-in requires the Laravel API. If you already have a configured development database, [start Laravel and Vite locally](docs/guides/RUNNING_ONLY_PROTOTYPE.md). By default, Vite forwards `/api` to port `8000`.
 
-4. Generate keys and run database migrations inside the backend container:
-   ```bash
-   docker-compose exec backend php artisan key:generate
-   docker-compose exec backend php artisan jwt:secret
-   docker-compose exec backend php artisan migrate
-   ```
+For the [Docker setup](docs/guides/RUN_SARAS.md#docker-setup), put `APP_KEY` and `JWT_SECRET` in the repository root `.env` before starting the services. Use [http://localhost](http://localhost) for the application and [http://localhost/api/health](http://localhost/api/health) for the API check. Migrations create the schema. The sample accounts belong to isolated tests only.
 
-5. Access the application:
-   - Frontend: `http://localhost` (or port `3000` in Vite dev mode)
-   - API: `http://localhost/api`
+## Run local checks
 
-Note: `SarasSeeder` is restricted to `APP_ENV=testing` on an empty isolated database and only creates synthetic fixtures. Do not use development or test fixtures in production environments.
+With frontend dependencies installed and Python 3 available, run these from the repository root.
 
-## Running Tests
+```sh
+npm run check
+npm test
+npm run build
+python -B -m unittest discover -s server-backend/scripts/parsers -p "test_*.py" -v
+```
 
-- Backend (Laravel / PHPUnit): run PHPUnit from `server-backend/` against an isolated SQLite or disposable MySQL/MariaDB test schema.
-- Frontend (Vitest): run `npm test` (or `npx vitest run`) from the repository root.
-- Python parsers: run `python -m unittest discover -s server-backend/scripts/parsers -p test_parse_xlsx.py -v`.
+Follow the [Laravel and browser test guide](docs/guides/RUN_SARAS.md#isolated-tests) for in-memory SQLite, DOCX coverage and the Windows Edge workflows. The [verification matrix](docs/development/VERIFICATION_MATRIX.md) separates local checks from the live service tests.
 
 ## License
 

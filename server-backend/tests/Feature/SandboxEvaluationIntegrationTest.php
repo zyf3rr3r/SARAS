@@ -12,6 +12,8 @@ use App\Services\DatabaseSandboxService;
 use App\Services\EvaluationOrchestratorService;
 use App\Services\ProgrammingSandboxService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Process;
 use Tests\TestCase;
 
 class SandboxEvaluationIntegrationTest extends TestCase
@@ -43,7 +45,7 @@ class SandboxEvaluationIntegrationTest extends TestCase
     {
         $dbSandbox = app(DatabaseSandboxService::class);
         if (!$dbSandbox->isAvailable()) {
-            $this->markTestSkipped('MariaDB evaluation container not available');
+            $this->markTestSkipped('MySQL evaluation container not available');
         }
 
         $rubric = Rubric::create([
@@ -134,7 +136,7 @@ class SandboxEvaluationIntegrationTest extends TestCase
     {
         $dbSandbox = app(DatabaseSandboxService::class);
         if (!$dbSandbox->isAvailable()) {
-            $this->markTestSkipped('MariaDB evaluation container not available');
+            $this->markTestSkipped('MySQL evaluation container not available');
         }
 
         $rubric = Rubric::create([
@@ -630,12 +632,14 @@ class SandboxEvaluationIntegrationTest extends TestCase
             ["name" => "loop", "values" => [2, 4], "expected" => 2],
         ];
 
-        $res = $progSandbox->runTestSuite('python', $infiniteLoopPy, $testCases, ['timeout_seconds' => 3]);
+        $res = $progSandbox->runTestSuite('python', $infiniteLoopPy, $testCases, ['timeout' => 3]);
         $this->assertFalse($res['sandbox_offline'] ?? false);
         $this->assertEquals(0, $res['passed_tests']);
         $this->assertEquals(1, $res['total_tests']);
-        // Check that timeout error was caught
         $this->assertStringContainsString('timeout', strtolower($res['tests'][0]['error'] ?? ''));
+        $running = Process::run(['docker', 'ps', '--quiet', '--filter', 'name=^/saras-runner-' . getmypid() . '-']);
+        $this->assertTrue($running->successful(), $running->errorOutput());
+        $this->assertSame('', trim($running->output()), 'A sandbox container survived the timeout.');
     }
 
     public function test_programming_sandbox_network_isolation(): void
@@ -669,7 +673,7 @@ PY;
     {
         $dbSandbox = app(DatabaseSandboxService::class);
         if (!$dbSandbox->isAvailable()) {
-            $this->markTestSkipped('MariaDB evaluation container not available');
+            $this->markTestSkipped('MySQL evaluation container not available');
         }
 
         $sqlPath = base_path('tests/Fixtures/Evaluation/SARAS_SQL_Test01_Correct.sql');
@@ -702,11 +706,10 @@ PY;
         $this->assertTrue($res['projection_ok']);
         $this->assertTrue($res['query_ok']);
 
-        // Confirm database was cleaned up
-        $evalDb = $res['database'] ?? '';
-        $this->assertNotEmpty($evalDb);
-        $conn = new \PDO("mysql:host=127.0.0.1;port=3307", "root", "saras_eval_root_secret");
-        $stmt = $conn->query("SHOW DATABASES LIKE '{$evalDb}'");
-        $this->assertEmpty($stmt->fetchAll(\PDO::FETCH_ASSOC));
+        $this->assertNotEmpty($res['database']);
+        $this->assertNotEmpty($res['user']);
+        $evaluation = DB::connection('eval_mysql');
+        $this->assertFalse($evaluation->table('information_schema.schemata')->where('schema_name', $res['database'])->exists());
+        $this->assertFalse($evaluation->table('mysql.user')->where('user', $res['user'])->exists());
     }
 }

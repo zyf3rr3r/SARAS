@@ -49,6 +49,9 @@ pids
 coverage/
 *.lcov
 
+# Python parser bytecode
+__pycache__/
+
 # nyc test coverage
 .nyc_output
 

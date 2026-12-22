@@ -4,6 +4,7 @@ namespace App\Services;
 
 use Exception;
 use Illuminate\Support\Facades\Log;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 use Throwable;
 
@@ -145,7 +146,6 @@ class ProgrammingSandboxService
         };
 
         $dockerArgs = [
-            'run', '--rm',
             '--network', 'none',
             '--read-only',
             '--tmpfs', '/tmp:rw,exec,nosuid,size=64m',
@@ -158,10 +158,8 @@ class ProgrammingSandboxService
             'python3', '-c', 'import sys; ' . $script,
         ];
 
-        $process = new Process(array_merge([$this->dockerBinary], $dockerArgs));
-        $process->setTimeout(10);
         try {
-            $process->run();
+            $process = $this->runContainer($dockerArgs, 10);
             $passed = $process->isSuccessful();
             return [
                 'passed'  => $passed,
@@ -244,7 +242,6 @@ PYHARNESS;
         $encodedCases = json_encode($testCases);
 
         $dockerArgs = [
-            'run', '--rm',
             '--network', 'none',
             '--read-only',
             '--cap-drop', 'ALL',
@@ -365,7 +362,6 @@ print(json.dumps({'tests': results}))
 PY;
 
         $dockerArgs = [
-            'run', '--rm',
             '--network', 'none',
             '--read-only',
             '--cap-drop', 'ALL',
@@ -460,7 +456,6 @@ print(json.dumps({'tests': results}))
 PY;
 
         $dockerArgs = [
-            'run', '--rm',
             '--network', 'none',
             '--read-only',
             '--cap-drop', 'ALL',
@@ -476,22 +471,38 @@ PY;
         return $this->executeContainerProcess($dockerArgs, $testCases, (int) ($options['timeout'] ?? 15));
     }
 
-    /**
-     * Run docker command, parse JSON payload from stdout, and return structured outcome.
-     */
-    protected function executeContainerProcess(array $dockerArgs, array $originalCases, int $timeout): array
+    private function runContainer(array $dockerArgs, int $timeout): Process
     {
-        $process = new Process(array_merge([$this->dockerBinary], $dockerArgs));
+        $name = 'saras-runner-' . getmypid() . '-' . bin2hex(random_bytes(16));
+        $process = new Process([$this->dockerBinary, 'run', '--rm', '--name', $name, ...$dockerArgs]);
         $process->setTimeout($timeout);
-
         try {
             $process->run();
         } catch (Throwable $e) {
+            // On Windows, terminating the Docker client can leave the container running.
+            $stop = new Process([$this->dockerBinary, 'container', 'stop', '--timeout', '0', $name]);
+            $stop->setTimeout(10);
+            $stop->run();
+            if (!$stop->isSuccessful() && !str_contains($stop->getErrorOutput(), 'No such container')) {
+                Log::warning('Could not stop sandbox container', ['container' => $name]);
+            }
+            throw $e;
+        }
+
+        return $process;
+    }
+
+    protected function executeContainerProcess(array $dockerArgs, array $originalCases, int $timeout): array
+    {
+        try {
+            $process = $this->runContainer($dockerArgs, $timeout);
+        } catch (Throwable $e) {
+            $error = $e instanceof ProcessTimedOutException ? 'Container timeout' : 'Container execution failed';
             return [
                 'success'         => false,
                 'sandbox_offline' => false,
-                'error'           => 'Container execution timed out or failed: ' . $e->getMessage(),
-                'tests'           => array_map(fn ($c) => array_merge($c, ['actual' => null, 'passed' => false, 'error' => 'Timeout or Container Error']), $originalCases),
+                'error'           => $error,
+                'tests'           => array_map(fn ($c) => array_merge($c, ['actual' => null, 'passed' => false, 'error' => $error]), $originalCases),
                 'total_tests'     => count($originalCases),
                 'passed_tests'    => 0,
             ];

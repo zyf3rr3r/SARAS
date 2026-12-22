@@ -35,7 +35,7 @@ On December 19, 2026, all Phase 3.3 isolated development and synthetic verificat
 - [x] Verify academic validation and release in synthetic Laravel API tests and browser journeys. Verified in `Phase33ProvenanceAndGuardsTest` and Edge 158 (`tests/browser/run-phase33.ps1`, 4/4 passed): full student upload -> pre-release denial -> Proctor review/release -> student released view + `%PDF-` download, independent Program Chair browser session, 2-worker concurrent session start `[201, 409]`, and 2-worker competing two-evaluator edit `[200, 409]`.
 - [x] Close the applicable Phase 3.2 development verification gaps listed below (retaining institutional, hardware, and cross-action items explicitly marked open).
 - [x] Update the standing traceability and security registers with the final Phase 3.3 evidence.
-- [ ] Create a reviewed Phase 3.3 closeout checkpoint after final user review. Commits `40b027f`, `905fd17`, and `22c2738` record earlier Phase 3.3 milestones; remaining Phase 3.3 infrastructure, sandbox, Judge0, Redis, browser E2E, and register updates are ready in the local working tree for the closeout checkpoint commit.
+- [x] Record the Phase 3.3 closeout checkpoint. Commit `50bd31a` on December 19, 2026 includes the infrastructure, evaluation, browser tests and register updates following `40b027f`, `905fd17` and `22c2738`. The [institutional decisions](../requirements/INSTITUTIONAL_DECISIONS.md) still govern activation and further research.
 
 ## Completed Phase 3.3 checks (December 19, 2026)
 
@@ -55,9 +55,44 @@ On December 19, 2026, all Phase 3.3 isolated development and synthetic verificat
 | Python parsers | Python 3.14.0. `py -B -m unittest discover -s server-backend/scripts/parsers -p test_parse_xlsx.py -v`. | 3 | 0 | 0 | Verified |
 | PHP syntax lint & Compose validation | `php -l` across `app`, `config`, `routes`, `database`, `tests` (178 files, 0 failed) and `docker compose config --quiet` (exit 0, zero warnings). | 179 | 0 | 0 | Verified |
 
-The December 10, 2026 Phase 3.2 report records the earlier baseline results below. Phase 3.2A carried that evidence forward. See [Phase 3.2 Report 10](../reports/SARAS_PHASE_3_2_VERIFICATION.md#report-10--test-and-build-results).
+## Local regression checks
+
+On December 22, 2026, a local run against `50bd31a` exposed two failures. The root package lacked the documented `npm test` script. In the two-worker SQLite test, the second score confirmation returned HTTP 500 while inserting a final score. Both workers had read the same revision before SQLite granted a write lock.
+
+The root package now runs Vitest with `npm test`. On SQLite, the scoring transaction reserves the writer before it reads the revision. The MySQL path still uses row locks. The [Phase 3.3 browser test](../../tests/browser/phase33-e2e.mjs) now reads the review again to check the winning score, evaluator and revision. The queue test uses a fake disk, and the browser scripts keep synthetic uploads and logs under `storage/framework/testing/`.
+
+| Local check after fixes | Result |
+| --- | --- |
+| Node 24.11.1, Vitest 2.1.9, `npm test` | 23/23 in five files |
+| `npm run check` and `npm run build` | Both passed. Vite 7.1.9 warned about the 1,738 kB minified JavaScript bundle. |
+| PHP 8.4.19, PHPUnit 11.5.56, [isolated SQLite command](../guides/RUN_SARAS.md#laravel-and-document-parsers) | 162/162, 1,416 assertions. The [separate Docker run](#docker-sandbox-rerun) covers the other 18 tests. |
+| Python 3.14.0, `python -B -m unittest discover -s server-backend/scripts/parsers -p "test_*.py" -v` | 3/3 XLSX tests |
+| Edge 159, temporary SQLite and two PHP workers, `tests/browser/run-phase32.ps1` | 3/3, including concurrent password reset and score changes |
+| Edge 159, temporary SQLite and two PHP workers, `tests/browser/run-phase33.ps1` | 4/4 on each of three consecutive runs, including the synthetic DOCX upload through PDF release. Each pair of competing confirmations returned 200 and 409, and the saved review matched the accepted request. |
+| PHP syntax and Compose configuration | `php -l` passed on 180 tracked files under `app`, `bootstrap`, `config`, `database`, `routes` and `tests`. Docker Compose 5.3.1 passed `docker compose config --quiet`. |
+
+### Docker sandbox rerun
+
+On December 22, 2026, the working tree based on `50bd31a` passed **180 PHPUnit tests with 1,486 assertions** across two runs. Both runs used synthetic fixtures. The December 19 results for the operational MySQL integration suite, Redis, Judge0 and Ollama remain separate.
+
+| Final run | Passed | Failed | Skipped | Assertions |
+| --- | ---: | ---: | ---: | ---: |
+| In-memory SQLite regression after the runner fix | 162 | 0 | 0 | 1,416 |
+| [Docker sandbox script](../../tests/run-sandbox.ps1) | 18 | 0 | 0 | 70 |
+
+Run `pwsh -NoProfile -File tests/run-sandbox.ps1` from the repository root. The [setup guide](../guides/RUN_SARAS.md#docker-sandbox-tests) lists the required images and extensions. This run used PHP 8.4.19, PHPUnit 11.5.56, Docker Engine 29.6.2 on Linux containers, MySQL 8.4.11 and `saras-runner:latest` with Python 3.12.13, OpenJDK 17.0.16 and GCC 13.2.1.
+
+The 11 tests in `SandboxEvaluationIntegrationTest` covered correct and faulty SQL, Python, Java and C submissions, timeouts, network isolation and database cleanup. The seven tests in `SandboxSecurityHardeningTest` covered filesystem, process and memory limits, Docker socket isolation, MySQL port binding, restricted SQL access and error redaction.
+
+The first run passed its original timeout check but left the synthetic loop running after the Docker client exited. The runner now stops the specific container on a client exception. The timeout test uses the supported three-second option and verifies that no runner for that PHPUnit process remains. The SQL tests now inspect the configured container and port, verify removal of both the temporary schema and user, and check for disclosure of the generated password.
+
+Laravel used SQLite `:memory:` for application records. The script confirmed the disposable MySQL hostname at `127.0.0.1:57295` before running the suite. MySQL used a temporary filesystem and a dedicated bridge. Checks before and after the run found zero extra schemas and zero evaluation users. A final Docker check found zero test MySQL containers, test networks or programming runners. Neither run connected to the live SARAS database.
+
+During commit review, the runner rejected a cached Laravel configuration and a shell without native command error handling before creating any containers. A repeat run on `127.0.0.1:64856` passed the same 18 tests and 70 assertions. The totals above count each test once.
 
 ## Completed Phase 3.2 checks
+
+The December 10, 2026 Phase 3.2 report records the earlier baseline results below. Phase 3.2A carried that evidence forward. See [Phase 3.2 Report 10](../reports/SARAS_PHASE_3_2_VERIFICATION.md#report-10--test-and-build-results).
 
 | Check | Environment and command | Passed | Failed | Skipped | Assertions |
 | --- | --- | ---: | ---: | ---: | ---: |

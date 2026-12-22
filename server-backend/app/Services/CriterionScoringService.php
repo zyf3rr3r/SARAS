@@ -64,6 +64,11 @@ class CriterionScoringService
         }
 
         return DB::transaction(function () use ($submission, $request, $evaluatorId, $auditAction, $isUpdate) {
+            if (DB::getDriverName() === 'sqlite') {
+                // SQLite ignores lockForUpdate(). Reserve the writer before reading the revision without changing any rows.
+                DB::statement('UPDATE submissions SET id = id WHERE 0');
+            }
+
             $evaluator = User::whereKey($evaluatorId)->lockForUpdate()->firstOrFail();
             $scopes = $evaluator->accessScopes()->lockForUpdate()->get();
             $assignments = RoomAssignment::where('exam_id', $submission->exam_id)

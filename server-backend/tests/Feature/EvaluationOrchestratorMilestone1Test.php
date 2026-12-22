@@ -314,6 +314,7 @@ class EvaluationOrchestratorMilestone1Test extends TestCase
 
     public function test_start_grading_dispatches_job_to_queue_instead_of_blocking_sync(): void
     {
+        Storage::fake('local');
         Queue::fake();
         $scope = $this->createAssessmentScope('ASYNC-QUEUE', 'word');
         $submission = $this->createSubmissionWithFile($scope, 'word', 'queued.docx');
