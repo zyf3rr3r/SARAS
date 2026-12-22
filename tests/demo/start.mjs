@@ -6,11 +6,9 @@ import { createInterface } from "node:readline";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import express from "express";
-import { build } from "vite";
-import react from "@vitejs/plugin-react";
-import tailwindcss from "@tailwindcss/vite";
+import { buildClient } from "./client.mjs";
 import {
-  backend, digest, environment, host, id, localPort, model, preflight, root, runtime,
+  backend, digest, environment, host, id, localPort, model, preflight, runtime,
   secret, site, stopDatabases, storage, system,
 } from "./environment.mjs";
 import { copySamples, submitSample, uploads } from "./sample.mjs";
@@ -76,27 +74,6 @@ async function waitFor(check, label) {
     await delay(500);
   }
   throw Error(label + " did not start. Check " + runtime);
-}
-
-async function buildClient() {
-  const dir = path.join(storage, "public");
-  await build({
-    configFile: false, root: path.join(root, "client"), envDir: storage, envPrefix: "SARAS_DEMO_PUBLIC_",
-    logLevel: "error",
-    plugins: [react(), tailwindcss(), {
-      name: "demo-offline",
-      transformIndexHtml(html) {
-        return html.replace(/<link\b[^>]*https:\/\/fonts\.[^>]*>/g, "").replace("<title>SARAS", "<title>SARAS Demo");
-      },
-    }],
-    resolve: { alias: {
-      "@": path.join(root, "client/src"), "@shared": path.join(root, "shared"),
-      "@assets": path.join(root, "attached_assets"),
-    } },
-    build: { outDir: dir, emptyOutDir: false },
-  });
-  web.use(express.static(dir));
-  web.get("*", (_req, res) => res.sendFile(path.join(dir, "index.html")));
 }
 
 function installRoutes() {
@@ -171,7 +148,7 @@ async function launch() {
     return true;
   }, "Ollama");
   console.log("Building the demo client and preparing two exams...");
-  await buildClient();
+  await buildClient(web);
   const [code] = await seeded;
   if (code || !output.trim().startsWith("{")) throw Error("Demo seed failed. " + output.slice(-700));
   const exams = JSON.parse(output);

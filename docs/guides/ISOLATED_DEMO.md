@@ -55,6 +55,19 @@ Run `npm run demo:concurrency` while the demo is running to check administrative
 
 See the [Priority 2 verification report](../reports/PRIORITY_2_WORKFLOW.md) for the checked scores, release restrictions and limits of these tests.
 
+## Rehearse without changing the open practice session
+
+Run these from the repository root, one at a time. The first three commands each use new databases and remove them on exit. They use ten sample students, with numbers 1–5 assigned to Exam A and 6–10 to Exam B. The interactive demo keeps its five original accounts.
+
+| Command | What it checks |
+| --- | --- |
+| `npm run demo:load` | Ten students sign in through four loopback PHP servers. Each submits all four files, retries a duplicate and finishes the session. The worker stays off so this measures acceptance into the queue. |
+| `npm run demo:staff` | Edge or Chromium opens six staff logins. Proctor and faculty see their own rosters. API checks cover scope, incomplete results and restricted grading actions. |
+| `npm run demo:journey` | After the interactive demo passes its startup checks, this command borrows its local model. It opens a temporary browser, interrupts one upload, loses one receipt, grades all four files, confirms and releases results, and verifies five PDF responses. The terminal prints the screenshot directory under `.tmp_verify/demo`. |
+| `npm run check:readiness` | Render the Compose configuration with temporary inputs and build the production client and Node bundle in a temporary directory. No service starts. |
+
+The browser scripts look for Edge in the standard Windows install directories, or Chromium or Google Chrome under `/usr/bin` on Linux. Keep the interactive demo running until `demo:journey` finishes. For manual review, use the [acceptance walkthrough](PILOT_ACCEPTANCE.md). See [verification results and limits](../reports/PRIORITY_4_TO_8.md).
+
 ## Check grading accuracy
 
 Run this command from the repository root with Docker Desktop running and the local images listed below. You can leave an existing practice session open. This test starts its own temporary copy and needs no Ollama process.

@@ -42,6 +42,8 @@ Start Docker Desktop and run `npm run demo` from the repository root. Open [SARA
 
 The demo uses two disposable MySQL containers and skips the project's `.env` files. Run `npm run demo:stop` to discard this session.
 
+See the [Priorities 4–8 verification report](docs/reports/PRIORITY_4_TO_8.md) for the ten-student run, score visibility checks and remaining launch blockers. The [acceptance walkthrough](docs/guides/PILOT_ACCEPTANCE.md) covers a student and a faculty reviewer using sample work.
+
 ## Run SARAS locally
 
 Clone [SARAS](https://github.com/zyf3rr3r/SARAS-PROTOYPE) or open your existing checkout. For a frontend preview, use Node.js 22.12+ and pnpm 10.4.1. Run these commands from the repository root.
