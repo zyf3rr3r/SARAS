@@ -1,4 +1,9 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "main": false
+    }
+  },
   "outputDirectory": "dist/public",
   "rewrites": [
     {
