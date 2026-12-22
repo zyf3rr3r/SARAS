@@ -16,8 +16,6 @@ jobs:
 
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 10.4.1
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -37,6 +35,13 @@ jobs:
   backend:
     name: Backend Laravel PHPUnit
     runs-on: ubuntu-latest
+    env:
+      APP_ENV: testing
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ":memory:"
+      DB_URL: "null"
+      EVAL_DB_HOST: 127.0.0.1
+      EVAL_DB_PORT: "1"
     defaults:
       run:
         working-directory: server-backend
@@ -54,11 +59,16 @@ jobs:
       - name: Install Composer dependencies
         run: composer install --no-interaction --prefer-dist
 
-      - name: Prepare Laravel test environment
+      - name: Install the document parser
         run: |
-          cp .env.example .env
-          php artisan key:generate
-          php artisan jwt:secret --force
+          python3 -m venv "$RUNNER_TEMP/saras-parser"
+          "$RUNNER_TEMP/saras-parser/bin/python" -m pip install -r scripts/parsers/requirements.txt
+          echo "SARAS_PARSER_PYTHON=$RUNNER_TEMP/saras-parser/bin/python" >> "$GITHUB_ENV"
 
-      - name: Run PHPUnit test suite
-        run: php artisan test
+      - name: Prepare isolated grading images
+        run: |
+          docker pull mysql:8.4
+          docker build -t saras-runner:latest -f ../docker/runner.Dockerfile ../docker
+
+      - name: Run all PHPUnit tests with in-memory SQLite and disposable MySQL
+        run: pwsh -NoProfile -File ../tests/run-sandbox.ps1 -FullSuite

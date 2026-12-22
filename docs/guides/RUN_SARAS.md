@@ -60,7 +60,7 @@ php vendor/bin/phpunit --colors=never --do-not-cache-result --exclude-filter 'Sa
 Pop-Location
 ```
 
-The filter excludes 18 Docker tests. Run those separately with the script below.
+The filter excludes the two Docker test classes. Run those separately with the script below.
 
 ### Docker sandbox tests
 
@@ -73,7 +73,7 @@ docker pull mysql:8.4
 docker build -t saras-runner:latest -f docker/runner.Dockerfile docker
 ```
 
-Run the two suites without starting the SARAS Compose stack.
+Run the 21 Docker tests without starting the SARAS Compose stack.
 
 ```powershell
 pwsh -NoProfile -File tests/run-sandbox.ps1
@@ -81,7 +81,15 @@ pwsh -NoProfile -File tests/run-sandbox.ps1
 
 The script keeps application records in SQLite memory. It starts a dedicated MySQL container with temporary storage, a fresh password and a random port on `127.0.0.1`. Before PHPUnit runs, the script checks Laravel's database settings and the MySQL hostname. It checks for leftover schemas and evaluation accounts after the tests, then stops the disposable container and removes its network. Each programming fixture runs in a separate container with networking disabled.
 
-Expect 18 tests with no skips. See the [verification report](../development/VERIFICATION_MATRIX.md#docker-sandbox-rerun) for results.
+To run all 215 backend tests in the same isolated environment as [GitHub CI](../../.github/workflows/ci.yml), install the [parser requirements](../../server-backend/scripts/parsers/requirements.txt) in your test Python environment and run the following from the repository root.
+
+```powershell
+$env:SARAS_PARSER_PYTHON = python -c "import docx, sys; print(sys.executable)"
+if ($LASTEXITCODE -ne 0) { throw 'The test Python environment needs python-docx.' }
+pwsh -NoProfile -File tests/run-sandbox.ps1 -FullSuite
+```
+
+Both modes fail on an empty suite or a skipped test. The script generates temporary application and JWT keys. Leave the project's database and environment files unchanged.
 
 ### Windows browser tests
 

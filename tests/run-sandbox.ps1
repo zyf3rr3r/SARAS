@@ -1,4 +1,6 @@
 #Requires -Version 7.3
+param([switch]$FullSuite)
+
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path Variable:PSNativeCommandUseErrorActionPreference)) {
     throw 'This PowerShell session cannot stop on native command failures. Use PowerShell 7.4 or later.'
@@ -40,6 +42,9 @@ try {
     Set-SarasTestVariable QUEUE_CONNECTION sync
     Set-SarasTestVariable LOG_CHANNEL null
     Set-SarasTestVariable LARAVEL_STORAGE_PATH (Join-Path (Get-Location) 'storage/framework/testing/sandbox')
+    foreach ($dir in @('app/private', 'framework/cache/data', 'framework/sessions', 'framework/views', 'framework/testing', 'logs')) {
+        New-Item -ItemType Directory -Force -Path (Join-Path $env:LARAVEL_STORAGE_PATH $dir) | Out-Null
+    }
     Set-SarasTestVariable MYSQL_ROOT_PASSWORD ([Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)))
 
     # Docker Desktop suppresses loopback port publishing on internal networks.
@@ -85,9 +90,12 @@ if ($schemas || $users) exit(1);
 '@
     php -d variables_order=EGPCS -r $check $run
     try {
+        $selection = @()
+        if (-not $FullSuite) {
+            $selection = @('--filter', 'SandboxEvaluationIntegrationTest|SandboxSecurityHardeningTest')
+        }
         php -d variables_order=EGPCS vendor/bin/phpunit --colors=never --do-not-cache-result `
-            --filter 'SandboxEvaluationIntegrationTest|SandboxSecurityHardeningTest' `
-            --fail-on-empty-test-suite --fail-on-skipped --testdox
+            --fail-on-empty-test-suite --fail-on-skipped --testdox @selection
     } finally {
         php -d variables_order=EGPCS -r $check $run
     }
