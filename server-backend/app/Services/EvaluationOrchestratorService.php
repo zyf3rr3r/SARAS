@@ -12,6 +12,7 @@ use App\Models\Rubric;
 use App\Models\RubricCriterion;
 use App\Models\Submission;
 use App\Support\AssessmentScope;
+use App\Support\SpreadsheetFormulaTerms;
 use App\Support\StudentResultVisibility;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +21,7 @@ use Illuminate\Support\Facades\Storage;
 
 class EvaluationOrchestratorService
 {
-    public const PARSER_VERSION = 'saras-orchestrator-1.1';
+    public const PARSER_VERSION = 'saras-orchestrator-1.2';
 
     protected array $lastTelemetry = [];
 
@@ -1479,9 +1480,17 @@ class EvaluationOrchestratorService
         }
 
         $normalize = static function (string $expr): string {
-            $clean = strtoupper(preg_replace('/\s+/', '', ltrim($expr, '=')) ?? '');
-            $clean = str_replace('$', '', $clean);
-            while (str_starts_with($clean, '(') && str_ends_with($clean, ')')) {
+            $clean = strtoupper(trim($expr));
+            if (str_starts_with($clean, '=')) {
+                $clean = trim(substr($clean, 1));
+            }
+            // A space between references can be Excel's intersection operator.
+            if (preg_match('/[A-Z0-9$]\s+[A-Z0-9$]/', $clean)) {
+                return $clean;
+            }
+            $clean = preg_replace('/\s+/', '', $clean);
+            $clean = preg_replace('/\$?([A-Z]+)\$?([1-9][0-9]*)/', '$1$2', $clean);
+            for ($level = 0; $level < 32 && str_starts_with($clean, '(') && str_ends_with($clean, ')'); $level++) {
                 $inner = substr($clean, 1, -1);
                 $depth = 0;
                 $balanced = true;
@@ -1505,6 +1514,9 @@ class EvaluationOrchestratorService
             return $clean;
         };
 
+        if (strlen($actualFormula) > 8192) {
+            return false;
+        }
         $normActual = $normalize($actualFormula);
 
         foreach ($expectedCandidates as $candidate) {
@@ -1513,21 +1525,10 @@ class EvaluationOrchestratorService
                 return true;
             }
 
-            // Commutative binary multiplication: e.g., B2*C2 <=> C2*B2 <=> PRODUCT(B2,C2) <=> PRODUCT(B2:C2)
             if (preg_match('/^([A-Z]+\d+)\*([A-Z]+\d+)$/', $normExpected, $m)) {
-                $lhs = $m[1];
-                $rhs = $m[2];
-                $product = preg_replace('/(?<![A-Z0-9_])\(([A-Z]+\d+)\)/', '$1', $normActual);
-                $equivalents = [
-                    "{$lhs}*{$rhs}",
-                    "{$rhs}*{$lhs}",
-                    "PRODUCT({$lhs},{$rhs})",
-                    "PRODUCT({$rhs},{$lhs})",
-                    "PRODUCT({$lhs}:{$rhs})",
-                    "SUM({$lhs}*{$rhs})",
-                    "SUM({$rhs}*{$lhs})",
-                ];
-                if (in_array($product, $equivalents, true)) {
+                $factors = SpreadsheetFormulaTerms::extract($normActual, '*');
+                if ($factors === [$m[1], $m[2]] || $factors === [$m[2], $m[1]]
+                    || ($normActual === "PRODUCT({$m[1]}:{$m[2]})" && $this->adjacentCells($m[1], $m[2]))) {
                     return true;
                 }
             }
@@ -1551,26 +1552,39 @@ class EvaluationOrchestratorService
         return false;
     }
 
+    private function adjacentCells(string $left, string $right): bool
+    {
+        preg_match('/^([A-Z]+)(\d+)$/', $left, $a);
+        preg_match('/^([A-Z]+)(\d+)$/', $right, $b);
+        if ($a[1] === $b[1]) {
+            return abs((int) $a[2] - (int) $b[2]) === 1;
+        }
+        $next = $a[1];
+        ++$next;
+        return $a[2] === $b[2] && $next === $b[1];
+    }
+
     private function sumsColumnRange(string $formula, string $column, int $start, int $end): bool
     {
+        $terms = SpreadsheetFormulaTerms::extract($formula, '+');
+        if ($terms === null) {
+            return false;
+        }
         $remaining = array_fill_keys(range($start, $end), true);
-        foreach (explode('+', $formula) as $term) {
-            $sum = preg_match('/^SUM\(([^()]*)\)$/', $term, $args);
-            foreach ($sum ? explode(',', $args[1]) : [$term] as $part) {
-                if (!preg_match("/^{$column}([1-9][0-9]{0,6})(?::{$column}([1-9][0-9]{0,6}))?$/", $part, $cells)) {
+        foreach ($terms as $term) {
+            if (!preg_match("/^{$column}([1-9][0-9]{0,6})(?::{$column}([1-9][0-9]{0,6}))?$/", $term, $cells)) {
+                return false;
+            }
+            $first = (int) $cells[1];
+            $last = (int) ($cells[2] ?? $cells[1]);
+            if ($first < $start || $last > $end || $last < $first) {
+                return false;
+            }
+            for ($row = $first; $row <= $last; ++$row) {
+                if (!isset($remaining[$row])) {
                     return false;
                 }
-                $first = (int) $cells[1];
-                $last = (int) ($cells[2] ?? $cells[1]);
-                if ((!$sum && isset($cells[2])) || $first < $start || $last > $end || $last < $first) {
-                    return false;
-                }
-                for ($row = $first; $row <= $last; ++$row) {
-                    if (!isset($remaining[$row])) {
-                        return false;
-                    }
-                    unset($remaining[$row]);
-                }
+                unset($remaining[$row]);
             }
         }
         return !$remaining;
@@ -1823,14 +1837,13 @@ class EvaluationOrchestratorService
             } elseif (!empty($ruleConfig['test_cases'])) {
                 $testCases = $ruleConfig['test_cases'];
             } elseif ($useLegacySandbox) {
-                // Default canonical 6 test cases for legacy ProgrammingSandboxService
                 $testCases = [
-                    ["name" => "positive even integers", "values" => [2, 4, 6, 8, 10, 12], "expected" => 6],
+                    ["name" => "positive even integers", "values" => [2, 4, 6, 8, 10, 12, 14, 16, 18, 20], "expected" => 10],
                     ["name" => "no even integers", "values" => [1, 3, 5], "expected" => 0],
                     ["name" => "empty list", "values" => [], "expected" => 0],
                     ["name" => "zero and mixed negatives", "values" => [0, 1, -2, -3], "expected" => 2],
                     ["name" => "negative even integers", "values" => [-4, -6, 7, 9], "expected" => 2],
-                    ["name" => "repeated even integers", "values" => [2, 2, 3, 4, 5, 6, 7], "expected" => 4],
+                    ["name" => "repeated even integers", "values" => [2, 2, 3, 4, 5, 7, 9, 11, 13, 15, 17, 6, 19], "expected" => 4],
                 ];
             }
 

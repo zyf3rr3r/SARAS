@@ -104,6 +104,12 @@ tmp/
 temp/
 .tmp_verify/
 
+# Keep validation packets and extracted reviewer materials local.
+/outputs/SARAS-P9*/
+/outputs/**/SARAS-P9*.zip
+/outputs/**/Coordinator/
+/outputs/**/Faculty/
+
 # Database
 *.db
 *.sqlite

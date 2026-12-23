@@ -80,7 +80,11 @@ Ten synthetic students upload four files each. The runner checks the 180 rubric 
 
 The command prints a directory under `.tmp_verify/accuracy/` containing the files, `key.json` and `results.json`. An exit code of 1 with a saved results file indicates grading differences or a cleanup error. Check the terminal output. A run that stops before saving results is incomplete.
 
-To reuse the original submissions, run `npm run demo:accuracy -- --replay <run-id>`. Replace `<run-id>` with the 16-character directory name from a completed run. The replay checks the saved file hashes, applies the current answer key and writes to a new directory. Keep the original files and results together.
+To reuse the original Priority 3 submissions, run `npm run demo:accuracy -- --replay <run-id>`. Replace `<run-id>` with the 16-character directory name from a completed standard run. The replay checks the saved file hashes, applies the current answer key and writes to a new directory. Keep the original files and results together.
+
+For the second set, extract the faculty and coordinator archives from the same packet into one private folder under `outputs`. For packet P9.2, run `npm run demo:accuracy -- --packet SARAS-P9.2`. The runner verifies the frozen key and each original file before upload. It checks all six programming returns per file and writes fresh results under `.tmp_verify/accuracy`. Keep the coordinator folder private. Use the P9.2 guide for the revised inputs, even though the blank scoring template still says P9.1. See the [Priority 9.1 retest](../reports/PRIORITY_9_1_RETEST.md).
+
+The interactive grading worker loads its code when it starts. An existing session keeps the old grading rules. Save any practice records you need before stopping it and starting a new demo.
 
 The [Priority 3 baseline](../reports/PRIORITY_3_GRADING.md) explains the original key. The [Priority 3.1 retest](../reports/PRIORITY_3_1_RETEST.md) covers the grading changes and the updated programming case.
 

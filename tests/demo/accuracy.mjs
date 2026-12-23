@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { copyFileSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import {
@@ -11,12 +11,36 @@ import {
 
 const python = preflight();
 const output = path.join(root, ".tmp_verify", "accuracy", id);
-const generator = path.join(import.meta.dirname, "accuracy_samples.py");
-execFileSync(python, ["-B", generator, output], { env: system, windowsHide: true });
-const key = JSON.parse(readFileSync(path.join(output, "key.json")));
-if (process.argv.length > 2) {
-  const [flag, run] = process.argv.slice(2);
-  assert(flag === "--replay" && /^[0-9a-f]{16}$/.test(run), "Expected --replay <previous run ID>");
+const [flag, run, ...extra] = process.argv.slice(2);
+assert.equal(extra.length, 0, "Unexpected accuracy arguments");
+const startedUTC = new Date().toISOString();
+const key = flag === "--packet" ? loadPacket(run) : loadSamples();
+function loadPacket(folder) {
+  assert(folder && /^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$/.test(folder), "Expected --packet <folder in outputs>");
+  const packet = path.join(root, "outputs", folder);
+  const freeze = JSON.parse(readFileSync(path.join(packet, "Coordinator", "Freeze.json")));
+  const bytes = readFileSync(path.join(packet, "Coordinator", "Key.json"));
+  assert.equal(createHash("sha256").update(bytes).digest("hex"), freeze.keySHA256, "Packet key changed");
+  const rows = JSON.parse(bytes);
+  assert.equal(rows.length, 40);
+  for (const row of rows) {
+    assert(/^2026-000(?:0[1-9]|10)$/.test(row.student) && /^[\w.-]+\.(docx|xlsx|sql|java|c|py)$/.test(row.file));
+    const source = path.join(packet, "Faculty", "Samples", row.file);
+    assert.equal(createHash("sha256").update(readFileSync(source)).digest("hex"), row.sha256, row.file);
+    mkdirSync(path.join(output, row.student), { recursive: true });
+    copyFileSync(source, path.join(output, row.student, row.file));
+  }
+  writeFileSync(path.join(output, "key.json"), bytes);
+  console.log("Replaying verified packet", folder, freeze.keySHA256);
+  return rows;
+}
+
+function loadSamples() {
+  assert(!flag || (flag === "--replay" && /^[0-9a-f]{16}$/.test(run)), "Expected --replay <previous run ID>");
+  const generator = path.join(import.meta.dirname, "accuracy_samples.py");
+  execFileSync(python, ["-B", generator, output], { env: system, windowsHide: true });
+  const key = JSON.parse(readFileSync(path.join(output, "key.json")));
+  if (!flag) return key;
   const previous = path.join(root, ".tmp_verify", "accuracy", run);
   const records = JSON.parse(readFileSync(path.join(previous, "results.json")));
   for (const row of key) {
@@ -27,6 +51,7 @@ if (process.argv.length > 2) {
     copyFileSync(source, path.join(output, file));
   }
   console.log("Replaying verified files from", run, "against the current answer key");
+  return key;
 }
 const students = Object.groupBy(key, row => row.student);
 assert.equal(Object.keys(students).length, 10);
@@ -75,7 +100,9 @@ async function upload(address, proxy) {
     assert(session);
     for (const row of rows) {
       const bytes = readFileSync(path.join(output, identifier, row.file));
-      row.sha256 = createHash("sha256").update(bytes).digest("hex");
+      const digest = createHash("sha256").update(bytes).digest("hex");
+      if (row.sha256) assert.equal(digest, row.sha256, row.file);
+      row.sha256 = digest;
       const body = new FormData();
       body.set("exam_id", String(exam.id));
       body.set("skill_area", row.skill);
@@ -95,6 +122,10 @@ function compare(measurements) {
     const run = measurements.find(m => m.student === row.student && m.skill === row.skill);
     assert.equal(run.sha256, row.sha256);
     assert.equal(run.maximum, 20);
+    if (row.skill === "programming" && row.predictions) {
+      const calls = run.checks["PROG-03"].details.tests;
+      assert.deepEqual(calls.map(call => call.actual), row.predictions, row.file);
+    }
     assert.deepEqual(Object.keys(run.checks).sort(), Object.keys(row.expected).sort());
     const scores = Object.values(run.checks).map(check => check.score);
     const sum = values => Number(values.reduce((s, points) => s + points, 0).toFixed(2));
@@ -113,6 +144,10 @@ function compare(measurements) {
       console.log(" ", r.student, r.case, "expected", r.expectedTotal, "received", r.total ?? "review", r.differences);
     }
   }
+  writeFileSync(path.join(output, "run.json"), JSON.stringify({
+    id, startedUTC, completedUTC: new Date().toISOString(),
+    keySHA256: createHash("sha256").update(readFileSync(path.join(output, "key.json"))).digest("hex"),
+  }, null, 2));
   console.log("Results saved in", output);
   if (results.some(r => r.differences.length)) process.exitCode = 1;
 }
