@@ -23,8 +23,6 @@ const edge = [
 assert(edge, "Install Edge or Chromium to run this rehearsal.");
 const web = express();
 const site = new URL("http://" + host + ":" + (await localPort()) + "/");
-const debugPort = await localPort();
-const debug = "http://127.0.0.1:" + debugPort;
 const dir = join(runtime, "rehearsal-" + id);
 if (!process.argv.includes("--staff")) await mkdir(dir, { recursive: true });
 let failList = false;
@@ -43,6 +41,8 @@ async function until(read, matches, detail, timeoutMs = 50000) {
 }
 
 async function withEdge(password, fn) {
+  const debugPort = await localPort();
+  const debug = "http://127.0.0.1:" + debugPort;
   const profile = await mkdtemp(join(tmpdir(), "saras-dashboard-test-"));
   const browser = spawn(
     edge,
@@ -126,6 +126,29 @@ async function withEdge(password, fn) {
   }
 }
 
+async function confirmBaseline({ command, evaluate }, review) {
+  const url = new URL("/proctor/review?id=" + review.id, site);
+  const button = `Array.from(document.querySelectorAll("button")).find(
+    b => b.textContent.trim() === "Confirm Baseline Criterion Scores"
+  )`;
+  const confirmed = () => evaluate("document.body.innerText.includes('Score Confirmed')");
+  await command("Page.navigate", { url: url.href });
+  await until(() => evaluate("!!" + button), Boolean, "Missing baseline button for " + review.skill_area);
+  assert.equal(await confirmed(), false, "Provisional scores must not appear confirmed");
+  await evaluate(button + ".click()");
+  await until(confirmed, Boolean, "Baseline confirmation failed for " + review.skill_area);
+  await command("Page.reload", { ignoreCache: true });
+  const savedPoints = await until(
+    () => evaluate(`performance.getEntriesByType("navigation")[0]?.type === "reload" &&
+      document.body.innerText.includes("Score Confirmed") &&
+      Array.from(document.querySelectorAll('main input[type=number]'), input => input.valueAsNumber)`),
+    values => Array.isArray(values) && values.length === review.criterion_scores.length,
+    "Missing saved marks after reload for " + review.skill_area
+  );
+  assert.deepEqual(savedPoints, review.criterion_scores.map(c => c.awarded_points));
+  assert.equal(await evaluate("!!" + button), false);
+}
+
 function confirmation(review) {
   return {
     review_revision: review.review_revision,
@@ -143,7 +166,6 @@ await rehearsal(
   { grading: !staffOnly },
   async ({ exams, password, client, worker, port: phpPort, proxy }) => {
     const api = client(0);
-    const signIn = identifier => api("auth/login", null, { identifier, password });
     web.use((req, res, next) => {
       if (req.headers.host !== site.host || (req.headers.origin && req.headers.origin !== site.origin)) {
         return res.sendStatus(403);
@@ -212,7 +234,6 @@ await rehearsal(
           await verifyStaff({ api, password, exams, site, until, command, evaluate, signIn: signInStudent });
           return;
         }
-        const proctor = (await signIn("proctor@saras.example.test")).access_token;
         await signInStudent("2026-00001", "/student");
         const token = await evaluate("localStorage.getItem('saras_token')");
         assert(token);
@@ -431,49 +452,64 @@ await rehearsal(
         await until(visible, r => r?.rows.length === 4 && r.progress === "100", "Retry recovery", 60000);
         const gradingStarted = performance.now();
         worker();
+        const marks = review => review.criterion_scores.map(c => [c.criterion_code, c.awarded_points]);
         const reviews = [];
-        for (const record of uploaded) {
-          await until(
-            async () => {
-              const r = await api("proctor/submissions/" + record.id + "/review", proctor);
-              if (["queued", "checking", "checked", "ai_grading"].includes(r.status)) {
-                await delay(4500);
-                return false;
-              }
-              assert.equal(r.status, "provisional");
-              assert.equal(r.final_score.awarded_points, 20);
-              assert.equal(r.ai_assessment?.status, "completed");
-              console.log(
-                "Local grade",
-                r.skill_area,
-                r.final_score.awarded_points,
-                "after",
-                Math.round((performance.now() - gradingStarted) / 1000),
-                "seconds since worker start"
-              );
-              reviews.push(r);
-              return true;
-            },
-            Boolean,
-            "Grading did not finish",
-            420000
-          );
-        }
-        await snapshot(
-          "review",
-          skills.map(() => "provisional")
-        );
-        for (const [i, r] of reviews.entries()) {
-          const confirmed = await api("submissions/" + r.id + "/confirm-score", proctor, confirmation(r));
-          assert(confirmed.final_score.confirmed_at);
-          await api("submissions/" + r.id + "/confirm-score", proctor, confirmation(r), 409);
-          await api("submissions/" + r.id + "/export-pdf", token, undefined, 403);
-          if (i === 1 || i === 3)
-            await snapshot(
-              "confirmed-" + (i + 1),
-              skills.map((_, idx) => (idx <= i ? "graded" : "provisional"))
+        let proctor;
+        await withEdge(password, async reviewer => {
+          await reviewer.signIn("proctor@saras.example.test", "/proctor");
+          proctor = await reviewer.evaluate("localStorage.getItem('saras_token')");
+          assert(proctor);
+          for (const record of uploaded) {
+            await until(
+              async () => {
+                const r = await api("proctor/submissions/" + record.id + "/review", proctor);
+                if (["queued", "checking", "checked", "ai_grading"].includes(r.status)) {
+                  await delay(4500);
+                  return false;
+                }
+                assert.equal(r.status, "provisional");
+                assert.equal(r.final_score.awarded_points, 20);
+                assert.equal(r.ai_assessment?.status, "completed");
+                console.log(
+                  "Local grade",
+                  r.skill_area,
+                  r.final_score.awarded_points,
+                  "after",
+                  Math.round((performance.now() - gradingStarted) / 1000),
+                  "seconds since worker start"
+                );
+                reviews.push(r);
+                return true;
+              },
+              Boolean,
+              "Grading did not finish",
+              420000
             );
-        }
+          }
+          await snapshot(
+            "review",
+            skills.map(() => "provisional")
+          );
+          for (const [i, r] of reviews.entries()) {
+            await confirmBaseline(reviewer, r);
+            const saved = await api("proctor/submissions/" + r.id + "/review", proctor);
+            assert.equal(saved.status, "graded");
+            assert.equal(saved.final_score.status, "confirmed");
+            assert(saved.final_score.confirmed_at);
+            assert(!saved.final_score.is_released);
+            assert.notEqual(saved.review_revision, r.review_revision);
+            assert.equal(saved.final_score.final_score, r.final_score.awarded_points);
+            assert.deepEqual(marks(saved), marks(r));
+            console.log("Confirmed and reopened", r.skill_area, marks(saved).length, "criteria");
+            await api("submissions/" + r.id + "/confirm-score", proctor, confirmation(r), 409);
+            await api("submissions/" + r.id + "/export-pdf", token, undefined, 403);
+            if (i === 1 || i === 3)
+              await snapshot(
+                "confirmed-" + (i + 1),
+                skills.map((_, idx) => (idx <= i ? "graded" : "provisional"))
+              );
+          }
+        });
 
         const pdf = summaryRoute.replace("/summary?", "/pdf?");
         await api(pdf, token, undefined, 403);

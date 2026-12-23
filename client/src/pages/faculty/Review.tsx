@@ -7,6 +7,7 @@ import StatusChip from "@/components/saras/StatusChip";
 import SkillIcon from "@/components/saras/SkillIcon";
 import { proctorApi, gradingApi, submissionsApi, resultsApi } from "@/api/services";
 import type { ScoreHistoryEntry, ItemizedCriterionScore } from "@/api/services";
+import { prepareReviewScores } from "@/lib/reviewScores";
 import { useAuth } from "@/contexts/AuthContext";
 import { Link, useLocation, useSearchParams } from "wouter";
 import {
@@ -491,51 +492,17 @@ export default function FacultyReview() {
     const originalCriteria: ItemizedCriterionScore[] =
       submission?.criterion_scores || submission?.itemized_scoring?.criteria || [];
 
-    if (criterionDrafts.some((criterion) => criterion.awarded_points == null)
-      || (!override && originalCriteria.some((criterion) => criterion.awarded_points == null))) {
-      toast.error("Enter an awarded score for each unresolved criterion before confirming.");
+    const baseline =
+      submission?.itemized_scoring?.calculated_total ??
+      submission?.final_score?.faculty_score ??
+      submission?.final_score?.final_score ??
+      submission?.ai_assessment?.score;
+    const review = prepareReviewScores(originalCriteria, criterionDrafts, baseline, score, override);
+    if ("error" in review) {
+      toast.error(review.error);
       return;
     }
-    const criteriaPayload =
-      override && criterionDrafts.length > 0
-        ? criterionDrafts.map((draft, idx) => {
-            const orig = originalCriteria[idx];
-            const pts = override
-              ? Number(draft.awarded_points ?? 0)
-              : Number(orig?.awarded_points ?? draft.awarded_points ?? 0);
-            return {
-              criterion_id: draft.criterion_id,
-              rubric_criterion_id: draft.rubric_criterion_id,
-              criterion_code: draft.criterion_code,
-              awarded_points: pts,
-              criterion_feedback: draft.criterion_feedback ?? null,
-            };
-          })
-        : undefined;
-
-    const anyCriterionChanged =
-      criteriaPayload &&
-      criteriaPayload.some((item, idx) => {
-        const origPts = originalCriteria[idx]?.awarded_points;
-        return origPts == null || Math.round(Number(origPts) * 100) !== Math.round(Number(item.awarded_points) * 100);
-      });
-
-    const chosenScore = criteriaPayload
-      ? criteriaPayload.reduce((acc, item) => acc + Number(item.awarded_points), 0)
-      : override
-      ? Number(score)
-      : Number(submission?.ai_assessment?.score ?? score);
-
-    const baseline =
-      submission?.final_score?.final_score ??
-      submission?.final_score?.ai_score ??
-      submission?.ai_assessment?.score;
-    const scoreChanged =
-      Boolean(anyCriterionChanged) ||
-      baseline == null ||
-      Math.round(chosenScore * 100) !== Math.round(Number(baseline) * 100);
-
-    if (scoreChanged && !remark.trim()) {
+    if (review.changed && !remark.trim()) {
       toast.error("Provide a mandatory justification explaining the criterion score adjustment.");
       return;
     }
@@ -544,7 +511,7 @@ export default function FacultyReview() {
     try {
       await gradingApi.confirmScore(Number(submissionId), {
         review_revision: submission?.review_revision,
-        ...(criteriaPayload ? { criteria_scores: criteriaPayload } : override ? { faculty_score: chosenScore } : {}),
+        ...review.payload,
         feedback,
         remark: remark.trim(),
         justification: remark.trim(),
@@ -576,10 +543,7 @@ export default function FacultyReview() {
     setStartingGrading(true);
     try {
       await gradingApi.startGrading(Number(submissionId));
-      const { data } = await proctorApi.getSubmission(Number(submissionId));
-      setSubmission(data);
-      setScore(String(data.final_score?.faculty_score ?? data.ai_assessment?.score ?? ""));
-      setFeedback(data.final_score?.faculty_feedback ?? data.ai_assessment?.feedback ?? "");
+      setReviewRefresh((refresh) => refresh + 1);
       toast.success("Grading queued.");
     } catch (err: any) {
       toast.error(err?.response?.data?.message || "Unable to start the scoring pipeline.");
@@ -1927,10 +1891,10 @@ export default function FacultyReview() {
                             min={0}
                             max={Number(crit.max_points)}
                             step={0.5}
-                            disabled={!canEditScoringForm || Boolean(submission?.final_score?.is_released)}
+                            disabled={!canModifyScores || Boolean(submission?.final_score?.is_released)}
                             value={crit.awarded_points ?? ""}
                             onChange={(e) => {
-                              const val = e.target.value === "" ? 0 : Number(e.target.value);
+                              const val = e.target.value === "" ? null : Number(e.target.value);
                               setCriterionDrafts((prev) =>
                                 prev.map((row, rIdx) =>
                                   rIdx === idx ? { ...row, awarded_points: val } : row
@@ -1971,7 +1935,7 @@ export default function FacultyReview() {
                     min={0}
                     max={Number(submission?.final_score?.max_points || 100)}
                     step={0.5}
-                    disabled={!canEditScoringForm || Boolean(submission?.final_score?.is_released)}
+                    disabled={!canModifyScores || Boolean(submission?.final_score?.is_released)}
                     value={score}
                     onChange={(e) => setScore(e.target.value)}
                     placeholder={`0 to ${submission?.final_score?.max_points ?? 100}`}
@@ -2047,7 +2011,7 @@ export default function FacultyReview() {
               {/* Action Buttons */}
               {canEditScoringForm && !submission?.final_score?.is_released && (
                 <div className="space-y-2.5 pt-2">
-                  {canValidateScores && (
+                  {canValidateScores && !isSubmissionEvaluated(submission) && (
                     <button
                       onClick={() => handleConfirm(false)}
                       disabled={saving}
@@ -2071,7 +2035,7 @@ export default function FacultyReview() {
                 </div>
               )}
 
-              {submission?.final_score && (
+              {submission?.final_score && isSubmissionEvaluated(submission) && (
                 <div className="rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-3 text-xs text-[#64748B] space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="font-bold text-[#1D2433] flex items-center gap-1.5">
