@@ -1,9 +1,9 @@
-# SARAS Prototype — Design Ground Truth
+# SARAS design brief
 
-This project replicates a user-provided specification (the SARAS master prompt). The spec below is the ground-truth design contract; fidelity to it overrides other stylistic preferences.
+This brief records the original design requirements. See [DESIGN.md](../../DESIGN.md) for the current visual standards and the [project overview](../../README.md) for the scope of institutional preparation.
 
 ## System
-SARAS — Skill-Based Automated Revalida Assessment System for SMCC CCIS. Evaluates BSIT students' practical revalida outputs (DOCX, XLSX, Code/ZIP, SQL/DB) via deterministic checks + AI-assisted rubric grading, with faculty confirmation of final scores.
+The Skill-Based Automated Revalida Assessment System (SARAS) helps faculty at Saint Michael College of Caraga review practical IT work. Students submit Word documents, spreadsheets, source code and SQL scripts. Faculty review the evidence for each rubric item before they confirm and release grades.
 
 ## Brand & Palette (from SMCC logo)
 | Token | Hex | Usage |

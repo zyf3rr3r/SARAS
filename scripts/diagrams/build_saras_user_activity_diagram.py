@@ -427,7 +427,7 @@ SVG_CONTENT = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 1170"
 </svg>'''
 
 def main():
-    workspace = r"c:\Users\gabri\Downloads\SARAS PROTOTYPE"
+    workspace = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     svg_student_path = os.path.join(workspace, "saras-activity-diagram-student.svg")
     png_student_path = os.path.join(workspace, "saras-activity-diagram-student.png")
     svg_user_path = os.path.join(workspace, "saras-activity-diagram-user.svg")

@@ -431,7 +431,7 @@ def render_png_with_chrome(svg_content, png_path, temp_html):
     subprocess.run(cmd, capture_output=True, text=True)
 
 def main():
-    workspace = r"c:\Users\gabri\Downloads\SARAS PROTOTYPE"
+    workspace = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     artifact_dir = r"C:\Users\gabri\.gemini\antigravity\brain\bd1d26bb-51e9-498c-b644-92e67740ef09"
 
     # 1. Generate SARAS Edition

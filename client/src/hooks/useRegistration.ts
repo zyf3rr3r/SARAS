@@ -1,6 +1,5 @@
-/** Registration state management — 2-step flow (Student ID lookup → password
- * setup) based on SMCC's pre-made room assignment model. Registered accounts
- * are kept in-memory + sessionStorage so the prototype login can accept them. */
+/** This local exercise uses sample room assignments and sessionStorage.
+ * The registration page verifies the exam roster through the Laravel API. */
 import { getRoomAssignmentByStudentId, type RoomAssignment } from "@/lib/mockData";
 import { useCallback, useState } from "react";
 
@@ -96,7 +95,6 @@ export function useRegistration() {
     return true;
   }, [data.studentId]);
 
-  /** Step 2 → confirmation: persist the account for the prototype login. */
   const createAccount = useCallback((): boolean => {
     if (!assignment) return false;
     saveRegisteredAccount({

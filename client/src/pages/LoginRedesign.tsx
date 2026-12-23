@@ -52,13 +52,13 @@ export default function LoginRedesign() {
   };
 
   return (
-    <AuthLayout supportingLine="Assessment results remain subject to faculty verification.">
+    <AuthLayout supportingLine="Faculty review the evidence for each score before releasing Revalida results to students.">
       <header>
         <h2 className="text-[1.75rem] font-bold leading-tight tracking-[-0.025em] text-[#1D2433] sm:text-[2rem]">
           Sign in to SARAS
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-[#667085]">
-          Use your student ID or institutional email to continue.
+          We’re preparing SARAS for institutional use. Sign in with your student ID or institutional email.
         </p>
       </header>
 

@@ -7,6 +7,9 @@ dist/
 build/
 *.dist
 
+# Local assessment reports
+/output/pdf/
+
 # Environment variables
 .env
 .env.local

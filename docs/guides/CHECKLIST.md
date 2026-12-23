@@ -1,7 +1,7 @@
 # SARAS Implementation Checklist
 
 > Last updated: 2026-07-24
-> Repository: https://github.com/frenzelferrer/SARAS-PROTOYPE
+> [SARAS repository](https://github.com/zyf3rr3r/SARAS) · [Current project status](../development/PHASE_STATUS.md)
 
 ---
 

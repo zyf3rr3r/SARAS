@@ -204,7 +204,7 @@ def main():
     out = BASE / (file.stem + '.evaluation.json')
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     print('\nReport saved:', out)
-    print('Controlled prototype only — SARAS application unchanged.')
+    print('This SQL test leaves the SARAS application unchanged.')
     return 0 if good and ai_ok else 2
 
 

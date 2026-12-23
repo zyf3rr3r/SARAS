@@ -1,4 +1,4 @@
-# Start a configured SARAS checkout
+# Start SARAS after local setup
 
 For a fresh checkout, follow the [setup guide](RUN_SARAS.md). Use these commands when the dependencies, Laravel keys and dedicated development database are ready. Start each command block in a separate terminal at the repository root.
 

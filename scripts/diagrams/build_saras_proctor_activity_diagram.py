@@ -432,7 +432,7 @@ SVG_CONTENT = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 1170"
 </svg>'''
 
 def main():
-    workspace = r"c:\Users\gabri\Downloads\SARAS PROTOTYPE"
+    workspace = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     svg_proctor_path = os.path.join(workspace, "saras-activity-diagram-proctor.svg")
     png_proctor_path = os.path.join(workspace, "saras-activity-diagram-proctor.png")
     viewer_proctor_html = os.path.join(workspace, "saras-proctor-activity-viewer.html")

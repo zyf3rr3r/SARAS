@@ -22,7 +22,7 @@ Three hundred registered users is modest. Three hundred near-simultaneous upload
 |---|---|---|---|
 | VS Code, Git, GitHub | Appropriate | Low cost, common skills, version history and review | Keep |
 | Windows 11 + XAMPP | Appropriate only for individual learning | Environment drift, no worker supervision, weak production parity | Keep Windows; replace XAMPP with Docker Compose for team integration |
-| React frontend | Appropriate | Existing prototype, complex dashboards and reusable forms justify it | Keep |
+| React frontend | Appropriate | The existing dashboards and reusable forms justify it | Keep |
 | Laravel backend | Appropriate | Auth, authorization, validation, transactions, migrations, queues and reporting fit the system of record | Keep |
 | Python evaluation | Appropriate as a worker, not a second public product | Best library ecosystem for DOCX/XLSX/PDF; isolate parser failures | Add a narrow queued worker |
 | MySQL 8 | Appropriate | More than sufficient for 300 users and already used | Keep unless greenfield/PostgreSQL expertise exists |
@@ -83,7 +83,7 @@ Scale: learning/development/maintenance are Low, Medium, or High. Cost excludes 
 
 | Criterion | HTML/JS + Bootstrap | React + Vite | Next.js | Vue |
 |---|---|---|---|---|
-| Delivery speed | Best for simple pages | Best given current prototype | Slower because Laravel makes SSR/server layer redundant | Good only if team already knows Vue |
+| Delivery speed | Best for simple pages | Best fit for the existing codebase | Slower because Laravel makes SSR/server layer redundant | Good only if team already knows Vue |
 | Complex dashboards/state | Manual | Excellent | Excellent | Excellent |
 | Forms and uploads | Adequate | Excellent with React Hook Form/Zod | Excellent | Excellent |
 | Live monitoring | Polling/manual | Polling/SSE straightforward | Strong but unnecessary | Strong |
@@ -128,7 +128,7 @@ This preserves one deployment and one source of truth while isolating the parser
 | Backup/recovery | Mature dump and physical options | Mature `pg_dump`, PITR ecosystem | Tie at SARAS scale |
 | 300-user performance | More than sufficient | More than sufficient | Tie |
 
-**Decision:** keep MySQL 8 in the current prototype. A database rewrite will not improve grading safety or capacity. For a greenfield project with equal expertise, choose PostgreSQL because evaluation evidence and audit metadata naturally use JSONB. PostgreSQL supports native JSON types and transactional dump/restore tooling ([PostgreSQL data types](https://www.postgresql.org/docs/18/datatype.html), [PostgreSQL pg_dump](https://www.postgresql.org/docs/18/backup-dump.html)).
+**Decision:** keep MySQL 8 in SARAS. A database rewrite will not improve grading safety or capacity. For a greenfield project with equal expertise, choose PostgreSQL because evaluation evidence and audit metadata naturally use JSONB. PostgreSQL supports native JSON types and transactional dump/restore tooling ([PostgreSQL data types](https://www.postgresql.org/docs/18/datatype.html), [PostgreSQL pg_dump](https://www.postgresql.org/docs/18/backup-dump.html)).
 
 Core schema rules:
 
@@ -425,7 +425,7 @@ flowchart LR
 
 **Defense demonstration:** student receives assignment; uploads a valid and a malformed file; background job shows evidence and progress; AI is toggled unavailable; faculty overrides one suggestion with a reason; approves/releases; student sees result; admin views tamper-evident audit; restore proof and 300-user load-test dashboard are shown.
 
-## 18. Existing prototype observations
+## 18. Observations from the August 2026 review
 
 The workspace currently contains React 19/Vite/TypeScript, Laravel 11, MySQL 8, Redis, a queue worker, Nginx, Ollama and Judge0. This confirms the recommended core but the current Compose file should be treated as development-only until corrected:
 

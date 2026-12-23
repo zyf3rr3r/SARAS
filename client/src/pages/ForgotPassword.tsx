@@ -34,7 +34,7 @@ export default function ForgotPassword() {
 
   return (
     <AuthLayout
-      supportingLine="Secure account recovery for institutional users."
+      supportingLine="Use the institutional email address linked to your SARAS account."
       cardClassName="saras-forgot-card"
     >
       <div className="saras-forgot-content text-center">

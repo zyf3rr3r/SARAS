@@ -1,6 +1,7 @@
 {
-  "name": "saras-prototype",
-  "version": "1.0.0",
+  "name": "saras",
+  "description": "Skill-Based Automated Revalida Assessment System for practical IT examinations at Saint Michael College of Caraga",
+  "version": "1.0.0-rc.1",
   "type": "module",
   "license": "MIT",
   "scripts": {

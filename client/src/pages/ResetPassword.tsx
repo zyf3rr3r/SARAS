@@ -65,7 +65,7 @@ export default function ResetPassword() {
   return (
     <AuthLayout
       brandTitle="Restore your account access"
-      supportingLine="Secure recovery. Clear next steps."
+      supportingLine="After you reset your password, use it to sign in to SARAS with your student ID or institutional email."
     >
       {!token && (
         <section className="text-center" aria-labelledby="invalid-link-heading">

@@ -224,7 +224,7 @@ def main() -> int:
     report_file = path.with_suffix(".evaluation.json")
     report_file.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     print(f"\nReport saved: {report_file}")
-    print("Prototype only: no changes were made to the SARAS application.")
+    print("This programming test leaves the SARAS application unchanged.")
     return 0 if args.expected is None or score == args.expected else 1
 
 

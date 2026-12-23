@@ -59,7 +59,7 @@ SAFETY AND LIMITATIONS
   Production needs isolated disposable DB containers/process boundaries,
   query timeouts, tight per-task permissions, resource limits, secure audit
   records, and a trusted assessment reference dataset.
-- SQL parsing is a controlled prototype; scoring assumes this simple task.
+- This SQL parser checks only the two supplied files against the sample task.
 - The generated JSON config contains a random local demo password. Do NOT
   share it in chat, publish it on GitHub, or commit it to a repo.
 - SQLite is not used: checks run against your actual local MariaDB server.

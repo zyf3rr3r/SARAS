@@ -91,7 +91,7 @@ try {
     build: { outDir: output, emptyOutDir: false },
   });
   const index = readFileSync(join(output, "index.html"), "utf8");
-  assert.match(index, /<title>SARAS<\/title>/);
+  assert.match(index, /<title>SARAS \| Skill-Based Automated Revalida Assessment System<\/title>/);
   assert.doesNotMatch(index, /__manus__\/debug-collector|SARAS Demo/);
   const script = index.match(/<script[^>]+src="(\/assets\/[a-zA-Z0-9_-]+\.js)"/)?.[1];
   assert(script, "Missing production entry script.");

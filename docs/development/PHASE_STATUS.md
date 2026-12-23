@@ -1,5 +1,7 @@
 # Development phase status
 
+The team is preparing SARAS for institutional use at Saint Michael College of Caraga. The [grading retest](../reports/PRIORITY_9_1_RETEST.md) documents results on synthetic work. The [acceptance walkthrough](../guides/PILOT_ACCEPTANCE.md) covers the next review with faculty and students, subject to [institutional clearance](../requirements/INSTITUTIONAL_DECISIONS.md).
+
 Phase 3.3 closed at `50bd31a` on December 19, 2026. The team verified the four competencies with synthetic submissions through academic confirmation, official release and PDF download. The [verification matrix](VERIFICATION_MATRIX.md) records the original integration run and [subsequent local checks](VERIFICATION_MATRIX.md#local-regression-checks). See [security findings](../security/SECURITY_FINDINGS.md) for remaining work.
 
 ## Checkpoints

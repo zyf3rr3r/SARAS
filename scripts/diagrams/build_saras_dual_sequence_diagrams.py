@@ -715,7 +715,7 @@ def get_admin_proctor_sequence_svg():
 </svg>'''
 
 def main():
-    workspace = r"c:\Users\gabri\Downloads\SARAS PROTOTYPE"
+    workspace = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     artifact_dir = r"C:\Users\gabri\.gemini\antigravity\brain\019730a2-c3cd-4276-9cd4-dc91b104680a"
 
     # Files

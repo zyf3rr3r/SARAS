@@ -132,7 +132,7 @@ export default function RegisterRedesign() {
 
   return (
     <AuthLayout
-      supportingLine="Simple registration. Verified student access."
+      supportingLine="Enter your student ID and full name as they appear on the Revalida exam roster."
       brandTitle="Create your SARAS account"
     >
       <nav aria-label="Registration progress" className="mb-7">

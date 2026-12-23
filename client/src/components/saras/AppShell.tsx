@@ -177,7 +177,7 @@ function SidebarContent({
         <div className="min-w-0">
           <SarasLogo theme="light" variant="wordmark" size={40} className="-ml-1.5 flex" />
           <div className="mt-1 text-xs font-medium leading-tight text-white/75">
-            Practical Revalida System
+            Revalida Assessment System
           </div>
         </div>
         {onCollapse && (
@@ -423,7 +423,7 @@ export default function AppShell({
   const programSub = userSub;
   const departmentCode = user?.department?.code || "Academic";
   const departmentName =
-    user?.department?.name || "Academic Assessment Platform";
+    user?.department?.name || "Saint Michael College of Caraga";
 
   const handleSignOut = () => {
     logout();

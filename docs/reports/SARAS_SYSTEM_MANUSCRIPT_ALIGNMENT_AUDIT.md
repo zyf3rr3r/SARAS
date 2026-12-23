@@ -1,6 +1,6 @@
 # SARAS System and Manuscript Alignment Audit
 
-> Scope update (2026-10-23): Web Development is now included at the user's direction. This historical audit's recommendations to remove it no longer apply; other findings require separate verification against current code.
+> This audit records the October 2026 review. The team added Web Development on October 23. The [current institutional decisions](../requirements/INSTITUTIONAL_DECISIONS.md) preserve past records and exclude Web Development from new assessments. See the [current project status](../development/PHASE_STATUS.md) for subsequent work.
 
 **Audit date:** 2026-10-10  
 **Repository state reviewed:** branch `main`, commit `fe7c472`, including the current modified and untracked working-tree files  
@@ -9,7 +9,7 @@
 
 ## 1. Executive verdict
 
-The current SARAS prototype is **not ready to be described as aligned with the confirmed Chapters 1 and 2 scope or to be deployed for official assessment use**.
+At the time of this audit, SARAS did not meet the confirmed scope of Chapters 1 and 2 or the requirements for official assessment use.
 
 The strongest implemented foundations are Laravel JWT authentication, role middleware, submission storage, deterministic-check records, local Ollama and Judge0 service integrations, Proctor review screens, room/seat/proctor assignment, configurable exams, result-PDF generation, and descriptive analytics. However, several current behaviors can turn incomplete, provisional, simulated, or historically unrelated records into official-looking results.
 
@@ -106,7 +106,7 @@ The P0 and P1 items should be resolved before the figures or manuscript make cla
 - **Evidence:** `server-backend/database/seeders/SarasSeeder.php:186-223`, `:411-454`; `server-backend/app/Http/Controllers/ExamController.php:160-170`, `:336-357`; `server-backend/app/Http/Controllers/SubmissionController.php:29-40`, `:80-99`; `server-backend/app/Services/FileParserService.php:238-390`; `client/src/lib/revalida-curriculum.ts:100-111`, `:217`; `client/src/pages/admin/Exams.tsx`; `client/src/pages/faculty/Rubrics.tsx`; `client/src/pages/student/Submit.tsx`.
 - **Status:** Implemented.
 - **Conflict:** Approved scope contains only Word Processing, Spreadsheet, Database, and Programming.
-- **Action:** Deactivate it through an explicit feature/scope flag and prevent creation/assignment/upload in official cycles. Preserve existing rows read-only until a data inventory determines whether they are disposable prototype data. Then remove API enum support, curriculum mappings, templates, parsers, UI routes, seed data, and diagram references in a staged migration.
+- **Action:** Deactivate it through an explicit feature/scope flag and prevent creation/assignment/upload in official cycles. Preserve existing rows read-only until a data inventory determines whether they are disposable test data. Then remove API enum support, curriculum mappings, templates, parsers, UI routes, seed data, and diagram references in a staged migration.
 - **Decision owner:** System must change unless SMCC/CCIS explicitly approves a manuscript scope change. No such change should be inferred.
 - **Dependencies/regression risks:** Existing exams, rubric criteria/test cases, submissions, analytics filters, file parsers, and figures 15/16/20/21.
 

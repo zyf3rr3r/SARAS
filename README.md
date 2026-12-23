@@ -1,65 +1,105 @@
-# SARAS (Skill-Based Automated Revalida Assessment System)
+# SARAS
 
-SARAS is a web platform built for Saint Michael College of Caraga (SMCC) to standardize and assist the evaluation of practical IT competencies during graduating students' Revalida examinations. Automated checks produce provisional scores and evidence, while faculty retain final academic confirmation and official result release.
+**Skill-Based Automated Revalida Assessment System**
 
-## Architecture
+SARAS helps faculty at Saint Michael College of Caraga review practical IT exams. Students submit documents, spreadsheets, programs and SQL scripts. Faculty see the evidence for each rubric item, confirm or adjust the suggested scores, and choose when to release results.
 
-| Component | Implementation |
+[Run locally](#run-locally) · [Architecture](#architecture) · [Contribute](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [Security](SECURITY.md)
+
+**Preparing for institutional use.** The [v1.0.0-rc.1 release candidate](docs/releases/v1.0.0-rc.1.md) is for local evaluation with synthetic work. Independent faculty validation and [institutional approval](docs/requirements/INSTITUTIONAL_DECISIONS.md) remain pending.
+
+## A practical exam in SARAS
+
+In this practice session, a student has submitted a Word document. The dashboard shows the file in the grading queue and the three tasks still due. All names, IDs and assignments in these screenshots come from the local practice environment.
+
+![Student dashboard with Word Processing queued and three competencies pending](docs/screenshots/student-dashboard.png)
+
+| [Track a submission](docs/screenshots/student-tracking.png) | [Review the assigned roster](docs/screenshots/proctor-roster.png) |
 | --- | --- |
-| Frontend (`client/`) | React 19, Vite, TypeScript, Tailwind CSS and shadcn/ui |
-| Backend (`server-backend/`) | Laravel 11 on PHP 8.3/8.4, MySQL 8 and Redis. Local regression tests use in-memory SQLite. |
-| Access control | Laravel verifies JWT sessions and limits actions by role and assignment. |
-| Deterministic evaluation | Python parses DOCX with `python-docx` and XLSX with ZIP and XML. SQL runs in a separate MySQL service. Judge0 handles Python, Java and C. |
-| AI evaluation | Local Ollama uses Qwen3 8B (`Q4_K_M`). Live inference and sandbox execution default to off. |
+| [![A student can track the uploaded Word file before grades are available](docs/screenshots/student-tracking.png)](docs/screenshots/student-tracking.png) | [![A proctor sees five assigned practice students, their seats and the result controls](docs/screenshots/proctor-roster.png)](docs/screenshots/proctor-roster.png) |
 
-## Core Capabilities
+### What the checker looks for
 
-- Role-based portals for students, proctors/faculty, academic oversight (Program Chair and Dean), EDP, and administrators
-- Four-competency assessment scope: Word Processing, Spreadsheets, Programming, and Databases
-- Bounded file uploads (20 MiB limit) with active assessment session verification and archive/XML safety checks
-- Rubric governance: exams start as drafts, require approved rubrics before activation, pin immutable approved rubric versions to submissions, and reject stale score revisions
-- Provisional AI-assisted rubric scoring paired with deterministic parser evidence, keeping academic confirmation and official score release as separate actions
-- Student progress tracking with strict pre-release redaction of unreleased scores, AI outputs, and checker data
-- Scoped oversight analytics, audit logging, and printable PDF result generation
+The sample exam uses four rubrics. A correct spreadsheet total, for instance, can come from a valid formula or a number typed by hand. When the rubric requires a formula, SARAS checks which cells it uses.
 
-## Development Status
-
-**Phase 3.3 closed on December 19, 2026** at commit `50bd31a`. The team verified all four competencies with synthetic submissions through faculty confirmation and PDF release. [Institutional approval and research requirements](docs/requirements/INSTITUTIONAL_DECISIONS.md) still apply before operational use.
-
-| Phase | Status | Summary |
+| Practical task | Accepted file | Example evidence |
 | --- | --- | --- |
-| Phase 1 | Completed | Upload-to-grading dispatch, rubric RBAC, submission deadlines, and 20 MiB upload limit |
-| Phase 2 | Completed | Scope controls, Qwen3 8B configuration, oversight audit scoping, and synchronized architecture diagrams |
-| Phase 3.0 - 3.1 | Completed | Docker build exclusions, removal of unsafe host execution fallbacks, authentication and confidentiality hardening, and granular permissions |
-| Phase 3.2 & 3.2A | Accepted (partial verification) | Active session enforcement, bounded uploads, four-competency scope, immutable approved rubric versions, stale revision rejection, release protections, and restored traceability/security registers |
-| Phase 3.3 | Completed for isolated development | Verified MySQL 8, Redis workers, Judge0, document parsers, local Qwen3 8B on CPU, and browser workflows |
+| Word processing | `.docx` | Heading styles, footer page field and word count |
+| Spreadsheets | `.xlsx` | Referenced cells, line totals and equivalent formulas |
+| Databases | `.sql` | Table definition, inserted rows and query results in a separate database |
+| Programming | `.py`, `.java`, `.c` | Function signature and results for individual test inputs |
 
-The [phase history](docs/development/PHASE_STATUS.md) lists checkpoints. The [requirements matrix](docs/requirements/TRACEABILITY_MATRIX.md) and [security register](docs/security/SECURITY_FINDINGS.md) track remaining work.
+In a [grading retest](docs/reports/PRIORITY_9_1_RETEST.md), SARAS matched all **360 reference marks across 80 synthetic submissions**. These results cover two known sets of files. The [roadmap](ROADMAP.md) describes how the team plans to compare the results with independent faculty scoring.
 
-## Try SARAS with sample accounts
+## Run locally
 
-Start Docker Desktop and run `npm run demo` from the repository root. Open [SARAS Demo](http://127.0.0.1:43100) when the launcher prints the address. The [demo guide](docs/guides/ISOLATED_DEMO.md) lists the accounts, local prerequisites, upload files and grading checks.
+### Preview the sign-in page
 
-The demo uses two disposable MySQL containers and skips the project's `.env` files. Run `npm run demo:stop` to discard this session.
-
-See the [Priorities 4–8 verification report](docs/reports/PRIORITY_4_TO_8.md) for the ten-student run, score visibility checks and remaining launch blockers. The [acceptance walkthrough](docs/guides/PILOT_ACCEPTANCE.md) covers a student and a faculty reviewer using sample work.
-
-## Run SARAS locally
-
-Clone [SARAS](https://github.com/zyf3rr3r/SARAS-PROTOYPE) or open your existing checkout. For a frontend preview, use Node.js 22.12+ and pnpm 10.4.1. Run these commands from the repository root.
+Use Node.js 22.12 or later and pnpm 10.4.1. Run these commands in a new checkout.
 
 ```sh
+git clone https://github.com/zyf3rr3r/SARAS.git
+cd SARAS
 pnpm install --frozen-lockfile
 pnpm exec vite --host 127.0.0.1
 ```
 
-Open the URL Vite prints, normally [http://127.0.0.1:3000](http://127.0.0.1:3000). Sign-in requires the Laravel API. If you already have a configured development database, [start Laravel and Vite locally](docs/guides/RUNNING_ONLY_PROTOTYPE.md). By default, Vite forwards `/api` to port `8000`.
+Open the address Vite prints, usually `http://127.0.0.1:3000`. Sign-in requires Laravel. If you already have a development database and keys, [start Laravel and Vite together](docs/guides/START_SARAS.md).
 
-The [Docker setup](docs/guides/RUN_SARAS.md#docker-setup) requires seven private settings before Compose can render. Use `npm run check:readiness` to check the build and configuration with temporary values and no running stack. Use the [isolated rehearsals](docs/guides/ISOLATED_DEMO.md#rehearse-without-changing-the-open-practice-session) for synthetic grading, access checks and recovery. See the [verification report](docs/reports/PRIORITY_12_TO_16.md) for deployment limits.
+### Try a complete exam with sample accounts
 
-## Run local checks
+First install the [practice environment prerequisites](docs/guides/ISOLATED_DEMO.md#local-requirements-and-isolation). These include PHP 8.4 and Composer dependencies, Python with `python-docx`, two Docker images and the pinned local Ollama model. The launcher uses temporary databases and generates its own credentials.
 
-With frontend dependencies installed and Python 3 available, run these from the repository root.
+```sh
+npm run demo
+```
+
+1. Wait for the launcher to print `http://127.0.0.1:43100`. Open it in a private browser window.
+2. Follow the [sample account guide](docs/guides/ISOLATED_DEMO.md#choose-an-account) to submit work and review it as the assigned proctor.
+3. Confirm the marks, release the results and sign back in as the student to download the PDF. The [acceptance walkthrough](docs/guides/PILOT_ACCEPTANCE.md) lists expected outcomes.
+4. Run `npm run demo:stop` in a second terminal to discard the session and its temporary databases.
+
+To test the grading rules without Ollama, run [the synthetic grading rehearsal](docs/guides/ISOLATED_DEMO.md#check-grading-accuracy) with `npm run demo:accuracy`. It uses the same local Docker images.
+
+## Architecture
+
+The React client sends submissions to the Laravel API. Laravel checks the active exam session, enforces the 20 MiB upload limit and records the approved rubric version with the file. A grading worker evaluates the submission and stores provisional evidence for faculty review.
+
+```mermaid
+flowchart TD
+    UI["React client"] <--> API["Laravel API"]
+    API --> Files["Private uploads"]
+    API <--> DB[("App database")]
+    API --> Queue["Grading queue"]
+    Queue --> Worker["Laravel worker"]
+    Worker -->|Scores| DB
+    Worker --> Docs["File parsers"]
+    Worker --> SQL["Isolated MySQL"]
+    Worker --> Code["Program runner"]
+    Worker -.-> AI["Local Ollama"]
+```
+
+The [Compose configuration](docker-compose.yml) uses MySQL for application records and Redis for the queue. It supports Judge0 for programming. The [local practice environment](docs/guides/ISOLATED_DEMO.md) uses a database queue and network-disabled runner containers. Its practice rubric assigns all points to deterministic checks. Local Ollama supplies feedback in the interactive demo. The grading rehearsal runs without it.
+
+### When students can see results
+
+```mermaid
+sequenceDiagram
+    participant S as Student
+    participant A as SARAS
+    participant F as Assigned reviewer
+    S->>A: Submit a file
+    A-->>S: Show receipt and processing status
+    A-->>F: Show evidence and provisional marks
+    F->>A: Confirm marks or explain adjustments
+    A-->>F: Save the reviewed scores
+    F->>A: Release completed results
+    A-->>S: Show grades and provide the PDF
+```
+
+Confirmation and release are separate actions. Before release, students can track their work while marks and reviewer evidence remain private. See [score confirmation tests](docs/reports/BASELINE_SCORE_CONFIRMATION.md) and the [requirements matrix](docs/requirements/TRACEABILITY_MATRIX.md).
+
+## Verify a checkout
 
 ```sh
 npm run check
@@ -68,12 +108,14 @@ npm run build
 python -B -m unittest discover -s server-backend/scripts/parsers -p "test_*.py" -v
 ```
 
-Follow the [Laravel and browser test guide](docs/guides/RUN_SARAS.md#isolated-tests) for in-memory SQLite, DOCX coverage and the Windows Edge workflows. The [verification matrix](docs/development/VERIFICATION_MATRIX.md) separates local checks from the live service tests.
+The [test guide](docs/guides/RUN_SARAS.md#isolated-tests) covers PHP, Docker and browser checks. With Docker Compose available, `npm run check:readiness` checks configuration and the production build using temporary settings. See [development milestones](docs/development/PHASE_STATUS.md) and the [verification matrix](docs/development/VERIFICATION_MATRIX.md) for the scope of each check.
 
-## License
+## Contributing and reporting issues
 
-This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) to add a grading case, reproduce a bug or improve a guide. Use [private vulnerability reporting](SECURITY.md) for security concerns. Keep student records and assessment keys out of public issues.
 
-## Researchers (Group 8, BSIT)
+## Researchers and license
 
-Frenzel RG T. Ferrer, Thomas Robert Torrejos, Bhryll Kent R. Brodith, Alken Jones Bacsarpa, Cherry Mae G. Tindugan
+Frenzel RG T. Ferrer, Thomas Robert Torrejos, Bhryll Kent R. Brodith, Alken Jones Bacsarpa and Cherry Mae G. Tindugan · Group 8, BSIT · Saint Michael College of Caraga
+
+SARAS is available under the [MIT License](LICENSE).

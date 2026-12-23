@@ -435,7 +435,7 @@ def get_svg_content(mode="guide"):
 </svg>'''
 
 def main():
-    workspace = r"c:\Users\gabri\Downloads\SARAS PROTOTYPE"
+    workspace = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     svg_guide_path = os.path.join(workspace, "saras-sequence-diagram.svg")
     png_guide_path = os.path.join(workspace, "saras-sequence-diagram.png")
     svg_saras_path = os.path.join(workspace, "saras-sequence-diagram-saras.svg")

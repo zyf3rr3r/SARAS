@@ -462,7 +462,7 @@ SVG_DATA = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1200" wi
 </svg>'''
 
 def main():
-    workspace = r"c:\Users\gabri\Downloads\SARAS PROTOTYPE"
+    workspace = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     svg_path = os.path.join(workspace, "saras-system-architecture.svg")
     png_path = os.path.join(workspace, "saras-system-architecture.png")
     artifact_dir = r"C:\Users\gabri\.gemini\antigravity\brain\2e0a5c9e-fdd7-40c5-972d-e1d4df85c9a1"

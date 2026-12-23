@@ -1,6 +1,6 @@
-# SARAS — AI Handoff Document
+# SARAS development handoff
 
-> **Purpose:** This document is written for the next AI agent (or developer) continuing work on SARAS. It describes the full system architecture, what has been built, what still needs to be done, known bugs, and exact file locations for every component. Read this entire document before making any changes.
+> The team is preparing SARAS for institutional use. This handoff records earlier development decisions. Check the [current status](../development/PHASE_STATUS.md), [institutional decisions](../requirements/INSTITUTIONAL_DECISIONS.md) and [local setup guide](RUN_SARAS.md) before using older instructions below.
 
 > [!IMPORTANT]
 > **CORE ARCHITECTURAL DIRECTIVE (USER MANDATE):**
@@ -11,13 +11,7 @@
 
 ## 1. What is SARAS?
 
-**SARAS** stands for **Skill-Based Automated Revalida Assessment System**. It is a web application for **Saint Michael College of Caraga (SMCC) — CCIS Department**. It automates the grading of the annual "Revalida" practical IT exam where students submit files (Word documents, Excel spreadsheets, code files, SQL scripts) and the system:
-
-1. Runs **deterministic checks** (file structure, formula presence, syntax validation)
-2. Sends the file content to a **local LLM (Ollama)** for AI-based rubric scoring
-3. Executes code via **Judge0** for runtime validation
-4. Presents results to a **faculty member** who confirms or overrides the AI score
-5. Shows the **final confirmed score** to the student
+SARAS stands for Skill-Based Automated Revalida Assessment System. It supports the practical IT examination at Saint Michael College of Caraga (SMCC). Students submit documents, spreadsheets, source code and SQL scripts. SARAS checks the work against approved rubrics. Faculty review the evidence, confirm or adjust provisional scores and release results to students.
 
 ### Roles
 | Role | Access |
@@ -445,7 +439,7 @@ Additional seeded student records keep their institutional email for recovery. T
 ### Steps
 ```bash
 # 1. Clone
-git clone https://github.com/frenzelferrer/SARAS-PROTOYPE.git SARAS
+git clone https://github.com/zyf3rr3r/SARAS.git SARAS
 cd SARAS
 
 # 2. Backend setup
@@ -686,5 +680,5 @@ B6 fix: Added a new `queue-worker` service that:
 ---
 
 *Last updated: 2026-09-05 by Antigravity (Session 5)*
-*Repository: https://github.com/frenzelferrer/SARAS-PROTOYPE*
+[SARAS repository](https://github.com/zyf3rr3r/SARAS)
 
