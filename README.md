@@ -55,7 +55,7 @@ pnpm exec vite --host 127.0.0.1
 
 Open the URL Vite prints, normally [http://127.0.0.1:3000](http://127.0.0.1:3000). Sign-in requires the Laravel API. If you already have a configured development database, [start Laravel and Vite locally](docs/guides/RUNNING_ONLY_PROTOTYPE.md). By default, Vite forwards `/api` to port `8000`.
 
-For the [Docker setup](docs/guides/RUN_SARAS.md#docker-setup), put `APP_KEY` and `JWT_SECRET` in the repository root `.env` before starting the services. Use [http://localhost](http://localhost) for the application and [http://localhost/api/health](http://localhost/api/health) for the API check. Migrations create the schema. The sample accounts belong to isolated tests only.
+The [Docker setup](docs/guides/RUN_SARAS.md#docker-setup) requires seven private settings before Compose can render. Use `npm run check:readiness` to check the build and configuration with temporary values and no running stack. Use the [isolated rehearsals](docs/guides/ISOLATED_DEMO.md#rehearse-without-changing-the-open-practice-session) for synthetic grading, access checks and recovery. See the [verification report](docs/reports/PRIORITY_12_TO_16.md) for deployment limits.
 
 ## Run local checks
 

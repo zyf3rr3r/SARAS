@@ -6,7 +6,7 @@
 
 import React, { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { authApi, type EffectiveCapabilities, type User } from "../api/services";
-import { getToken, setToken, removeToken } from "../api/client";
+import { getToken, setToken, removeToken, removeAssessmentSessionToken } from "../api/client";
 import { toast } from "sonner";
 
 export type BooleanCapabilityKey = Exclude<keyof EffectiveCapabilities, "canonical_role">;
@@ -73,9 +73,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [token, setTokenState] = useState<string | null>(getToken());
   const [isLoading, setIsLoading] = useState(true);
+  const [restoreFailed, setRestoreFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     const onSessionReplaced = () => {
+      setRestoreFailed(false);
       setTokenState(null);
       setUser(null);
       toast.error("This account was signed in elsewhere. Sign in again to continue.");
@@ -85,6 +88,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
+    let active = true;
     const restoreSession = async () => {
       const storedToken = getToken();
       if (!storedToken) {
@@ -102,28 +106,45 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return;
       }
 
-      try {
-        const { data } = await authApi.me();
-        setUser(data);
-        setTokenState(storedToken);
-      } catch (err: unknown) {
-        const status = (err as { response?: { status?: number } })?.response?.status;
-        if (status === 401) {
-          removeToken();
-          localStorage.removeItem("saras_user");
-          setTokenState(null);
-          setUser(null);
+      for (let attempt = 0; active && attempt < 2; attempt++) {
+        if (getToken() !== storedToken) break;
+        try {
+          const { data, config } = await authApi.me();
+          const current = getToken();
+          if (active && current && config.headers.Authorization === "Bearer " + current) {
+            setUser(data);
+            setTokenState(current);
+          }
+          break;
+        } catch (err: unknown) {
+          if (!active || getToken() !== storedToken) break;
+          const status = (err as { response?: { status?: number } })?.response?.status;
+          if (status === 401 || status === 403) {
+            removeToken();
+            removeAssessmentSessionToken();
+            localStorage.removeItem("saras_user");
+            setTokenState(null);
+            setUser(null);
+            break;
+          }
+          if (!attempt && (!status || status >= 500)) {
+            await new Promise(resolve => setTimeout(resolve, 600));
+            continue;
+          }
+          setRestoreFailed(true);
+          break;
         }
-      } finally {
-        setIsLoading(false);
       }
+      if (active) setIsLoading(false);
     };
     restoreSession();
-  }, []);
+    return () => { active = false; };
+  }, [retry]);
 
   const login = useCallback(async (identifier: string, password: string): Promise<User> => {
     const normalizedIdentifier = identifier.trim();
     const { data } = await authApi.login(normalizedIdentifier, password);
+    removeAssessmentSessionToken();
     setToken(data.access_token);
     setTokenState(data.access_token);
     setUser(data.user);
@@ -138,6 +159,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Clear local session state even if the remote token already expired
     } finally {
       removeToken();
+      removeAssessmentSessionToken();
       localStorage.removeItem("saras_user");
       setTokenState(null);
       setUser(null);
@@ -160,6 +182,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       resolveEffectiveCapability(user, capability),
     [user],
   );
+
+  if (restoreFailed && !user) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-[#F6F7FB] p-5">
+        <div role="alert" className="max-w-md rounded-xl border bg-white p-6 text-[#1D2433]">
+          <h1 className="text-xl font-semibold">SARAS could not check your session</h1>
+          <p className="my-4">Check your connection and try again to reopen this page.</p>
+          <button
+            className="min-h-11 rounded-lg bg-[#2A4AA8] px-5 text-white focus-visible:outline-2 focus-visible:outline-offset-2"
+            onClick={() => { setIsLoading(true); setRestoreFailed(false); setRetry(n => n + 1); }}
+          >
+            Retry session check
+          </button>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <AuthContext.Provider

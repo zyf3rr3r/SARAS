@@ -17,8 +17,8 @@ import {
 } from "./environment.mjs";
 import { demoLogin, sample } from "./workflow-api.mjs";
 
-export function uploadForm(examId, skill) {
-  const { name, bytes } = sample(skill, true);
+export function uploadForm(examId, skill, correct = true) {
+  const { name, bytes } = sample(skill, correct);
   const body = new FormData();
   body.set("exam_id", String(examId));
   body.set("skill_area", skill);
@@ -26,10 +26,13 @@ export function uploadForm(examId, skill) {
   return body;
 }
 
-export async function rehearsal({ servers = 1, grading = false }, run) {
+export async function rehearsal({ servers = 1, grading = false, modelPort }, run) {
   const python = preflight();
   let model = "http://127.0.0.1:1";
-  if (grading) {
+  if (modelPort !== undefined) {
+    assert(Number.isInteger(modelPort) && modelPort > 1023 && modelPort <= 65535 && !grading);
+    model = "http://" + host + ":" + modelPort;
+  } else if (grading) {
     await demoLogin();
     const log = readFileSync(path.join(runtime, "services.log"), "utf8");
     const port = log.match(/Listening on 127\.0\.0\.1:(\d+) \(version /)?.[1];
@@ -115,7 +118,7 @@ export async function rehearsal({ servers = 1, grading = false }, run) {
         throw Error("Rehearsal API did not start.");
       })
     );
-    await run({ exams, password, client, worker, port: ports[0], proxy: env.SARAS_DEMO_PROXY });
+    await run({ exams, password, client, worker, port: ports[0], proxy: env.SARAS_DEMO_PROXY, env });
   } finally {
     await Promise.all(
       children.map(async child => {

@@ -103,6 +103,11 @@ jspm_packages/
 tmp/
 temp/
 .tmp_verify/
+/scripts/ops/backups/
+saras-????????-??????-*.zip
+saras-????????-??????-*.zip.partial
+saras-backup-*.zip
+/docs/reports/PRIORITY_9_FACULTY_VALIDATION.md
 
 # Keep validation packets and extracted reviewer materials local.
 /outputs/SARAS-P9*/

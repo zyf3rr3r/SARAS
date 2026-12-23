@@ -57,16 +57,19 @@ See the [Priority 2 verification report](../reports/PRIORITY_2_WORKFLOW.md) for 
 
 ## Rehearse without changing the open practice session
 
-Run these from the repository root, one at a time. The first three commands each use new databases and remove them on exit. They use ten sample students, with numbers 1–5 assigned to Exam A and 6–10 to Exam B. The interactive demo keeps its five original accounts.
+Run these from the repository root. Each rehearsal uses fresh temporary databases and removes them on exit. The rehearsal roster assigns students 1 through 5 to Exam A and 6 through 10 to Exam B. The interactive demo keeps its five original accounts. Run one rehearsal at a time for comparable timing.
 
 | Command | What it checks |
 | --- | --- |
 | `npm run demo:load` | Ten students sign in through four loopback PHP servers. Each submits all four files, retries a duplicate and finishes the session. The worker stays off so this measures acceptance into the queue. |
-| `npm run demo:staff` | Edge or Chromium opens six staff logins. Proctor and faculty see their own rosters. API checks cover scope, incomplete results and restricted grading actions. |
+| `npm run demo:staff` | Edge or Chromium checks six staff accounts, student dashboard widths, session recovery, access to files across exams and restricted grading actions. |
+| `npm run demo:staff:chrome` | Repeat the same checks in an installed Google Chrome browser with a fresh profile. |
+| `npm run demo:feedback` | Start a separate loopback Ollama process using the installed model. Check three feedback attempts on each of eight practice submissions, including the original criterion marks and model provenance. |
+| `npm run demo:recovery` | Use PowerShell 7.2 or newer to package a database snapshot and the matching private upload tree. Restore to a new container and compare the records and file hashes. |
 | `npm run demo:journey` | After the interactive demo passes its startup checks, this command borrows its local model. It opens a temporary browser, interrupts one upload, loses one receipt, grades all four files, confirms and releases results, and verifies five PDF responses. The terminal prints the screenshot directory under `.tmp_verify/demo`. |
 | `npm run check:readiness` | Render the Compose configuration with temporary inputs and build the production client and Node bundle in a temporary directory. No service starts. |
 
-The browser scripts look for Edge in the standard Windows install directories, or Chromium or Google Chrome under `/usr/bin` on Linux. Keep the interactive demo running until `demo:journey` finishes. For manual review, use the [acceptance walkthrough](PILOT_ACCEPTANCE.md). See [verification results and limits](../reports/PRIORITY_4_TO_8.md).
+The browser scripts look for Edge and Chrome in the standard Windows install directories, or Chromium and Google Chrome under `/usr/bin` on Linux. Keep the interactive demo running until `demo:journey` finishes. The staff, recovery and feedback checks work without an interactive demo. For manual review, use the [acceptance walkthrough](PILOT_ACCEPTANCE.md). See the [operations guide](ISOLATED_OPERATIONS.md) and [verification results](../reports/PRIORITY_12_TO_16.md).
 
 ## Check grading accuracy
 

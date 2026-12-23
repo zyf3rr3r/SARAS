@@ -81,7 +81,7 @@ pwsh -NoProfile -File tests/run-sandbox.ps1
 
 The script keeps application records in SQLite memory. It starts a dedicated MySQL container with temporary storage, a fresh password and a random port on `127.0.0.1`. Before PHPUnit runs, the script checks Laravel's database settings and the MySQL hostname. It checks for leftover schemas and evaluation accounts after the tests, then stops the disposable container and removes its network. Each programming fixture runs in a separate container with networking disabled.
 
-To run all 215 backend tests in the same isolated environment as [GitHub CI](../../.github/workflows/ci.yml), install the [parser requirements](../../server-backend/scripts/parsers/requirements.txt) in your test Python environment and run the following from the repository root.
+To run the full backend suite in the same isolated environment as [GitHub CI](../../.github/workflows/ci.yml), install the [parser requirements](../../server-backend/scripts/parsers/requirements.txt) in your test Python environment and run the following from the repository root.
 
 ```powershell
 $env:SARAS_PARSER_PYTHON = python -c "import docx, sys; print(sys.executable)"
@@ -104,25 +104,18 @@ Each script creates a new SQLite file, seeds synthetic accounts, and starts Vite
 
 ## Docker setup
 
-Use Docker Compose with Linux containers on an isolated development machine. Check that ports 80, 443, 3000, 3306, 6379 and 8000 are available. The [Compose file](../../docker-compose.yml) publishes the gateway ports on all interfaces. The [gateway](../../nginx/nginx.conf) serves HTTP on port 80.
+Use Docker Compose with Linux containers on an isolated development machine. Check that ports 80, 443, 3000, 3306, 6379 and 8000 are available. The [Compose file](../../docker-compose.yml) binds published ports to loopback. The [gateway](../../nginx/nginx.conf) serves HTTP on port 80. Publishing a port alone does not establish TLS.
 
 ### Configure a new project
 
 Compose reads `.env` beside `docker-compose.yml`. The Laravel image excludes `server-backend/.env`. Keep existing keys and database passwords when restarting an existing project.
 
-For a fresh checkout, build the backend image and generate two keys. Compose may warn about the missing values during this step. The `--show` commands print the values without writing them to a file.
-
-```powershell
-docker compose build backend
-docker compose run --rm --no-deps backend php artisan key:generate --show
-docker compose run --rm --no-deps backend php artisan jwt:secret --show
-```
-
-Create the root `.env` privately. Put the first value, including its `base64:` prefix, in `APP_KEY` and the second in `JWT_SECRET`. Replace each password placeholder with a different local secret. Keep this file out of Git.
+For a fresh checkout, provide all seven secrets before running any Compose command. Use the approved secret store or a private root `.env` on an isolated development machine. Use a Laravel application key with the `base64:` prefix and 32 random bytes encoded in Base64. Generate a separate value for every other secret. Keep these values outside Git, screenshots and reports. The isolated demo and `npm run check:readiness` create their own temporary values.
 
 ```dotenv
 APP_KEY=<generated-app-key>
 JWT_SECRET=<generated-jwt-secret>
+REVERB_APP_SECRET=<private-reverb-secret>
 DB_USERNAME=saras_app
 DB_PASSWORD=<application-password>
 DB_ROOT_PASSWORD=<mysql-root-password>

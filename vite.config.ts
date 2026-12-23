@@ -243,7 +243,12 @@ export default defineConfig({
     },
     fs: {
       strict: true,
-      deny: ["**/.*"],
+      deny: [
+        "**/.*", "**/.git/**", "**/.tmp_verify/**", "**/*.{crt,pem,key}", "**/outputs/**",
+        "**/scripts/ops/backups/**", "**/docs/reports/PRIORITY_9_FACULTY_VALIDATION.md",
+        "**/saras-????????-??????-*.zip*", "**/saras-backup-*.zip",
+        "**/server-backend/storage/**", "**/server-backend/database/*.sqlite*",
+      ],
     },
   },
 });

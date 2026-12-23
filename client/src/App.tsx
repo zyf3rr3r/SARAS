@@ -1,32 +1,45 @@
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import NotFound from "@/pages/NotFound";
 import MobileTables from "@/components/saras/MobileTables";
 import SarasLogo from "@/components/saras/SarasLogo";
 import { Route, Switch, Redirect, useLocation } from "wouter";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { AuthProvider, useAuth, type BooleanCapabilityKey } from "./contexts/AuthContext";
 import Login from "./pages/LoginRedesign";
-import Register from "./pages/RegisterRedesign";
-import ForgotPassword from "./pages/ForgotPassword";
-import ResetPassword from "./pages/ResetPassword";
-import AdminUsers from "./pages/admin/Users";
-import StudentDashboard from "./pages/student/Dashboard";
-import SubmissionPortal from "./pages/student/Submit";
-import SubmissionTracking from "./pages/student/Tracking";
-import Results from "./pages/student/Results";
-import ResultsDatabase from "./pages/student/ResultsDatabase";
-import FacultyOverview from "./pages/faculty/Overview";
-import ReviewScreen from "./pages/faculty/Review";
-import RubricConfig from "./pages/faculty/Rubrics";
-import Analytics from "./pages/faculty/Analytics";
-import ExamManagement from "./pages/admin/Exams";
-import AuditLog from "./pages/admin/Audit";
-import RoomAssignments from "./pages/admin/RoomAssignments";
-import ProctorRoster from "./pages/proctor/Roster";
+import { SchoolYearProvider } from "./contexts/SchoolYearContext";
+
+const NotFound = lazy(() => import("./pages/NotFound"));
+const Register = lazy(() => import("./pages/RegisterRedesign"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
+const ResetPassword = lazy(() => import("./pages/ResetPassword"));
+const AdminUsers = lazy(() => import("./pages/admin/Users"));
+const StudentDashboard = lazy(() => import("./pages/student/Dashboard"));
+const SubmissionPortal = lazy(() => import("./pages/student/Submit"));
+const SubmissionTracking = lazy(() => import("./pages/student/Tracking"));
+const Results = lazy(() => import("./pages/student/Results"));
+const ResultsDatabase = lazy(() => import("./pages/student/ResultsDatabase"));
+const FacultyOverview = lazy(() => import("./pages/faculty/Overview"));
+const ReviewScreen = lazy(() => import("./pages/faculty/Review"));
+const RubricConfig = lazy(() => import("./pages/faculty/Rubrics"));
+const Analytics = lazy(() => import("./pages/faculty/Analytics"));
+const ExamManagement = lazy(() => import("./pages/admin/Exams"));
+const AuditLog = lazy(() => import("./pages/admin/Audit"));
+const RoomAssignments = lazy(() => import("./pages/admin/RoomAssignments"));
+const ProctorRoster = lazy(() => import("./pages/proctor/Roster"));
+
+function LoadingPage() {
+  return (
+    <div role="status" aria-live="polite" className="flex items-center justify-center min-h-screen">
+      <div className="text-center">
+        <SarasLogo size={48} alt="" className="mb-4 motion-safe:animate-pulse" />
+        <p className="text-gray-600">Loading SARAS...</p>
+      </div>
+    </div>
+  );
+}
 
 /**
  * ProtectedRoute — redirects to login if user is not authenticated.
@@ -37,16 +50,7 @@ const ProtectedRoute: React.FC<{
   capability?: BooleanCapabilityKey;
 }> = ({ component: Component, roles, capability }) => {
   const { isAuthenticated, isLoading, hasRole, can } = useAuth();
-  if (isLoading) {
-    return (
-      <div role="status" aria-live="polite" className="flex items-center justify-center min-h-screen">
-        <div className="text-center">
-          <SarasLogo size={48} alt="" className="mb-4 motion-safe:animate-pulse" />
-          <p className="text-gray-600">Loading SARAS...</p>
-        </div>
-      </div>
-    );
-  }
+  if (isLoading) return <LoadingPage />;
   if (!isAuthenticated) return <Redirect to="/" />;
   const roleAllowed = roles ? hasRole(roles) : true;
   const capabilityAllowed = capability ? can(capability) : false;
@@ -186,13 +190,6 @@ function Router() {
   );
 }
 
-// NOTE: About Theme
-// - First choose a default theme according to your design style (dark or light bg), than change color palette in index.css
-//   to keep consistent foreground/background color across components
-// - If you want to make theme switchable, pass `switchable` ThemeProvider and use `useTheme` hook
-
-import { SchoolYearProvider } from "./contexts/SchoolYearContext";
-
 function App() {
   return (
     <ErrorBoundary>
@@ -202,7 +199,9 @@ function App() {
             <TooltipProvider>
               <Toaster />
               <MobileTables />
-              <Router />
+              <Suspense fallback={<LoadingPage />}>
+                <Router />
+              </Suspense>
             </TooltipProvider>
           </SchoolYearProvider>
         </AuthProvider>

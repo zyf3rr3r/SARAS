@@ -82,6 +82,16 @@ if ($http) {
     require __DIR__ . '/seed.php';
 } elseif (($argv[1] ?? '') === 'accuracy') {
     require __DIR__ . '/accuracy.php';
+} elseif (($argv[1] ?? '') === 'feedback') {
+    require __DIR__ . '/feedback.php';
+} elseif (($argv[1] ?? '') === 'recovery-scores') {
+    $items = App\Models\Submission::where('status', 'queued')->get();
+    if ($items->count() !== 8 || App\Models\Submission::count() !== 8) {
+        throw new RuntimeException('Expected eight fresh recovery samples.');
+    }
+    foreach ($items as $submission) {
+        app(App\Services\EvaluationOrchestratorService::class)->runDeterministicChecks($submission);
+    }
 } elseif (($argv[1] ?? '') === 'verify') {
     require __DIR__ . '/verify.php';
 } elseif (($argv[1] ?? '') === 'worker') {

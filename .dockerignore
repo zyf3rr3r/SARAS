@@ -22,6 +22,11 @@ nginx/ssl/*.crt
 .manus-logs
 .pnpm-store
 .tmp_verify
+outputs
+scripts/ops/backups
+**/saras-????????-??????-*.zip*
+**/saras-backup-*.zip
+docs/reports/PRIORITY_9_FACULTY_VALIDATION.md
 anti-slop
 
 # Dependencies & build outputs

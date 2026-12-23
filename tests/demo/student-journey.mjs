@@ -14,18 +14,24 @@ import { rehearsal, uploadForm } from "./rehearsal.mjs";
 import { sample, skills } from "./workflow-api.mjs";
 import { verifyStaff } from "./staff-journey.mjs";
 
-const edge = [
+const browserPaths = process.argv.includes("--chrome") ? [
+  "C:/Program Files/Google/Chrome/Application/chrome.exe",
+  "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe",
+  "/usr/bin/google-chrome",
+] : [
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
   "C:/Program Files/Microsoft/Edge/Application/msedge.exe",
   "/usr/bin/chromium",
   "/usr/bin/google-chrome",
-].find(file => existsSync(file));
-assert(edge, "Install Edge or Chromium to run this rehearsal.");
+];
+const executable = browserPaths.find(file => existsSync(file));
+assert(executable, "Install the selected browser to run this rehearsal.");
 const web = express();
 const site = new URL("http://" + host + ":" + (await localPort()) + "/");
 const dir = join(runtime, "rehearsal-" + id);
 if (!process.argv.includes("--staff")) await mkdir(dir, { recursive: true });
 let failList = false;
+let blockedSessionChecks = 0;
 let interrupt = "";
 async function until(read, matches, detail, timeoutMs = 50000) {
   const deadline = Date.now() + timeoutMs;
@@ -40,15 +46,17 @@ async function until(read, matches, detail, timeoutMs = 50000) {
   assert.fail(detail);
 }
 
-async function withEdge(password, fn) {
+async function withBrowser(password, fn) {
   const debugPort = await localPort();
   const debug = "http://127.0.0.1:" + debugPort;
   const profile = await mkdtemp(join(tmpdir(), "saras-dashboard-test-"));
   const browser = spawn(
-    edge,
+    executable,
     [
       "--headless=new",
       "--disable-gpu",
+      "--disable-background-networking",
+      "--disable-sync",
       "--no-first-run",
       "--no-default-browser-check",
       "--remote-debugging-port=" + debugPort + "",
@@ -63,7 +71,7 @@ async function withEdge(password, fn) {
     const tabs = await until(
       async () => (await fetch(`${debug}/json/list`)).json(),
       result => result?.some(target => target.type === "page"),
-      "Edge did not expose a browser page over loopback"
+      "Browser did not expose a local debugging page"
     );
     socket = new WebSocket(tabs.find(target => target.type === "page").webSocketDebuggerUrl);
     await new Promise((resolve, reject) => {
@@ -115,6 +123,14 @@ async function withEdge(password, fn) {
     }
     try {
       await fn({ command, evaluate, signIn });
+    } catch (error) {
+      console.error("Last rehearsal view", await evaluate(`({
+        route: location.pathname, title: document.title,
+        headings: [...document.querySelectorAll('h1,h2,[role=alert]')].map(x => x.textContent.slice(0,100)).slice(0,5),
+        ready: document.readyState,
+        requests: performance.getEntriesByType("resource").slice(-10).map(r => [new URL(r.name).pathname,r.responseStatus])
+      })`).catch(() => "unavailable"));
+      throw error;
     } finally {
       await Promise.race([command("Browser.close").catch(() => {}), delay(1500)]);
       await delay(900);
@@ -178,6 +194,10 @@ await rehearsal(
       next();
     });
     web.use("/api", (req, res) => {
+      if (req.path === "/auth/me" && blockedSessionChecks > 0) {
+        blockedSessionChecks--;
+        return res.sendStatus(503);
+      }
       if (failList && req.path === "/submissions" && req.method === "GET") return res.sendStatus(503);
       const upload = req.method === "POST" && req.path === "/submissions";
       if (upload && interrupt === "before") {
@@ -213,7 +233,8 @@ await rehearsal(
     const server = web.listen(Number(site.port), host);
     try {
       await once(server, "listening");
-      await withEdge(password, async ({ command, evaluate, signIn: signInStudent }) => {
+      await withBrowser(password, async ({ command, evaluate, signIn: signInStudent }) => {
+        console.log("Isolated browser", (await command("Browser.getVersion")).product);
         await command("Page.enable");
         await command("Network.enable");
         await command("Network.setCacheDisabled", { cacheDisabled: true });
@@ -231,7 +252,11 @@ await rehearsal(
         }
         await resize(1440);
         if (staffOnly) {
-          await verifyStaff({ api, password, exams, site, until, command, evaluate, signIn: signInStudent });
+          await verifyStaff({
+            api, password, exams, site, until, command, evaluate, resize, signIn: signInStudent,
+            interruptSession: () => { blockedSessionChecks = 2; },
+          });
+          assert.equal(blockedSessionChecks, 0);
           return;
         }
         await signInStudent("2026-00001", "/student");
@@ -455,7 +480,7 @@ await rehearsal(
         const marks = review => review.criterion_scores.map(c => [c.criterion_code, c.awarded_points]);
         const reviews = [];
         let proctor;
-        await withEdge(password, async reviewer => {
+        await withBrowser(password, async reviewer => {
           await reviewer.signIn("proctor@saras.example.test", "/proctor");
           proctor = await reviewer.evaluate("localStorage.getItem('saras_token')");
           assert(proctor);

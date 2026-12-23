@@ -106,3 +106,16 @@ export function stopDatabases() {
   if (containers.length) stop(["stop", "--timeout", "10", ...containers]);
   if (network) stop(["network", "rm", network]);
 }
+
+// Expose only the immutable IDs from this run, never an operator-selected database.
+export function recoveryPair(env) {
+  if (!network || containers.length !== 2 || env.SARAS_DEMO_ID !== id ||
+      env.DB_DATABASE !== "saras_demo_" + id || env.DB_USERNAME !== "demo_" + id) {
+    throw Error("A fresh rehearsal environment is required.");
+  }
+  mysql("restore", {
+    MYSQL_DATABASE: env.DB_DATABASE, MYSQL_USER: env.DB_USERNAME,
+    MYSQL_PASSWORD: env.DB_PASSWORD, MYSQL_ROOT_PASSWORD: secret(), MYSQL_ROOT_HOST: "localhost",
+  });
+  return { source: containers[0], target: containers[2] };
+}

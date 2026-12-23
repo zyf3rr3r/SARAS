@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { uploadForm } from "./rehearsal.mjs";
 import { skills } from "./workflow-api.mjs";
 
-export async function verifyStaff({ api, password, exams, site, until, command, evaluate, signIn }) {
+export async function verifyStaff({ api, password, exams, site, until, command, evaluate, signIn, resize, interruptSession }) {
   const students = [];
   for (const [lab, number] of [
     ["A", "2026-00001"],
@@ -23,7 +23,11 @@ export async function verifyStaff({ api, password, exams, site, until, command, 
     await api(pdf, token, undefined, 403);
     await api(confirm, token, {}, 403);
     await api(release, token, scope, 403);
-    students.push({ number, user, token, scope, review, release, confirm, summary, pdf });
+    const path = "submissions/" + file.id;
+    const download = path + "/files/" + file.files[0].id;
+    await api(path + "/ai-attempts", token, undefined, 403);
+    await api(path + "/export-pdf", token, undefined, 403);
+    students.push({ number, user, token, scope, review, release, confirm, summary, pdf, path, download });
   }
 
   const login = async (role, route) => {
@@ -38,6 +42,8 @@ export async function verifyStaff({ api, password, exams, site, until, command, 
     const other = students[1 - index];
     await api(other.summary, student.token, undefined, 403);
     await api(other.pdf, student.token, undefined, 403);
+    const privateRoutes = [other.path, other.path + "/files", other.download, other.download + "/inspect"];
+    for (const route of privateRoutes) await api(route, student.token, undefined, 403);
     const token = await login(role, "/proctor");
     await command("Page.navigate", { url: new URL("/proctor/roster", site).href });
     const roster = await until(
@@ -51,6 +57,7 @@ export async function verifyStaff({ api, password, exams, site, until, command, 
     assert(rows.every(row => row.exam_id === student.scope.exam_id));
     assert.equal((await api(student.review, token)).status, "queued");
     await api(other.review, token, undefined, 403);
+    for (const route of privateRoutes) await api(route, token, undefined, 403);
     await api(other.release, token, other.scope, 403);
     await api(student.release, token, student.scope, 422);
     console.log(role, "opened assigned roster. Other exam and incomplete release blocked.");
@@ -76,4 +83,44 @@ export async function verifyStaff({ api, password, exams, site, until, command, 
     await api(student.release, token, student.scope, 403);
     console.log(role, "signed in, read scoped data and could not confirm or release scores.");
   }
+
+  const [student] = students;
+  await signIn(student.number, "/student");
+  const replacement = await evaluate("localStorage.getItem('saras_token')");
+  await api("auth/me", student.token, undefined, 401);
+  const cards = 'section[aria-labelledby=required-work-title] article';
+  await until(() => evaluate(`document.querySelectorAll('${cards}').length`), n => n === 4, "Missing student rows");
+  await resize(390);
+  interruptSession();
+  await command("Page.reload", { ignoreCache: true });
+  await until(() => evaluate("document.querySelector('main [role=alert] button')?.innerText"),
+    label => label === "Retry session check", "Missing session recovery action");
+  assert.equal(await evaluate("location.pathname"), "/student");
+  assert.equal(await evaluate(`document.querySelectorAll('${cards}').length`), 0);
+  assert.equal(await evaluate("document.documentElement.scrollWidth > innerWidth + 1"), false);
+  await evaluate("document.querySelector('main [role=alert] button').focus()");
+  assert.equal(await evaluate("document.activeElement?.innerText"), "Retry session check");
+  await command("Input.dispatchKeyEvent", {
+    type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13,
+  });
+  await command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await until(() => evaluate("!document.querySelector('main [role=alert] button')"),
+    Boolean, "Session retry did not start", 4000);
+  for (const width of [390, 768, 1440]) {
+    await resize(width);
+    const state = await until(
+      () => evaluate(`(() => {
+        const rows = Array.from(document.querySelectorAll('${cards}'), el => el.textContent);
+        return { rows, overflow: document.documentElement.scrollWidth > innerWidth + 1 };
+      })()`),
+      value => value?.rows.length === 4 && value.rows.some(x => x.includes("Queued")),
+      "The student dashboard did not show the uploaded Word file"
+    );
+    assert.equal(state.overflow, false);
+    assert.equal(state.rows.filter(x => x.includes("No file submitted") && x.includes("Pending")).length, 3);
+    assert(state.rows.some(x => x.includes("Queued") && x.includes("Track") && !x.includes("No file submitted")));
+  }
+  await api("auth/logout", replacement, {});
+  await api("auth/me", replacement, undefined, 401);
+  console.log("Student dashboard at 390, 768 and 1440 pixels passed. Replaced and logged-out sessions rejected.");
 }

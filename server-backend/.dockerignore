@@ -12,6 +12,8 @@ tests
 # Runtime logs, caches & private student submissions
 storage/logs/*
 storage/app/private/*
+**/saras-????????-??????-*.zip*
+**/saras-backup-*.zip
 storage/framework/cache/*
 storage/framework/sessions/*
 storage/framework/testing/*
