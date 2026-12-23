@@ -427,7 +427,7 @@ class Phase33ProvenanceAndGuardsTest extends TestCase
 
         // Release official result -> Proctor edit blocked with 409
         $this->actingAs($fx['proctor'], 'api')
-            ->postJson("/api/proctor/students/{$fx['student']->id}/release", [
+            ->postConfirmedRelease("/api/proctor/students/{$fx['student']->id}/release", [
                 'exam_id' => $fx['exam']->id, 'cycle_id' => $fx['cycle']->id,
             ])->assertOk();
 

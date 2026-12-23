@@ -696,6 +696,30 @@ PY;
         }
     }
 
+    public function test_alternative_programs_and_invalid_python_results(): void
+    {
+        $runner = app(ProgrammingSandboxService::class);
+        $cases = [
+            ['name' => 'empty', 'values' => [], 'expected' => 0],
+            ['name' => 'one', 'values' => [-5, 0, 7], 'expected' => 1],
+            ['name' => 'mixed', 'values' => [-2, -2, 3, 0, 4], 'expected' => 4],
+        ];
+        foreach ([
+            ['python', "def count_even(xs):\n    return len([x for x in xs if not x & 1])", 3],
+            ['java', 'public class Solution { public int countEven(int[] a) {
+                return (int) java.util.Arrays.stream(a).filter(x -> x % 2 == 0).count(); } }', 3],
+            ['c', 'int count_even(int *a, int n) {
+                return n == 0 ? 0 : !(a[0] & 1) + count_even(a + 1, n - 1); }', 3],
+            ['python', "def count_even(xs):\n    return any(x % 2 == 0 for x in xs)", 0],
+            ['python', "def count_even(xs):\n    pass", 0],
+        ] as [$language, $source, $expected]) {
+            $result = $runner->runTestSuite($language, $source, $cases);
+            $this->assertTrue($result['success'], $language . ' ' . ($result['error'] ?? ''));
+            $this->assertSame($expected, $result['passed_tests'], $language);
+        }
+        $this->assertFalse($runner->validateSyntax('python', "def count_even(xs):\n")['passed']);
+    }
+
     public function test_signature_requires_callable_arguments_and_not_just_a_matching_name(): void
     {
         $runner = app(ProgrammingSandboxService::class);
@@ -720,6 +744,7 @@ PY;
         foreach ([
             ['ORDER BY student_id', true, true],
             ['ORDER BY students.student_id ASC', true, true],
+            ['ORDER BY (students.student_id) ASC', true, true],
             ['ORDER BY 1 ASC', true, true],
             ['ORDER BY 1 ASC LIMIT 2', false, false],
             ['ORDER BY student_id ASC; SELECT student_id, full_name FROM students WHERE year_level = 2', false, null],

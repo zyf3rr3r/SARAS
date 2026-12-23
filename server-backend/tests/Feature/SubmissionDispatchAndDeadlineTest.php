@@ -47,6 +47,10 @@ class SubmissionDispatchAndDeadlineTest extends TestCase
 
         $submissionId = $resp->json('id');
         $this->assertSame(1, DB::table('jobs')->count());
+        $this->actingAs($ctx['student'], 'api')->getJson('/api/system/health')->assertForbidden();
+        config(['saras.allow_synthetic_ai_inference' => false]);
+        $this->actingAs($ctx['proctor'], 'api')->getJson('/api/system/health')
+            ->assertOk()->assertJsonPath('grading.pending', 1)->assertJsonPath('grading.failed', 0);
 
         // Student remains blocked from privileged grading endpoint
         $this->actingAs($ctx['student'], 'api')

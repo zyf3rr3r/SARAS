@@ -105,7 +105,12 @@ class EvaluationOrchestratorService
 
         $startPersist = microtime(true);
         $previousChecks = DeterministicCheck::where('submission_id', $submission->id)->orderBy('id')->get()->toArray();
-        DeterministicCheck::where('submission_id', $submission->id)->delete();
+        // The submission row is locked by the grading job. Deleting an empty
+        // index range here would also lock the gap used by other workers.
+        if ($previousChecks !== []) {
+            DeterministicCheck::whereKey(array_column($previousChecks, 'id'))
+                ->where('submission_id', $submission->id)->delete();
+        }
         $this->lastTelemetry['persistence_ms'] = ($this->lastTelemetry['persistence_ms'] ?? 0.0) + round((microtime(true) - $startPersist) * 1000.0, 2);
 
         $criteria = $this->getRubricCriteria($submission);
@@ -285,8 +290,10 @@ class EvaluationOrchestratorService
             $injectionDetected,
             $injectionSignals
         ) {
+            // Serialize attempts on the existing parent, never on a shared
+            // empty range in the attempts index for new submissions.
+            Submission::whereKey($submission->id)->lockForUpdate()->firstOrFail();
             $attemptNumber = ((int) AiEvaluationAttempt::where('submission_id', $submission->id)
-                ->lockForUpdate()
                 ->max('attempt_number')) + 1;
 
             $provenanceSnapshot = [
@@ -307,6 +314,7 @@ class EvaluationOrchestratorService
                 'input_sha256'               => $rawProvenance['input_sha256'] ?? null,
                 'system_prompt_sha256'       => $rawProvenance['system_prompt_sha256'] ?? null,
                 'response_sha256'            => $rawProvenance['response_sha256'] ?? null,
+                'feedback_warnings'          => $rawProvenance['feedback_warnings'] ?? [],
                 'submission_file_hashes'     => $submissionFileHashes,
                 'injection_signals_detected' => $injectionDetected,
                 'injection_signals'          => $injectionSignals,
@@ -1484,6 +1492,9 @@ class EvaluationOrchestratorService
             if (str_starts_with($clean, '=')) {
                 $clean = trim(substr($clean, 1));
             }
+            if (str_starts_with($clean, '+')) {
+                $clean = ltrim(substr($clean, 1));
+            }
             // A space between references can be Excel's intersection operator.
             if (preg_match('/[A-Z0-9$]\s+[A-Z0-9$]/', $clean)) {
                 return $clean;
@@ -1528,7 +1539,8 @@ class EvaluationOrchestratorService
             if (preg_match('/^([A-Z]+\d+)\*([A-Z]+\d+)$/', $normExpected, $m)) {
                 $factors = SpreadsheetFormulaTerms::extract($normActual, '*');
                 if ($factors === [$m[1], $m[2]] || $factors === [$m[2], $m[1]]
-                    || ($normActual === "PRODUCT({$m[1]}:{$m[2]})" && $this->adjacentCells($m[1], $m[2]))) {
+                    || (in_array($normActual, ["PRODUCT({$m[1]}:{$m[2]})", "PRODUCT({$m[2]}:{$m[1]})"], true)
+                        && $this->adjacentCells($m[1], $m[2]))) {
                     return true;
                 }
             }
@@ -1541,7 +1553,9 @@ class EvaluationOrchestratorService
                 if ($end >= $start && ($end - $start) <= 50) {
                     $subtotal9 = "SUBTOTAL(9,{$col}{$start}:{$col}{$end})";
                     $subtotal109 = "SUBTOTAL(109,{$col}{$start}:{$col}{$end})";
-                    if (in_array($normActual, [$subtotal9, $subtotal109], true)
+                    // SUMPRODUCT with one array adds each value in the range.
+                    $sumProduct = "SUMPRODUCT({$col}{$start}:{$col}{$end})";
+                    if (in_array($normActual, [$subtotal9, $subtotal109, $sumProduct], true)
                         || $this->sumsColumnRange($normActual, $col, $start, $end)) {
                         return true;
                     }

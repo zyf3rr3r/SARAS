@@ -132,7 +132,13 @@ async function confirmAndRelease(s) {
   const ready = await hidden(s);
   assert(ready.is_complete && ready.competencies.every(c => c.is_verified));
   console.log(s.reviewer, "confirmed four scores, disclosure still blocked");
-  const release = await request(token, s.release, { body: s.scope });
+  const preview = await request(token, s.result("summary"));
+  assert.equal(preview.competencies.length, 4);
+  assert(preview.release_revision && !ready.release_revision);
+  await request(token, s.release, { body: s.scope, status: 422 });
+  const release = await request(token, s.release, {
+    body: { ...s.scope, confirm_release: true, release_revision: preview.release_revision },
+  });
   assert.equal(release.released_count, 4);
   assert.equal(release.already_released, false);
   const repeat = await request(token, s.release, { body: s.scope });

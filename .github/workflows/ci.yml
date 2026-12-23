@@ -2,7 +2,7 @@ name: SARAS CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, improvements/saras-rc2]
   pull_request:
     branches: [main]
 
@@ -72,3 +72,18 @@ jobs:
 
       - name: Run all PHPUnit tests with in-memory SQLite and disposable MySQL
         run: pwsh -NoProfile -File ../tests/run-sandbox.ps1 -FullSuite
+
+      - name: Set up Node for the synthetic classroom
+        if: github.event_name == 'push' && github.ref == 'refs/heads/improvements/saras-rc2'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify 400 synthetic submissions with active workers
+        if: github.event_name == 'push' && github.ref == 'refs/heads/improvements/saras-rc2'
+        timeout-minutes: 35
+        shell: bash
+        run: |
+          export PATH="$RUNNER_TEMP/saras-parser/bin:$PATH"
+          node ../tests/demo/classroom-load.mjs 100 | tee "$RUNNER_TEMP/classroom.log"
+          tail -n 1 "$RUNNER_TEMP/classroom.log" >> "$GITHUB_STEP_SUMMARY"

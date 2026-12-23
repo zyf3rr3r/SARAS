@@ -174,30 +174,59 @@ test("full student upload, pre-release denial, proctor review/release, and PDF d
     // 2. Proctor signs into Edge review page, confirms score, and releases results
     await signIn("proctor@phase33.example.test", "/proctor");
     await command("Page.navigate", { url: new URL(`/proctor/review?id=${uploaded.id}`, site).href });
-    await until(() => evaluate("document.body.innerText"), (t) => t && t.includes("Browser P33 Student"), "Proctor review did not load student submission");
+    await until(() => evaluate("document.body.innerText"), t => t?.includes("Browser P33 Student"), "Proctor review did not load student submission", 30000);
 
-    const proctorToken = await apiLogin(primary, "proctor@phase33.example.test");
-    const reviewData = await (await fetch(new URL(`/api/proctor/submissions/${uploaded.id}/review`, primary), {
-      headers: { Accept: "application/json", Authorization: `Bearer ${proctorToken}` },
-    })).json();
-    const confirmRes = await fetch(new URL(`/api/submissions/${uploaded.id}/confirm-score`, primary), {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${proctorToken}` },
-      body: JSON.stringify({
-        review_revision: reviewData.review_revision,
-        criteria_scores: [{ criterion_id: reviewData.criterion_scores[0].criterion_id, awarded_points: 10 }],
+    // Use the same synthetic session as a second tab. Signing in again
+    // would invalidate the workstation session and turn this into a 401.
+    async function confirmInOtherTab(id) {
+      const { proctorApi, gradingApi } = await import("/src/api/services.ts");
+      const { data } = await proctorApi.getSubmission(id);
+      const result = await gradingApi.confirmScore(id, {
+        review_revision: data.review_revision,
+        criteria_scores: [{ criterion_id: data.criterion_scores[0].criterion_id, awarded_points: 10 }],
         feedback: "Verified document title in browser journey.",
         remark: "Proctor confirmed deterministic 10/10.",
-      }),
-    });
-    assert.equal(confirmRes.status, 200);
+      });
+      return result.status;
+    }
+    assert.equal(await evaluate("(" + confirmInOtherTab + ")(" + uploaded.id + ")"), 200);
 
-    const releaseRes = await fetch(new URL(`/api/proctor/students/${fixture.student_id}/release`, primary), {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json", Authorization: `Bearer ${proctorToken}` },
-      body: JSON.stringify({ exam_id: fixture.exam_id, cycle_id: fixture.cycle_id }),
-    });
-    assert.equal(releaseRes.status, 200);
+    // An offline edit stays in the open tab. When the other evaluator's
+    // confirmation is discovered on retry, explicitly choose the saved record.
+    const click = async label => {
+      const selector = "[...document.querySelectorAll('button')].find(b => !b.disabled && b.innerText.trim() === " + JSON.stringify(label) + ")";
+      await until(() => evaluate("!!" + selector), Boolean, "Missing action " + label);
+      await evaluate(selector + ".click()");
+    };
+    const waitText = text => until(() => evaluate("document.body.innerText"), value => value?.includes(text), "Missing " + text);
+    await evaluate("document.querySelector('input[type=number]').select()");
+    await command("Input.insertText", { text: "10" });
+    await evaluate("document.getElementById('score-change-remark').focus()");
+    await command("Input.insertText", { text: "Checked the document title against the rubric." });
+    await evaluate("document.querySelector('textarea[placeholder*=summary]').focus()");
+    await command("Input.insertText", { text: "Unsaved review from the browser" });
+    await waitText("Unsaved edits");
+    await command("Network.enable");
+    await command("Network.setBlockedURLs", { urls: ["*/api/proctor/submissions/*/review*"] });
+    await click("Save Adjusted Criterion Scores");
+    await waitText("Save not verified");
+    await command("Network.setBlockedURLs", { urls: [] });
+    assert.match(await evaluate("document.querySelector('textarea[placeholder*=summary]').value"), /Unsaved review/);
+    await click("Save Adjusted Criterion Scores");
+    await waitText("This assessment changed");
+    await waitText("Verified document title in browser journey.");
+    await waitText("Unsaved review from the browser");
+    await click("Discard draft and load latest");
+    await click("Preview and release");
+    await waitText("Review results before release");
+    await waitText("10 / 10");
+    await click("Cancel");
+    const args = [fixture.student_id, fixture.cycle_id, fixture.exam_id].join(",");
+    assert.equal(await evaluate("import('/src/api/services.ts').then(m=>m.resultsApi.getStudentSummary(" +
+      args + ")).then(r=>r.data.is_released)"), false);
+    await click("Preview and release");
+    await click("Confirm release");
+    await waitText("Released");
 
     // 3. Student signs back into Edge results page and verifies released result + PDF download
     await signIn("BROWSER-P33-01", "/student");

@@ -245,7 +245,7 @@ class MissingRubricAndFileReleaseBlockerTest extends TestCase
         $this->assertTrue($state['ready_for_release']);
 
         $this->actingAs($scope['proctor'], 'api')
-            ->postJson("/api/proctor/students/{$scope['student']->id}/release?cycle_id={$scope['cycle']->id}&exam_id={$scope['exam']->id}")
+            ->postConfirmedRelease("/api/proctor/students/{$scope['student']->id}/release?cycle_id={$scope['cycle']->id}&exam_id={$scope['exam']->id}")
             ->assertOk()
             ->assertJsonPath('released_count', 1);
 

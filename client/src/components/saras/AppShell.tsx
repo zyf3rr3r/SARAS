@@ -430,22 +430,37 @@ export default function AppShell({
     window.location.href = "/";
   };
 
-  const [systemHealth, setSystemHealth] = useState<SystemHealthResponse | null>(null);
+  const [systemHealth, setSystemHealth] = useState<SystemHealthResponse | null>();
   useEffect(() => {
     if (role === "student") return;
     let mounted = true;
-    systemApi
-      .getHealth()
-      .then((res) => {
-        if (mounted) setSystemHealth(res.data);
-      })
-      .catch(() => {
-        // Ignore offline/demo errors in header probe
-      });
+    let pending = false;
+    async function refresh() {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const { data } = await systemApi.getHealth();
+        if (mounted) setSystemHealth(data?.engines && data.grading ? data : null);
+      } catch {
+        if (mounted) setSystemHealth(null);
+      } finally {
+        pending = false;
+      }
+    }
+    void refresh();
+    const interval = window.setInterval(refresh, 30000);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
       mounted = false;
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refresh);
     };
   }, [role]);
+
+  const engines = systemHealth?.engines;
+  const healthTitle = !systemHealth ? "Status unavailable"
+    : systemHealth.status !== "ready" ? "Check grading"
+    : Object.values(systemHealth.engines).includes("disabled") ? "Limited automation" : "Engines ready";
 
   const sidebarProps = {
     role,
@@ -559,22 +574,20 @@ export default function AppShell({
             </div>
           )}
           <div className="ml-auto flex min-w-0 items-center gap-2 sm:gap-3 sm:shrink-0">
-            {role !== "student" && systemHealth && (
+            {role !== "student" && systemHealth !== undefined && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <button
-                    aria-label="Inspect evaluation engine readiness"
+                    aria-label={"Grading status. " + healthTitle}
                     className={cn(
-                      "hidden md:inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8]",
-                      systemHealth.status === "ready"
+                      "inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2A4AA8]",
+                      systemHealth?.status === "ready" && healthTitle === "Engines ready"
                         ? "border-[#0A6B0A]/30 bg-[#BFF5D9]/40 text-[#0A6B0A]"
                         : "border-[#B45309]/30 bg-[#FEF3C7]/60 text-[#B45309]"
                     )}
                   >
                     <ShieldCheck size={14} />
-                    <span>
-                      {systemHealth.status === "ready" ? "Engines Ready" : "Engine Notice"}
-                    </span>
+                    <span className="hidden md:inline">{healthTitle}</span>
                   </button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent
@@ -583,48 +596,41 @@ export default function AppShell({
                   className="w-64 rounded-xl border border-[#E4E7EE] bg-white p-2.5 shadow-lg z-50 text-xs"
                 >
                   <div className="font-bold text-[#1D2433] pb-1.5 border-b border-[#E4E7EE]">
-                    Pre-Flight Engine Readiness
+                    {healthTitle}
                   </div>
-                  <dl className="mt-2 space-y-1.5 text-[#344054]">
-                    <div className="flex items-center justify-between">
-                      <dt>Database Store</dt>
-                      <dd className="font-mono font-semibold text-[#0A6B0A]">
-                        {systemHealth.engines.database}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt>DOCX / XLSX Parser</dt>
-                      <dd className="font-mono font-semibold text-[#0A6B0A]">
-                        {systemHealth.engines.docx_xlsx_parser}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt>Code Runner</dt>
-                      <dd className="font-mono font-semibold text-[#1D2433]">
-                        {systemHealth.engines.programming_sandbox}
-                      </dd>
-                    </div>
-                    <div className="flex items-center justify-between">
-                      <dt>SQL Evaluator</dt>
-                      <dd className="font-mono font-semibold text-[#1D2433]">
-                        {systemHealth.engines.database_sandbox}
-                      </dd>
-                    </div>
-                    {systemHealth.features?.web_development && (
-                      <div className="flex items-center justify-between">
-                        <dt>Web PHP Runner</dt>
-                        <dd className="font-mono font-semibold text-[#1D2433]">
-                          {systemHealth.engines.web_runner}
-                        </dd>
-                      </div>
-                    )}
-                    <div className="flex items-center justify-between">
-                      <dt>Local LLM (Ollama)</dt>
-                      <dd className="font-mono font-semibold text-[#1D2433]">
-                        {systemHealth.engines.ollama_ai}
-                      </dd>
-                    </div>
-                  </dl>
+                  {systemHealth && engines ? (
+                    <>
+                      <dl className="mt-2 space-y-1.5 text-[#344054]">
+                        {[
+                          ["Database", engines.database],
+                          ["Word parser", engines.docx_parser],
+                          ["Spreadsheet parser", engines.xlsx_parser],
+                          ["Code runner", engines.programming_sandbox],
+                          ["SQL evaluator", engines.database_sandbox],
+                          ["Ollama model", engines.ollama_ai],
+                          ...(systemHealth.features?.web_development ? [["Web runner", engines.web_runner]] : []),
+                          ["Queue (" + engines.queue_connection + ")", engines.queue],
+                          ["Grading worker", engines.worker],
+                          ["Pending submissions", String(systemHealth.grading.pending ?? "unknown")],
+                          ["Failed submissions", String(systemHealth.grading.failed ?? "unknown")],
+                        ].map(([label, value]) => (
+                          <div key={label} className="flex items-center justify-between gap-2">
+                            <dt>{label}</dt>
+                            <dd className={cn("font-semibold",
+                              value === "online" ? "text-green-800" :
+                              ["offline", "delayed", "unknown"].includes(value) ||
+                              (label === "Failed submissions" && Number(value) > 0) ? "text-red-800" : "text-slate-600"
+                            )}>{value.replaceAll("_", " ")}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                      <p className="mt-2 border-t pt-2 text-slate-600">
+                        Checked {new Date(systemHealth.timestamp).toLocaleTimeString()}
+                        {systemHealth.grading.heartbeat_age_seconds != null &&
+                          " · Last worker signal " + systemHealth.grading.heartbeat_age_seconds + "s ago"}
+                      </p>
+                    </>
+                  ) : <p className="mt-2">Could not check grading services. Retrying automatically.</p>}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}

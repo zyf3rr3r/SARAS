@@ -76,8 +76,10 @@ $rules = [
 $cycle = RevalidaCycle::create(['school_year_label' => 'Demo 2026-2027', 'status' => 'active', 'is_active' => true]);
 $admin = $staff['admin'];
 $exams = [];
+$size = $loadSize ?: 10;
+$split = intdiv($size, 2);
 $rosters = ($argv[1] ?? '') === 'seed-accuracy'
-    ? ['A' => ['proctor', range(1, 5)], 'B' => ['faculty', range(6, 10)]]
+    ? ['A' => ['proctor', range(1, $split)], 'B' => ['faculty', range($split + 1, $size)]]
     : ['A' => ['proctor', [1, 2, 5]], 'B' => ['faculty', [3, 4]]];
 foreach ($rosters as $lab => [$role, $students]) {
     $proctor = $staff[$role];
@@ -107,7 +109,7 @@ foreach ($rosters as $lab => [$role, $students]) {
             ]);
         }
     }
-    $room = Room::create(['name' => "Demo Lab $lab", 'capacity' => 20]);
+    $room = Room::create(['name' => "Demo Lab $lab", 'capacity' => max(20, count($students))]);
     foreach ($students as $number) {
         $student = User::create($scope + [
             'name' => $number === 5 ? 'Grading Sample' : "Practice Student $number",

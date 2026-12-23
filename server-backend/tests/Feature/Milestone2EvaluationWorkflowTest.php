@@ -501,7 +501,7 @@ class Milestone2EvaluationWorkflowTest extends TestCase
 
         // 6. Proctor releases official results after confirmation
         $this->actingAs($scope['proctor'], 'api')
-            ->postJson("/api/proctor/students/{$scope['student']->id}/release", [
+            ->postConfirmedRelease("/api/proctor/students/{$scope['student']->id}/release", [
                 'exam_id'  => $scope['exam']->id,
                 'cycle_id' => $scope['cycle']->id,
             ])

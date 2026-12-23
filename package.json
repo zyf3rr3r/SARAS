@@ -10,6 +10,7 @@
     "demo:workflow": "node tests/demo/workflow-submit.mjs && node tests/demo/workflow-roles.mjs && node tests/demo/workflow-release.mjs && node tests/demo/workflow-reports.mjs",
     "demo:concurrency": "node tests/demo/workflow-concurrency.mjs",
     "demo:load": "node tests/demo/exam-load.mjs",
+    "demo:classroom": "node tests/demo/classroom-load.mjs",
     "demo:journey": "node tests/demo/student-journey.mjs",
     "demo:staff": "node tests/demo/student-journey.mjs --staff",
     "demo:staff:chrome": "node tests/demo/student-journey.mjs --staff --chrome",

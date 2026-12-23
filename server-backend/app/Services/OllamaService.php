@@ -519,6 +519,10 @@ class OllamaService
             ];
         }
 
+        $provenance['feedback_warnings'] = \App\Support\FeedbackReview::warnings(
+            $validated['justification'] . "\n" . $validated['feedback'], $trustedRubric['criteria']
+        );
+
         return [
             'success'                    => true,
             'status'                     => 'completed',

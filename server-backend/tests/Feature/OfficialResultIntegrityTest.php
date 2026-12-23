@@ -84,7 +84,7 @@ class OfficialResultIntegrityTest extends TestCase
         $secondScore = $this->confirmedScore($second, 'database', 84);
 
         $this->actingAs($proctor, 'api')
-            ->postJson("/api/proctor/students/{$student->id}/release", $this->scopePayload($first))
+            ->postConfirmedRelease("/api/proctor/students/{$student->id}/release", $this->scopePayload($first))
             ->assertOk()
             ->assertJsonPath('released_count', 1);
 
@@ -145,7 +145,7 @@ class OfficialResultIntegrityTest extends TestCase
             ->assertJsonPath('final_score.status', 'confirmed')
             ->assertJsonPath('final_score.final_score', 88);
 
-        $this->postJson(
+        $this->postConfirmedRelease(
             "/api/proctor/students/{$scope['student']->id}/release",
             $this->scopePayload($scope)
         )
@@ -194,6 +194,25 @@ class OfficialResultIntegrityTest extends TestCase
         $this->assertNull($score->released_by);
     }
 
+    public function test_release_requires_confirmation_and_a_current_preview_for_every_subject(): void
+    {
+        $scope = $this->scope('REVISION', ['word', 'database']);
+        $first = $this->confirmedScore($scope, 'word', 90);
+        $second = $this->confirmedScore($scope, 'database', 85);
+        $url = "/api/proctor/students/{$scope['student']->id}/release";
+        $summary = "/api/results/student/{$scope['student']->id}/summary?" . $this->scopeQuery($scope);
+        $this->actingAs($scope['student'], 'api')->getJson($summary)->assertOk()->assertJsonPath('release_revision', null);
+        $preview = $this->actingAs($scope['proctor'], 'api')->getJson($summary)
+            ->assertOk()->assertJsonCount(2, 'competencies');
+        $body = $this->scopePayload($scope) + ['release_revision' => $preview->json('release_revision')];
+        $this->postJson($url, $body)->assertUnprocessable()->assertJsonValidationErrors('confirm_release');
+        $second->update(['proctor_feedback' => 'A second evaluator changed this feedback.']);
+        $this->postJson($url, $body + ['confirm_release' => true])->assertConflict();
+        $this->assertFalse((bool) $first->fresh()->is_released);
+        $this->assertFalse((bool) $second->fresh()->is_released);
+        $this->postConfirmedRelease($url, $this->scopePayload($scope))->assertOk();
+    }
+
     public function test_complete_explicitly_released_assessment_generates_pdf_and_repeat_release_is_safe(): void
     {
         $scope = $this->scope('PDF-READY', ['word', 'database']);
@@ -201,7 +220,7 @@ class OfficialResultIntegrityTest extends TestCase
         $this->confirmedScore($scope, 'database', 85);
 
         $this->actingAs($scope['proctor'], 'api')
-            ->postJson("/api/proctor/students/{$scope['student']->id}/release", $this->scopePayload($scope))
+            ->postConfirmedRelease("/api/proctor/students/{$scope['student']->id}/release", $this->scopePayload($scope))
             ->assertOk()
             ->assertJsonPath('released_count', 2)
             ->assertJsonPath('already_released', false);
@@ -236,7 +255,7 @@ class OfficialResultIntegrityTest extends TestCase
         $score = $this->confirmedScore($scope, 'web_development', 89);
 
         $this->actingAs($scope['proctor'], 'api')
-            ->postJson(
+            ->postConfirmedRelease(
                 "/api/proctor/students/{$scope['student']->id}/release",
                 $this->scopePayload($scope)
             )

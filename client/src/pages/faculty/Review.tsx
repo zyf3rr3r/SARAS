@@ -7,6 +7,8 @@ import StatusChip from "@/components/saras/StatusChip";
 import SkillIcon from "@/components/saras/SkillIcon";
 import { proctorApi, gradingApi, submissionsApi, resultsApi } from "@/api/services";
 import type { ScoreHistoryEntry, ItemizedCriterionScore } from "@/api/services";
+import { compareReviews, loadedReview, type ReviewDraft } from "@/lib/reviewDraft";
+import { discardReview, useReviewGuard } from "@/lib/useReviewGuard";
 import { prepareReviewScores } from "@/lib/reviewScores";
 import { useAuth } from "@/contexts/AuthContext";
 import { Link, useLocation, useSearchParams } from "wouter";
@@ -42,6 +44,7 @@ import {
 } from "lucide-react";
 import { useState, useEffect, useCallback, useMemo, useRef, Fragment } from "react";
 import { toast } from "sonner";
+import ReleaseDialog, { type ReleaseScope } from "@/components/saras/ReleaseDialog";
 import { downloadBlob } from "@/lib/utils";
 import { maxPointsOf } from "@/lib/scoreFormat";
 import FilePreviewModal from "@/components/saras/FilePreviewModal";
@@ -119,6 +122,21 @@ export default function FacultyReview() {
   const [remark, setRemark] = useState("");
   const [supportingEvidence, setSupportingEvidence] = useState("");
   const [criterionDrafts, setCriterionDrafts] = useState<ItemizedCriterionScore[]>([]);
+  const [savedDraft, setSavedDraft] = useState<ReviewDraft | null>(null);
+  const [conflict, setConflict] = useState<any>(null);
+  const [saveWarning, setSaveWarning] = useState("");
+  const draft = { score, criteria: criterionDrafts, feedback, remark, supportingEvidence };
+  const dirty = !!(submissionId && savedDraft && String(submission?.id) === submissionId &&
+    JSON.stringify(savedDraft) !== JSON.stringify(draft));
+  useReviewGuard(dirty);
+  const applyDraft = useCallback((next: ReviewDraft) => {
+    setScore(next.score);
+    setFeedback(next.feedback);
+    setRemark(next.remark);
+    setSupportingEvidence(next.supportingEvidence);
+    setCriterionDrafts(next.criteria);
+  }, []);
+  const comparison = savedDraft && conflict ? compareReviews(savedDraft, draft, loadedReview(conflict)) : null;
   const [scoreHistory, setScoreHistory] = useState<ScoreHistoryEntry[]>([]);
   const [historyPage, setHistoryPage] = useState(1);
   const [historyLastPage, setHistoryLastPage] = useState(1);
@@ -129,7 +147,7 @@ export default function FacultyReview() {
   const [startingGrading, setStartingGrading] = useState(false);
   const [downloading, setDownloading] = useState<number | null>(null);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
-  const [releasingResults, setReleasingResults] = useState(false);
+  const [releaseScope, setReleaseScope] = useState<ReleaseScope | null>(null);
   const [downloadingFullPdf, setDownloadingFullPdf] = useState(false);
   const [activeQueueFilter, setActiveQueueFilter] = useState<string>("all");
   const [evaluationFilter, setEvaluationFilter] = useState<"all" | "pending" | "evaluated">("all");
@@ -389,9 +407,10 @@ export default function FacultyReview() {
   }, [setSearchParams]);
 
   const handleBackToQueue = useCallback(() => {
+    if (dirty && !discardReview()) return;
     setSubmissionId(null);
     setSearchParams({});
-  }, [setSearchParams]);
+  }, [dirty, setSearchParams]);
 
   const handleDownloadAssessmentSheetPdf = async () => {
     if (!submissionId) return;
@@ -409,44 +428,39 @@ export default function FacultyReview() {
   };
 
   useEffect(() => {
+    let active = true;
     setLoadError(null);
+    setSaveWarning("");
+    setSavedDraft(null);
+    setConflict(null);
+    setReleaseScope(null);
+    setSubmission(null);
+    applyDraft(loadedReview({}));
     if (submissionId) {
       setLoading(true);
       proctorApi
         .getSubmission(Number(submissionId))
         .then(({ data }) => {
+          if (!active) return;
+          const initial = loadedReview(data);
           setSubmission(data);
-          const criteriaList: ItemizedCriterionScore[] =
-            data.criterion_scores || data.itemized_scoring?.criteria || [];
-          setCriterionDrafts(
-            criteriaList.map((c: ItemizedCriterionScore) => ({
-              ...c,
-              awarded_points: c.awarded_points,
-              criterion_feedback: c.criterion_feedback ?? "",
-            }))
-          );
-          const derived =
-            data.itemized_scoring?.calculated_total ??
-            data.final_score?.faculty_score ??
-            data.final_score?.final_score ??
-            data.ai_assessment?.score ??
-            "";
-          setScore(String(derived));
-          setFeedback(data.final_score?.proctor_feedback ?? data.final_score?.faculty_feedback ?? data.ai_assessment?.feedback ?? "");
-          setSupportingEvidence("");
+          setSavedDraft(initial);
+          applyDraft(initial);
         })
         .catch((error: any) => {
+          if (!active) return;
           setSubmission(null);
           setScore("");
           setFeedback("");
           setLoadError(error?.response?.status === 403 ? "This submission is outside your assigned roster." : "This submission could not be loaded. Check your connection and try again.");
         })
-        .finally(() => setLoading(false));
+        .finally(() => { if (active) setLoading(false); });
     } else {
       setLoading(true);
       proctorApi
         .getReviewQueue()
         .then(({ data }) => {
+          if (!active) return;
           const list = Array.isArray(data)
             ? data
             : data && Array.isArray((data as any).data)
@@ -455,12 +469,14 @@ export default function FacultyReview() {
           setQueue(list);
         })
         .catch((error: any) => {
+          if (!active) return;
           setQueue([]);
           setLoadError(error?.response?.status === 403 ? "You do not have permission to view this review queue." : "The review queue could not be loaded. Check your connection and try again.");
         })
-        .finally(() => setLoading(false));
+        .finally(() => { if (active) setLoading(false); });
     }
-  }, [submissionId, reviewRefresh]);
+    return () => { active = false; };
+  }, [submissionId, reviewRefresh, applyDraft]);
 
   const derivedTotalScore = useMemo(() => {
     if (criterionDrafts.length > 0) {
@@ -478,8 +494,19 @@ export default function FacultyReview() {
     return Number(submission?.final_score?.max_points || 100);
   }, [criterionDrafts, submission?.final_score?.max_points]);
 
+  const resolveConflict = (keepEdits: boolean) => {
+    if (!conflict || !comparison) return;
+    const latest = loadedReview(conflict);
+    setSubmission(conflict);
+    setSavedDraft(latest);
+    applyDraft(keepEdits ? comparison.merged : latest);
+    setConflict(null);
+    setSaveWarning("");
+    loadScoreHistory(Number(submissionId), 1);
+  };
+
   const handleConfirm = async (override: boolean) => {
-    if (!submissionId) return;
+    if (!submissionId || saving || conflict || String(submission?.id) !== submissionId) return;
     if (override ? !canModifyScores : !canValidateScores) {
       toast.error(
         override
@@ -507,6 +534,7 @@ export default function FacultyReview() {
       return;
     }
 
+    setSaveWarning("");
     setSaving(true);
     try {
       await gradingApi.confirmScore(Number(submissionId), {
@@ -517,6 +545,8 @@ export default function FacultyReview() {
         justification: remark.trim(),
         supporting_evidence: supportingEvidence.trim() || null,
       });
+      if (activeHistoryId.current !== Number(submissionId)) return;
+      setSavedDraft(null);
       toast.success(
         override
           ? "Itemized criterion scores saved. Result release is still required."
@@ -527,11 +557,31 @@ export default function FacultyReview() {
       setSupportingEvidence("");
       loadScoreHistory(Number(submissionId), 1);
     } catch (error: any) {
+      if (activeHistoryId.current !== Number(submissionId)) return;
+      const denied = () => {
+        setSavedDraft(null);
+        applyDraft(loadedReview({}));
+        setSubmission(null);
+        setLoadError("You can no longer review this assessment.");
+      };
+      const unavailable = (cause: any) => {
+        if ([401, 403, 404].includes(cause?.response?.status)) denied();
+        else setSaveWarning("Save not verified. Your draft is still in this tab. Check your connection and retry.");
+      };
       if (error?.response?.status === 409) {
-        toast.error(error.response.data?.message || "This assessment changed. The latest record is loading.");
-        setReviewRefresh((refresh) => refresh + 1);
+        try {
+          const { data } = await proctorApi.getSubmission(Number(submissionId));
+          if (activeHistoryId.current !== Number(submissionId)) return;
+          if (String(data.id) !== submissionId) return denied();
+          setConflict(data);
+          toast.error("Another review was saved. Compare the versions before continuing.");
+        } catch (cause) {
+          if (activeHistoryId.current === Number(submissionId)) unavailable(cause);
+        }
+      } else if (error?.response?.status === 422) {
+        toast.error(error.response.data?.message || "Check the score and feedback fields.");
       } else {
-        toast.error(error?.response?.data?.message || "Failed to confirm score.");
+        unavailable(error);
       }
     } finally {
       setSaving(false);
@@ -567,29 +617,14 @@ export default function FacultyReview() {
     }
   };
 
-  const handleReleaseStudentResults = async () => {
+  const handleReleaseStudentResults = () => {
     const cycleId = submission?.exam?.revalida_cycle_id;
     const examId = submission?.exam_id;
     if (!submission?.student_id || !cycleId || !examId) {
-      toast.error("This result does not have an unambiguous Revalida cycle and examination scope.");
+      toast.error("Check the student, examination and cycle for this result.");
       return;
     }
-    setReleasingResults(true);
-    try {
-      const res = await resultsApi.releaseResults(submission.student_id, cycleId, examId);
-      toast.success(res.data?.message || "Assessment results officially released to student.");
-      setSubmission((prev: any) => ({
-        ...prev,
-        final_score: {
-          ...prev?.final_score,
-          is_released: true,
-        },
-      }));
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || "Failed to release student results.");
-    } finally {
-      setReleasingResults(false);
-    }
+    setReleaseScope({ studentId: submission.student_id, cycleId, examId });
   };
 
   const handleDownloadFullStudentPdf = async () => {
@@ -613,6 +648,7 @@ export default function FacultyReview() {
     }
   };
 
+  const editingLocked = saving || startingGrading || !!conflict || Boolean(submission?.final_score?.is_released);
   if (loading) {
     return (
       <AppShell title="Proctor Evaluation Panel">
@@ -1500,7 +1536,33 @@ export default function FacultyReview() {
 
   return (
     <AppShell title="Submission Review">
+      {releaseScope && <ReleaseDialog scope={releaseScope} close={() => setReleaseScope(null)}
+        released={() => setReviewRefresh(n => n + 1)} />}
       <div className="space-y-6">
+        {comparison && (
+          <section role="alert" className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-slate-900">
+            <h2 className="font-bold">This assessment changed while you were editing</h2>
+            <p className="mt-1">Review the differences. Keeping edits applies only the fields you changed. Check them again before saving.</p>
+            {!comparison.sameRubric && <p>The rubric changed. Copy any notes you need before loading the new rubric.</p>}
+            {conflict.final_score?.is_released && <p>The result has been released. Further changes are locked.</p>}
+            {comparison.rows.length > 0 && (
+              <table className="my-3 w-full table-fixed text-left text-xs">
+                <thead><tr><th>Field</th><th>Latest saved</th><th>Your draft</th></tr></thead>
+                <tbody>{comparison.rows.map((row, index) => (
+                  <tr key={index} className="border-t border-amber-200 align-top">
+                    {[row.label, row.saved, row.mine].map((value, i) =>
+                      <td className="whitespace-pre-wrap break-words py-2 pr-2" key={i}>{value || "—"}</td>)}
+                  </tr>
+                ))}</tbody>
+              </table>
+            )}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button className="rounded border bg-white px-3 py-2" onClick={() => resolveConflict(false)}>Discard draft and load latest</button>
+              {comparison.sameRubric && !conflict.final_score?.is_released && dirty &&
+                <button className="rounded bg-blue-800 px-3 py-2 text-white" onClick={() => resolveConflict(true)}>Keep my edits for review</button>}
+            </div>
+          </section>
+        )}
         {/* Breadcrumb & Action Strip */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[#E4E7EE] pb-4">
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1540,7 +1602,7 @@ export default function FacultyReview() {
             {canRunPipeline && ['submitted', 'grading_failed'].includes(submission?.status) && (
               <button
                 onClick={handleStartGrading}
-                disabled={startingGrading}
+                disabled={startingGrading || dirty || !!conflict || saving}
                 className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-[#2A4AA8] px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors"
               >
                 {startingGrading ? <Loader2 size={13} className="animate-spin" /> : <Cpu size={13} />}
@@ -1629,6 +1691,14 @@ export default function FacultyReview() {
                 <h4 className="text-xs font-bold uppercase tracking-wider text-[#64748B] mb-2">
                   AI Feedback
                 </h4>
+                {submission?.ai_assessment?.provenance?.feedback_warnings?.length > 0 && (
+                  <div role="alert" className="mb-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+                    <strong>Check the AI explanation against the evidence</strong>
+                    {submission.ai_assessment.provenance.feedback_warnings.map((warning: string) =>
+                      <p key={warning}>{warning}</p>)}
+                    <p>Write your own student feedback. The flagged text stays out of the draft.</p>
+                  </div>
+                )}
                 <div className="rounded-xl border border-[#E4E7EE] bg-[#F8FAFC] p-4 text-xs leading-relaxed text-[#334155]">
                   {submission?.ai_assessment?.feedback ?? "No AI feedback recorded."}
                 </div>
@@ -1891,7 +1961,7 @@ export default function FacultyReview() {
                             min={0}
                             max={Number(crit.max_points)}
                             step={0.5}
-                            disabled={!canModifyScores || Boolean(submission?.final_score?.is_released)}
+                            disabled={!canModifyScores || editingLocked}
                             value={crit.awarded_points ?? ""}
                             onChange={(e) => {
                               const val = e.target.value === "" ? null : Number(e.target.value);
@@ -1906,7 +1976,7 @@ export default function FacultyReview() {
                         </div>
                         <input
                           type="text"
-                          disabled={!canEditScoringForm || Boolean(submission?.final_score?.is_released)}
+                          disabled={!canEditScoringForm || editingLocked}
                           value={crit.criterion_feedback ?? ""}
                           onChange={(e) => {
                             const val = e.target.value;
@@ -1935,7 +2005,7 @@ export default function FacultyReview() {
                     min={0}
                     max={Number(submission?.final_score?.max_points || 100)}
                     step={0.5}
-                    disabled={!canModifyScores || Boolean(submission?.final_score?.is_released)}
+                    disabled={!canModifyScores || editingLocked}
                     value={score}
                     onChange={(e) => setScore(e.target.value)}
                     placeholder={`0 to ${submission?.final_score?.max_points ?? 100}`}
@@ -1968,7 +2038,7 @@ export default function FacultyReview() {
                 </label>
                 <textarea
                   rows={3}
-                  disabled={!canEditScoringForm || Boolean(submission?.final_score?.is_released)}
+                  disabled={!canEditScoringForm || editingLocked}
                   value={feedback}
                   onChange={(e) => setFeedback(e.target.value)}
                   placeholder="Add summary feedback for the student..."
@@ -1984,7 +2054,7 @@ export default function FacultyReview() {
                   id="score-change-remark"
                   rows={2}
                   maxLength={2000}
-                  disabled={!canEditScoringForm || Boolean(submission?.final_score?.is_released)}
+                  disabled={!canEditScoringForm || editingLocked}
                   value={remark}
                   onChange={(event) => setRemark(event.target.value)}
                   placeholder="Explain why the criterion score was adjusted..."
@@ -2000,7 +2070,7 @@ export default function FacultyReview() {
                 <input
                   id="supporting-evidence-input"
                   type="text"
-                  disabled={!canEditScoringForm || Boolean(submission?.final_score?.is_released)}
+                  disabled={!canEditScoringForm || editingLocked}
                   value={supportingEvidence}
                   onChange={(event) => setSupportingEvidence(event.target.value)}
                   placeholder="e.g., Worksheet cell range D12:D20, SQL query #3, or test case output"
@@ -2008,13 +2078,16 @@ export default function FacultyReview() {
                 />
               </div>
 
+              {saveWarning && <p className="text-sm text-red-800" role="alert">{saveWarning}</p>}
+              {dirty && <p className="text-xs text-amber-900" role="status">Unsaved edits are kept in this tab. Save before leaving or releasing results.</p>}
+              {conflict && <p className="text-sm text-amber-900">Compare the versions above before continuing.</p>}
               {/* Action Buttons */}
               {canEditScoringForm && !submission?.final_score?.is_released && (
                 <div className="space-y-2.5 pt-2">
                   {canValidateScores && !isSubmissionEvaluated(submission) && (
                     <button
                       onClick={() => handleConfirm(false)}
-                      disabled={saving}
+                      disabled={editingLocked}
                       className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#0A6B0A] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#085508] disabled:opacity-50 transition-colors cursor-pointer"
                     >
                       {saving ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle2 size={14} />}
@@ -2025,7 +2098,7 @@ export default function FacultyReview() {
                   {canModifyScores && (
                     <button
                       onClick={() => handleConfirm(true)}
-                      disabled={saving}
+                      disabled={editingLocked}
                       className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#2A4AA8] py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#1E3576] disabled:opacity-50 transition-colors cursor-pointer"
                     >
                       {saving ? <Loader2 size={14} className="animate-spin" /> : <ShieldCheck size={14} />}
@@ -2057,15 +2130,15 @@ export default function FacultyReview() {
                   </div>
 
                   <div className="pt-2 border-t border-[#E4E7EE] space-y-2">
-                    {canReleaseResults && (
+                    {canReleaseResults && !submission.final_score.is_released && (
                       <button
                         type="button"
                         onClick={handleReleaseStudentResults}
-                        disabled={releasingResults}
+                        disabled={!!releaseScope || dirty || saving || !!conflict}
                         className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#0A6B0A]/30 bg-[#0A6B0A]/10 py-2 text-xs font-bold text-[#0A6B0A] hover:bg-[#0A6B0A]/20 disabled:opacity-50 transition-colors"
                       >
-                        {releasingResults ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} />}
-                        <span>{submission.final_score.is_released ? "Re-Release Results" : "Release Results"}</span>
+                        <Send size={13} />
+                        <span>Preview and release</span>
                       </button>
                     )}
 

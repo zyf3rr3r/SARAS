@@ -816,6 +816,7 @@ export interface StudentCompetencyResult {
 }
 
 export interface StudentResultSummary {
+  release_revision: string | null;
   student_id: number;
   student_name: string;
   cycle_id: number;
@@ -846,13 +847,15 @@ export const resultsApi = {
       params: { cycle_id: cycleId, exam_id: examId },
       responseType: "blob",
     }),
-  releaseResults: (studentId: number, cycleId: number, examId: number) =>
+  releaseResults: (studentId: number, cycleId: number, examId: number, revision: string) =>
     api.post<{
       message: string;
       released_count: number;
       already_released: boolean;
       required_competencies: string[];
     }>(`/proctor/students/${studentId}/release`, {
+      confirm_release: true,
+      release_revision: revision,
       cycle_id: cycleId,
       exam_id: examId,
     }),
@@ -864,11 +867,20 @@ export interface SystemHealthResponse {
   engines: {
     database: string;
     docx_xlsx_parser: string;
+    docx_parser: string;
+    xlsx_parser: string;
+    queue: string;
+    worker: string;
     ollama_ai: string;
     programming_sandbox: string;
     database_sandbox: string;
     web_runner: string;
     queue_connection: string;
+  };
+  grading: {
+    pending: number | null;
+    failed: number | null;
+    heartbeat_age_seconds: number | null;
   };
   features?: {
     web_development?: boolean;
@@ -878,5 +890,5 @@ export interface SystemHealthResponse {
 }
 
 export const systemApi = {
-  getHealth: () => api.get<SystemHealthResponse>("/system/health"),
+  getHealth: () => api.get<SystemHealthResponse>("/system/health", { timeout: 18000 }),
 };

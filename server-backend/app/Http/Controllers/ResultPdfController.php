@@ -85,7 +85,10 @@ class ResultPdfController extends Controller
             'competencies' => $competencies,
             'blockers' => $state['blockers'],
             'can_download_pdf' => $state['is_released'],
-        ]);
+            'release_revision' => $state['ready_for_release'] && !$state['is_released']
+                && ProctorAccess::canReleaseResultsForExam($authUser, $student, $exam)
+                ? $this->releaseRevision($authUser, $state) : null,
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     public function downloadPdf(Request $request, $studentId)
@@ -237,6 +240,13 @@ class ResultPdfController extends Controller
                 ];
             }
 
+            $request->validate([
+                'confirm_release' => ['required', 'accepted'],
+                'release_revision' => ['required', 'string', 'size:64'],
+            ]);
+            abort_unless(hash_equals($this->releaseRevision($authUser, $state), $request->input('release_revision')),
+                409, 'The result changed after preview. Check all scores again before releasing.');
+
             $before = [];
             $releasedIds = [];
             foreach ($state['competencies'] as $competency) {
@@ -291,6 +301,19 @@ class ResultPdfController extends Controller
                 : 'The complete Individual Revalida Result has been officially released.',
             ...$outcome,
         ]);
+    }
+
+    private function releaseRevision(User $reviewer, array $state): string
+    {
+        $snapshot = [
+            $reviewer->id, $state['student']->id, $state['cycle']->id, $state['exam']->id,
+            $state['required_competencies'],
+            $state['competencies']->map(fn (array $row) => [
+                $row['key'], $row['submission']->id, $row['score'], $row['max_score'], $row['feedback'],
+                $row['criteria'], $row['final_score_record']->getAttributes(),
+            ])->values(),
+        ];
+        return hash_hmac('sha256', json_encode($snapshot, JSON_THROW_ON_ERROR), config('app.key'));
     }
 
     private function requireReadyForRelease(array $state): void

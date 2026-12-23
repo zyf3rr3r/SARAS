@@ -240,7 +240,8 @@ try:
             expected = case.get("expected")
             if isinstance(expected, str) and expected.isdigit():
                 expected = int(expected)
-            row["passed"] = (result == expected)
+            # Python booleans compare equal to 0 and 1 but are not counts.
+            row["passed"] = type(result) is int and result == expected
         except Exception as exc:
             row["actual"] = None
             row["passed"] = False

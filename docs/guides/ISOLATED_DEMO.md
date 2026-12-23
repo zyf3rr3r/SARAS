@@ -28,7 +28,7 @@ The program chair and dean have read-only oversight. Sign out before switching r
 1. Sign in as `2026-00001`, select **Start assessment** and use the files under [complete](../../.tmp_verify/demo/uploads/complete). Each exam has four enabled competencies, an approved version 1 rubric and a deadline 24 hours after launch.
 2. Submit one file per competency. Choose one programming language. To compare results, use `2026-00002` and the [practice](../../.tmp_verify/demo/uploads/practice) files, which contain omissions or mistakes.
 3. Check [startup grading results](http://127.0.0.1:43100/__demo). The launcher uses the student login, assessment session and upload API for `2026-00005`. It checks the saved scores, rubric evidence and local model responses. Leave several minutes for all four files on CPU. Refresh the page to see progress.
-4. Sign in as the proctor and review the submissions. Scores remain provisional until confirmed. Confirm each competency, release the student's results, then sign back in as the student to inspect the report and download the PDF.
+4. Sign in as the proctor and review the submissions. Confirm each competency, select **Preview and release**, check all scores and choose **Confirm release**. Sign back in as the student to inspect the report and download the PDF.
 
 | Competency | Complete file | Checks | Points |
 | --- | --- | --- | --- |
@@ -62,6 +62,7 @@ Run these from the repository root. Each rehearsal uses fresh temporary database
 | Command | What it checks |
 | --- | --- |
 | `npm run demo:load` | Ten students sign in through four loopback PHP servers. Each submits all four files, retries a duplicate and finishes the session. The worker stays off so this measures acceptance into the queue. |
+| `npm run demo:classroom -- 10` | Four workers process 40 synthetic files. See [grading and release checks](GRADING_AND_RELEASE_CHECKS.md) for the larger stages, resource requirements and measurements. |
 | `npm run demo:staff` | Edge or Chromium checks six staff accounts, student dashboard widths, session recovery, access to files across exams and restricted grading actions. |
 | `npm run demo:staff:chrome` | Repeat the same checks in an installed Google Chrome browser with a fresh profile. |
 | `npm run demo:feedback` | Start a separate loopback Ollama process using the installed model. Check three feedback attempts on each of eight practice submissions, including the original criterion marks and model provenance. |

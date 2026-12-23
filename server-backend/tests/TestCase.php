@@ -29,6 +29,18 @@ abstract class TestCase extends BaseTestCase
         return parent::actingAs($user, $guard);
     }
 
+    protected function postConfirmedRelease(string $url, array $scope = [])
+    {
+        parse_str(parse_url($url, PHP_URL_QUERY) ?? '', $query);
+        $scope += $query;
+        $this->assertSame(1, preg_match('~/students/(\d+)/release~', $url, $matches));
+        $preview = $this->getJson("/api/results/student/{$matches[1]}/summary?" . http_build_query($scope))
+            ->assertOk()->assertJsonPath('is_complete', true);
+        return $this->postJson($url, $scope + [
+            'confirm_release' => true, 'release_revision' => $preview->json('release_revision'),
+        ]);
+    }
+
     protected function fixtureSessionToken(\App\Models\User $student, int $examId): string
     {
         return \App\Models\ActiveAssessmentSession::firstOrCreate(

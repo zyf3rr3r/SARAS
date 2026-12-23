@@ -345,12 +345,23 @@ SQL;
         preg_match_all($pattern, $query, $tokens);
         $outer = '';
         $depth = 0;
+        $group = '';
         foreach ($tokens[0] as $token) {
             if ($token === '(') {
                 ++$depth;
-                $outer .= ' ? ';
+                $group = $depth === 1 ? '' : '?';
             } elseif ($token === ')') {
-                --$depth;
+                if (--$depth < 0) {
+                    return false;
+                }
+                if ($depth === 0) {
+                    // Only a single (possibly qualified) column may be unwrapped.
+                    // A subquery, arithmetic expression or string stays opaque.
+                    $outer .= preg_match('/^\s*(?:[a-z_]\w*\s*\.\s*)?[a-z_]\w*\s*$/iD', $group)
+                        && preg_match('/\bORDER\s+BY\s*$/iD', $outer) ? " $group " : ' ? ';
+                }
+            } elseif ($depth === 1) {
+                $group .= $token;
             } elseif ($depth === 0) {
                 $outer .= match ($token[0]) {
                     '"', "'" => ' ? ',
@@ -359,6 +370,9 @@ SQL;
                     default => $token,
                 };
             }
+        }
+        if ($depth !== 0) {
+            return false;
         }
         if (!preg_match('/^(\w+)(?:\s+(asc|desc))?$/i', $expected, $want)) {
             $parts = array_map(fn ($v) => preg_quote($v, '/'), preg_split('/\s+/', $expected));

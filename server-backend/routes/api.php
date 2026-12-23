@@ -84,61 +84,9 @@ Route::middleware(['auth:api', 'single.session'])->group(function () {
     Route::middleware('role:admin')->post('academic-structure', [ExamController::class, 'storeAcademicStructure']);
 
     // System Pre-Flight Engine Readiness (Proctor, Admin, EDP, Oversight)
-    Route::middleware('role:proctor,admin,edp,dean,program_chair')->get('system/health', function () {
-        $dbOk = false;
-        try {
-            \Illuminate\Support\Facades\DB::connection()->getPdo();
-            $dbOk = true;
-        } catch (\Throwable) {
-            $dbOk = false;
-        }
-
-        $zipOk = class_exists(\ZipArchive::class);
-        $aiEnabled = app()->environment('testing') && config('saras.allow_synthetic_ai_inference') === true;
-        $sandboxesEnabled = app()->environment('testing') && config('saras.allow_synthetic_sandbox_execution') === true;
-        $ollamaAvailable = false;
-        try {
-            $ollamaAvailable = $aiEnabled && app(\App\Services\OllamaService::class)->isAvailable();
-        } catch (\Throwable) {
-            $ollamaAvailable = false;
-        }
-
-        $progAvailable = false;
-        try {
-            $progAvailable = $sandboxesEnabled && app(\App\Services\ProgrammingSandboxService::class)->isAvailable();
-        } catch (\Throwable) {
-            $progAvailable = false;
-        }
-
-        $dbSandboxAvailable = false;
-        try {
-            $dbSandboxAvailable = $sandboxesEnabled && app(\App\Services\DatabaseSandboxService::class)->isAvailable();
-        } catch (\Throwable) {
-            $dbSandboxAvailable = false;
-        }
-
-        $webRunnerConfigured = $sandboxesEnabled && trim((string) config('services.web_runner.url')) !== ''
-            && trim((string) config('services.web_runner.token')) !== '';
-
-        return response()->json([
-            'status'    => ($dbOk && $zipOk) ? 'ready' : 'degraded',
-            'timestamp' => now()->toIso8601String(),
-            'engines'   => [
-                'database'            => $dbOk ? 'online' : 'offline',
-                'docx_xlsx_parser'    => $zipOk ? 'online' : 'offline',
-                'ollama_ai'           => !$aiEnabled ? 'disabled' : ($ollamaAvailable ? 'online' : 'offline'),
-                'programming_sandbox' => !$sandboxesEnabled ? 'disabled' : ($progAvailable ? 'online' : 'offline'),
-                'database_sandbox'    => !$sandboxesEnabled ? 'disabled' : ($dbSandboxAvailable ? 'online' : 'offline'),
-                'web_runner'          => $webRunnerConfigured ? 'configured' : 'proctor_review',
-                'queue_connection'    => (string) config('queue.default', 'sync'),
-            ],
-            'features'  => [
-                'web_development'              => (bool) config('saras.enable_web_dev', false),
-                'attendance'                   => (bool) config('saras.enable_attendance', false),
-                'expanded_oversight_authority' => (bool) config('saras.enable_expanded_oversight_authority', false),
-            ],
-        ]);
-    });
+    Route::middleware('role:proctor,admin,edp,dean,program_chair')->get('system/health',
+        fn (\App\Services\EngineHealthService $health) => response()->json($health->snapshot())->header('Cache-Control', 'no-store')
+    );
 
     // ── Exams (Proctor, Oversight + Admin) ───────────────────────────────
     Route::get('exams',                                 [ExamController::class, 'index']);

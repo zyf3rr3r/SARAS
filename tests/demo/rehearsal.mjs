@@ -26,7 +26,7 @@ export function uploadForm(examId, skill, correct = true) {
   return body;
 }
 
-export async function rehearsal({ servers = 1, grading = false, modelPort }, run) {
+export async function rehearsal({ servers = 1, grading = false, modelPort, classSize }, run) {
   const python = preflight();
   let model = "http://127.0.0.1:1";
   if (modelPort !== undefined) {
@@ -45,6 +45,10 @@ export async function rehearsal({ servers = 1, grading = false, modelPort }, run
   const entry = path.join(backend, "tests/Demo/entry.php");
   try {
     const env = environment(python, model);
+    if (classSize !== undefined) {
+      assert([10, 25, 40, 50, 100].includes(classSize) && !grading && modelPort === undefined);
+      env.SARAS_LOAD_STUDENTS = String(classSize);
+    }
     const options = { cwd: backend, env, windowsHide: true, stdio: "ignore" };
     const password = secret().slice(0, 20);
     const exams = JSON.parse(
@@ -58,8 +62,10 @@ export async function rehearsal({ servers = 1, grading = false, modelPort }, run
     );
     const ports = [];
     function worker() {
-      assert(grading);
-      children.push(spawn("php", [...php, entry, "worker"], options));
+      assert(grading || classSize);
+      const child = spawn("php", [...php, entry, "worker"], options);
+      children.push(child);
+      return child;
     }
     function client(index) {
       const port = ports[index % servers];
@@ -79,6 +85,14 @@ export async function rehearsal({ servers = 1, grading = false, modelPort }, run
           redirect: "error",
           signal: AbortSignal.timeout(60000),
         });
+        if (classSize && response.status >= 500) {
+          // Surface only an exception type and code, never bodies or credentials.
+          const log = readFileSync(path.join(storage, "logs/laravel.log"), "utf8");
+          const reason = [...log.matchAll(/testing\.ERROR: ([^"\r\n]{0,120})/g)].at(-1)?.[1] ?? "";
+          const type = log.match(/exception":"\[object\] \(([\w\\]+)\(code: (-?\w+)/);
+          console.error("Classroom server error", type?.[1], type?.[2],
+            reason.match(/SQLSTATE\[\w+\]/)?.[0], reason.match(/\b(?:file_put_contents|fopen|unlink|rename|file_get_contents)\b/)?.[0]);
+        }
         assert.equal(response.status, expected, route + " HTTP " + response.status);
         if (expected >= 400) {
           await response.body?.cancel();

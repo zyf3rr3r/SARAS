@@ -73,6 +73,14 @@ config([
     'saras.allow_synthetic_sandbox_execution' => true,
 ]);
 
+$loadSize = (int) getenv('SARAS_LOAD_STUDENTS');
+if ($loadSize) {
+    if (!in_array($loadSize, [10, 25, 40, 50, 100], true)) {
+        throw new RuntimeException('Unsupported practice class size.');
+    }
+    require __DIR__ . '/classroom.php';
+}
+
 if ($http) {
     $app->handleRequest($request);
 } elseif (in_array($argv[1] ?? '', ['seed', 'seed-accuracy'], true) && getenv('SARAS_DEMO_PASSWORD')) {

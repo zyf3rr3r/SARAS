@@ -59,6 +59,27 @@ class FileParserService
         return $this->pythonBinary = 'python3';
     }
 
+    public function parserAvailable(string $format): bool
+    {
+        if (!in_array($format, ['docx', 'xlsx'], true) || !class_exists(\ZipArchive::class)) {
+            return false;
+        }
+        $script = $this->pythonScriptsPath . "/parse_$format.py";
+        $python = $this->getPythonBinary();
+        if (!is_readable($script)) {
+            return false;
+        }
+
+        $key = 'saras:parser:' . sha1($script . '|' . filemtime($script) . '|' . $python);
+        return \Illuminate\Support\Facades\Cache::remember($key, 20, static function () use ($script, $python, $format) {
+            // Load the installed parser without opening a student file.
+            $code = 'import runpy,sys; ' . ($format === 'docx' ? 'from docx import Document; ' : '')
+                . 'sys.exit(0 if callable(runpy.run_path(sys.argv[1]).get(sys.argv[2])) else 1)';
+            $process = new Process([$python, '-B', '-c', $code, $script, "parse_$format"], timeout: 5);
+            return $process->run() === 0;
+        });
+    }
+
     /**
      * Parse a DOCX file and return structured metadata.
      */

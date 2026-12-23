@@ -227,7 +227,7 @@ class Phase31GovernanceAndIntegritySecurityTest extends TestCase
             ->assertJsonPath('final_score.status', 'confirmed');
 
         // CAN release in-scope result (can_release_results = true)
-        $this->actingAs($dean, 'api')->postJson("/api/proctor/students/{$student->id}/release", [
+        $this->actingAs($dean, 'api')->postConfirmedRelease("/api/proctor/students/{$student->id}/release", [
             'cycle_id' => $cycle->id, 'exam_id' => $inScopeExam->id,
         ])->assertOk()
             ->assertJsonPath('released_count', 1);

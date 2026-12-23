@@ -304,7 +304,7 @@ class EvaluationOrchestratorMilestone1Test extends TestCase
 
         // Official release now succeeds
         $this->actingAs($scope['proctor'], 'api')
-            ->postJson("/api/proctor/students/{$scope['student']->id}/release", [
+            ->postConfirmedRelease("/api/proctor/students/{$scope['student']->id}/release", [
                 'cycle_id' => $scope['cycle']->id,
                 'exam_id'  => $scope['exam']->id,
             ])

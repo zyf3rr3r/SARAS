@@ -1,7 +1,8 @@
 {
   "git": {
     "deploymentEnabled": {
-      "main": false
+      "main": false,
+      "improvements/saras-rc2": false
     }
   },
   "outputDirectory": "dist/public",

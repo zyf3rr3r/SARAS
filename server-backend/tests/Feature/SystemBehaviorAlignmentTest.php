@@ -114,7 +114,7 @@ class SystemBehaviorAlignmentTest extends TestCase
 
         // Release official result as assigned Proctor
         $this->actingAs($ctx['proctor'], 'api')
-            ->postJson("/api/proctor/students/{$ctx['student']->id}/release", [
+            ->postConfirmedRelease("/api/proctor/students/{$ctx['student']->id}/release", [
                 'cycle_id' => $ctx['cycle']->id,
                 'exam_id'  => $ctx['exam']->id,
             ])
@@ -336,7 +336,7 @@ class SystemBehaviorAlignmentTest extends TestCase
             ])
             ->assertOk();
         $this->actingAs($ctx['proctor'], 'api')
-            ->postJson("/api/proctor/students/{$ctx['student']->id}/release", [
+            ->postConfirmedRelease("/api/proctor/students/{$ctx['student']->id}/release", [
                 'cycle_id' => $cycle->id,
                 'exam_id'  => $exam->id,
             ])
@@ -397,7 +397,7 @@ class SystemBehaviorAlignmentTest extends TestCase
             ])
             ->assertOk();
         $this->actingAs($proctor2, 'api')
-            ->postJson("/api/proctor/students/{$student2->id}/release", [
+            ->postConfirmedRelease("/api/proctor/students/{$student2->id}/release", [
                 'cycle_id' => $cycle->id,
                 'exam_id'  => $exam->id,
             ])

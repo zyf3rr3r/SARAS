@@ -245,7 +245,7 @@ class AdviserRevisionsTest extends TestCase
         $resOther->assertStatus(403);
 
         // Proctor releases student result
-        $resRelease = $this->actingAs($proctor, 'api')->postJson("/api/proctor/students/{$student->id}/release", [
+        $resRelease = $this->actingAs($proctor, 'api')->postConfirmedRelease("/api/proctor/students/{$student->id}/release", [
             'cycle_id' => $cycle->id,
             'exam_id' => $exam->id,
         ]);

@@ -179,7 +179,7 @@ class YearFourWebAssessmentFlowTest extends TestCase
         $this->assertNotSame($rubric->id, $revision);
         $this->assertSame('approved', $rubric->fresh()->status);
 
-        $this->postJson($releaseUrl, [
+        $this->postConfirmedRelease($releaseUrl, [
             'cycle_id' => $cycle->id, 'exam_id' => $examId,
         ])->assertOk()->assertJsonPath('released_count', 2);
         $this->actingAs($student, 'api')->getJson($summaryUrl)

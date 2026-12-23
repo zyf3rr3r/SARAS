@@ -25,6 +25,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        Event::listen(\Illuminate\Queue\Events\Looping::class, [\App\Services\EngineHealthService::class, 'heartbeat']);
         Event::listen(CommandStarting::class, function (CommandStarting $event): void {
             if ($event->command !== 'serve') {
                 return;

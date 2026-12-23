@@ -545,7 +545,11 @@ await rehearsal(
           "Confirmed tracking not visible"
         );
         assert(!(await body()).includes("Official Score"));
-        const release = await api("proctor/students/" + studentId + "/release", proctor, scope);
+        const preview = await api(summaryRoute, proctor);
+        assert(preview.release_revision);
+        const release = await api("proctor/students/" + studentId + "/release", proctor, {
+          ...scope, confirm_release: true, release_revision: preview.release_revision,
+        });
         assert.equal(release.released_count, 4);
         await until(
           body,

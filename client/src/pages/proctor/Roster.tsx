@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import ReleaseDialog, { type ReleaseScope } from "@/components/saras/ReleaseDialog";
 import {
   ACADEMIC_PROGRAMS,
   YEAR_LEVELS,
@@ -31,7 +32,7 @@ export default function ProctorRoster() {
   const isAdmin = user?.role === "admin";
   const [rows, setRows] = useState<RoomAssignment[]>([]);
   const [loading, setLoading] = useState(true);
-  const [releasingId, setReleasingId] = useState<number | null>(null);
+  const [releaseScope, setReleaseScope] = useState<ReleaseScope | null>(null);
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [examFilter, setExamFilter] = useState("all");
@@ -93,26 +94,13 @@ export default function ProctorRoster() {
     setYearLevelFilter("all");
   };
 
-  const handleReleaseResults = async (row: RoomAssignment) => {
-    const studentUserId = row.student_user_id;
+  const handleReleaseResults = (row: RoomAssignment) => {
     const cycleId = row.exam?.revalida_cycle_id;
-    if (!studentUserId || !row.exam_id || !cycleId) {
-      toast.error("This roster entry does not have an unambiguous Revalida cycle and examination scope.");
+    if (!row.student_user_id || !row.exam_id || !cycleId) {
+      toast.error("Check the student, examination and cycle for this roster entry.");
       return;
     }
-    setReleasingId(studentUserId);
-    try {
-      const res = await resultsApi.releaseResults(studentUserId, cycleId, row.exam_id);
-      toast.success(
-        res.data?.message || `Assessment results for ${row.student_name} successfully released!`
-      );
-    } catch (err: any) {
-      toast.error(
-        err?.response?.data?.message || "Failed to release student results. Please try again."
-      );
-    } finally {
-      setReleasingId(null);
-    }
+    setReleaseScope({ studentId: row.student_user_id, cycleId, examId: row.exam_id });
   };
 
   const handleDownloadPdf = async (row: RoomAssignment) => {
@@ -151,6 +139,7 @@ export default function ProctorRoster() {
 
   return (
     <AppShell title={isAdmin ? "Supervised Roster" : "My Proctor Roster"}>
+      {releaseScope && <ReleaseDialog scope={releaseScope} close={() => setReleaseScope(null)} />}
       <div
         className="mx-auto w-full max-w-6xl space-y-5 px-1 pb-8 min-w-0"
         aria-labelledby="roster-heading"
@@ -369,18 +358,14 @@ export default function ProctorRoster() {
                                   <>
                                     <button
                                       type="button"
-                                      disabled={releasingId === targetStudentUserId}
+                                      disabled={!!releaseScope}
                                       onClick={() =>
                                         handleReleaseResults(row)
                                       }
                                       title="Release validated evaluation results to this student"
                                       className="min-h-[44px] inline-flex items-center gap-1 rounded-lg border border-[#0A6B0A]/30 bg-[#0A6B0A]/10 px-3 text-xs font-bold text-[#0A6B0A] hover:bg-[#0A6B0A]/20 disabled:opacity-60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A6B0A]"
                                     >
-                                      {releasingId === targetStudentUserId ? (
-                                        <Loader2 size={13} className="animate-spin" />
-                                      ) : (
-                                        <Send size={13} />
-                                      )}
+                                      <Send size={13} />
                                       <span className="hidden sm:inline">Release</span>
                                     </button>
 
